@@ -1,0 +1,65 @@
+name: evidence-check
+description: >
+  Publishes a check run on a pull request that is green only when every Notion evidence page
+  linked in the PR description is in the approved status. Evaluates the PR of a pull_request
+  event, or sweeps the open PRs on schedule and workflow_dispatch.
+
+inputs:
+  notion-token:
+    description: Read-only Notion integration token
+    required: true
+  data-source-id:
+    description: Data source of the evidence database; linked pages must belong to it
+    required: true
+  github-token:
+    description: Token that reads the PRs and writes the check run (checks:write)
+    required: false
+    default: ${{ github.token }}
+  check-name:
+    description: Name of the check run
+    required: false
+    default: evidence-approved
+  section:
+    description: Heading of the PR description section that holds the evidence links
+    required: false
+    default: Evidence
+  status-property:
+    description: Name of the status property of the evidence page (status or select type)
+    required: false
+    default: Status
+  approved-status:
+    description: Status value that counts as approved
+    required: false
+    default: Approved
+  pr-property:
+    description: >
+      Optional property of the evidence page that must reference the PR URL. Skipped with a
+      warning when the API does not return it in a readable form
+    required: false
+    default: ''
+  skip-label:
+    description: PR label that skips the check (reported as success)
+    required: false
+    default: no-evidence
+  base:
+    description: Sweep only the open PRs targeting this branch (empty = all)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check evidence
+      run: python3 "${{ github.action_path }}"/evidence_check.py
+      shell: bash
+      env:
+        NOTION_TOKEN: ${{ inputs.notion-token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DATA_SOURCE_ID: ${{ inputs.data-source-id }}
+        CHECK_NAME: ${{ inputs.check-name }}
+        SECTION: ${{ inputs.section }}
+        STATUS_PROPERTY: ${{ inputs.status-property }}
+        APPROVED_STATUS: ${{ inputs.approved-status }}
+        PR_PROPERTY: ${{ inputs.pr-property }}
+        SKIP_LABEL: ${{ inputs.skip-label }}
+        BASE: ${{ inputs.base }}
