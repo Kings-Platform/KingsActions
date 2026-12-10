@@ -1,0 +1,38 @@
+name: plugin-eval-usage
+description: >
+  Reports the tokens and the cost of a `claude plugin eval` run as a notice and a step summary table.
+  Reads the JSON result; tokens fall back to transcript files when the result has none. Never fails.
+
+inputs:
+  result:
+    description: The eval's JSON result (`--json`)
+    required: false
+    default: plugin-eval-report/result.json
+  transcripts-dir:
+    description: "Directories with transcript JSONL files, one per line, used when the result has no tokens. Empty = skip"
+    required: false
+    default: ''
+  since:
+    description: "Epoch seconds; only transcripts modified from then on count. Empty = all"
+    required: false
+    default: ''
+
+outputs:
+  tokens:
+    description: "Total tokens. Empty when not reported"
+    value: ${{ steps.usage.outputs.tokens }}
+  cost-usd:
+    description: "Estimated cost in USD. Empty when not reported"
+    value: ${{ steps.usage.outputs.cost-usd }}
+
+runs:
+  using: composite
+  steps:
+    - name: Report eval usage
+      id: usage
+      run: python3 "${{ github.action_path }}"/plugin_eval_usage.py
+      shell: bash
+      env:
+        USAGE_RESULT: ${{ inputs.result }}
+        USAGE_TRANSCRIPTS_DIR: ${{ inputs.transcripts-dir }}
+        USAGE_SINCE: ${{ inputs.since }}

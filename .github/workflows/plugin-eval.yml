@@ -31,6 +31,26 @@ on:
         required: false
         type: string
         default: ''
+      ablation:
+        description: "'none' runs only the with-plugin arm (cheaper); 'with-without' also runs without the plugin to compare"
+        required: false
+        type: string
+        default: 'none'
+      runs:
+        description: Runs per case
+        required: false
+        type: string
+        default: '1'
+      model:
+        description: "Model of the agent under test. Empty = the CLI default"
+        required: false
+        type: string
+        default: ''
+      judge-model:
+        description: "Model of the judge. Empty = the CLI default"
+        required: false
+        type: string
+        default: ''
     secrets:
       anthropic-api-key:
         description: Anthropic API key (this or claude-code-oauth-token)
@@ -57,6 +77,11 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code  # zizmor: ignore[adhoc-packages]
 
+      # Transcripts older than the eval are not its usage.
+      - name: Record eval start
+        id: start
+        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - uses: Kings-Platform/KingsActions/actions/plugin-eval@v2
         with:
           plugin: ${{ inputs.plugin }}
@@ -64,10 +89,24 @@ jobs:
           threshold: ${{ inputs.threshold }}
           case: ${{ inputs.case }}
           tag: ${{ inputs.tag }}
+          ablation: ${{ inputs.ablation }}
+          runs: ${{ inputs.runs }}
+          model: ${{ inputs.model }}
+          judge-model: ${{ inputs.judge-model }}
           output-dir: ${{ runner.temp }}/plugin-eval-report
         env:
           ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
+
+      # always(): the cost-ceiling exit and a failing score still spent credit worth reporting.
+      - uses: Kings-Platform/KingsActions/actions/plugin-eval-usage@v2
+        if: always()
+        with:
+          result: ${{ runner.temp }}/plugin-eval-report/result.json
+          transcripts-dir: |
+            ${{ runner.temp }}/plugin-eval-report
+            ~/.claude/projects
+          since: ${{ steps.start.outputs.epoch }}
 
       - uses: actions/upload-artifact@v7
         if: always()
