@@ -305,7 +305,7 @@ own section, so the evidence section holds only evidence.
 # <consumer>/.github/workflows/evidence.yml
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
@@ -335,6 +335,11 @@ jobs:
 | `pr-property` | `''` | Optional property that must reference the PR URL. Skipped with a warning when the API does not return it as text (relation, unsupported types) |
 | `skip-label` | `no-evidence` | PR label that turns the check green with "skipped by label" |
 | `base` | `''` | Sweep only the open PRs targeting this branch |
+| `skip-drafts` | `'true'` | Draft PRs are not evaluated: the check run is `neutral` ("Draft — not evaluated") and Notion is not called. Pass `'false'` to evaluate them |
+
+A draft PR cannot be merged, so the `neutral` conclusion never unblocks a merge. Add `ready_for_review`
+and `converted_to_draft` to the `pull_request` types so the check is re-published when the draft
+state changes.
 
 The `notion-token` secret is a read-only Notion integration shared with the evidence database. On
 `pull_request` the PR of the event is evaluated; on `schedule` and `workflow_dispatch` every open PR

@@ -42,6 +42,11 @@ on:
         required: false
         type: string
         default: ''
+      skip-drafts:
+        description: Do not evaluate draft PRs; their check run is neutral until the PR is ready for review
+        required: false
+        type: string
+        default: 'true'
     secrets:
       notion-token:
         description: Read-only Notion integration token
@@ -66,3 +71,4 @@ jobs:
           pr-property: ${{ inputs.pr-property }}
           skip-label: ${{ inputs.skip-label }}
           base: ${{ inputs.base }}
+          skip-drafts: ${{ inputs.skip-drafts }}

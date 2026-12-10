@@ -45,6 +45,10 @@ inputs:
     description: Sweep only the open PRs targeting this branch (empty = all)
     required: false
     default: ''
+  skip-drafts:
+    description: Do not evaluate draft PRs; their check run is neutral until the PR is ready for review
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -63,3 +67,4 @@ runs:
         PR_PROPERTY: ${{ inputs.pr-property }}
         SKIP_LABEL: ${{ inputs.skip-label }}
         BASE: ${{ inputs.base }}
+        SKIP_DRAFTS: ${{ inputs.skip-drafts }}

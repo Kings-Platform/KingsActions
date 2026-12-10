@@ -14,6 +14,9 @@ NOTION_HOSTS = ("notion.so", "notion.site", "app.notion.com")
 # Check run summaries are capped at 65535 characters.
 SUMMARY_LIMIT = 60000
 
+DRAFT_TITLE = "Draft — not evaluated"
+DRAFT_SUMMARY = "Draft pull requests are not evaluated. The check runs when the PR is marked ready for review."
+
 URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 PAGE_ID_RE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -188,6 +191,8 @@ class Evaluator:
 
     def evaluate_pr(self, pr: dict) -> tuple[str, str]:
         """Returns (conclusion, summary) for one pull request payload."""
+        if self.config["skip_drafts"] and pr.get("draft"):
+            return "neutral", DRAFT_SUMMARY
         labels = [label["name"] for label in pr.get("labels", [])]
         if self.config["skip_label"] and self.config["skip_label"] in labels:
             return "success", "Check skipped by label."
@@ -224,7 +229,8 @@ def render_ignored(rows: list[dict]) -> str:
 
 
 def check_run_payload(name: str, sha: str, conclusion: str, summary: str) -> dict:
-    title = "Evidence approved" if conclusion == "success" else "Evidence not approved"
+    titles = {"success": "Evidence approved", "neutral": DRAFT_TITLE}
+    title = titles.get(conclusion, "Evidence not approved")
     return {
         "name": name,
         "head_sha": sha,
@@ -301,6 +307,7 @@ def config_from_env() -> dict:
         "pr_property": env.get("PR_PROPERTY", ""),
         "skip_label": env.get("SKIP_LABEL", ""),
         "base": env.get("BASE", ""),
+        "skip_drafts": env.get("SKIP_DRAFTS", "true").lower() != "false",
     }
 
 

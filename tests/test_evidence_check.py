@@ -18,7 +18,7 @@ def config(**overrides):
     base = {
         "notion_token": "n", "github_token": "g", "repository": "org/repo", "data_source_id": DS,
         "check_name": "evidence-approved", "section": "Evidence", "status_property": "Status",
-        "approved_status": "Approved", "pr_property": "", "skip_label": "no-evidence", "base": "",
+        "approved_status": "Approved", "pr_property": "", "skip_label": "no-evidence", "base": "", "skip_drafts": True,
     }
     return {**base, **overrides}
 
@@ -32,10 +32,10 @@ def page(status="Approved", kind="status", ds=DS, extra=None, title="Login flow"
     return {"parent": {"type": "data_source_id", "data_source_id": ds}, "properties": props}
 
 
-def pr(body, labels=(), number=7, sha="abc"):
+def pr(body, labels=(), number=7, sha="abc", draft=False):
     return {
         "number": number, "body": body, "html_url": f"https://github.com/org/repo/pull/{number}",
-        "labels": [{"name": n} for n in labels], "head": {"sha": sha},
+        "labels": [{"name": n} for n in labels], "head": {"sha": sha}, "draft": draft,
     }
 
 
@@ -298,6 +298,40 @@ class RunTests(unittest.TestCase):
         with mock.patch.object(ec, "request", fake), mock.patch("sys.stderr"):
             self.assertEqual(ec.run(config(), "schedule", ""), 1)
         self.assertEqual(calls, ["s1", "s2"])
+
+    def test_draft_in_pr_mode_is_neutral_without_notion_calls(self):
+        posted, notion = [], mock.Mock()
+
+        def fake(method, url, token, body=None, headers=None):
+            if "api.notion.com" in url:
+                return notion()
+            posted.append(body)
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            event = Path(tmp) / "event.json"
+            event.write_text(json.dumps({"pull_request": pr(self.BODY, sha="sha1", draft=True)}))
+            with mock.patch.object(ec, "request", fake):
+                self.assertEqual(ec.run(config(), "pull_request", str(event)), 0)
+        notion.assert_not_called()
+        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted], [("sha1", "neutral")])
+        self.assertEqual(posted[0]["output"]["title"], "Draft — not evaluated")
+        self.assertIn("ready for review", posted[0]["output"]["summary"])
+
+    def test_sweep_with_mixed_draft_and_ready_prs(self):
+        posted = []
+        open_prs = [pr(self.BODY, number=1, sha="s1", draft=True), pr(self.BODY, number=2, sha="s2"),
+                    pr("", number=3, sha="s3", draft=True)]
+        with mock.patch.object(ec, "request", self.fake_api(open_prs, {ID_A: page()}, posted)):
+            self.assertEqual(ec.run(config(), "schedule", ""), 0)
+        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted],
+                         [("s1", "neutral"), ("s2", "success"), ("s3", "neutral")])
+
+    def test_skip_drafts_false_evaluates_drafts(self):
+        posted = []
+        with mock.patch.object(ec, "request", self.fake_api([pr(self.BODY, sha="s1", draft=True)], {ID_A: page()}, posted)):
+            self.assertEqual(ec.run(config(skip_drafts=False), "schedule", ""), 0)
+        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted], [("s1", "success")])
 
     def test_unsupported_event(self):
         with mock.patch("sys.stderr"):
