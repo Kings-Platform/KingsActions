@@ -9,10 +9,11 @@ Tokens are not a documented part of the result, so they are searched for:
    cache_creation_input_tokens. Per kind, the highest-level node that carries it wins and its children
    are not walked for that kind, so a parent total and the runs under it are never counted twice; at one
    node, a `total*` key wins over the plain one. Sibling nodes without a common total are summed.
-2. When the result has none, transcript JSONL files under `transcripts-dir` (one directory per line)
+2. When the result has none, the transcript each run wrote at its `tracePath` (named in the result).
+3. Failing that, transcript JSONL files under `transcripts-dir` (one directory per line)
    modified at or after `since` (epoch seconds), summing each assistant message's `message.usage` once
    per message id (a transcript repeats the same usage on every content block of a message).
-3. Neither: the tokens are reported as unknown, never estimated.
+4. None of them: the tokens are reported as unknown, never estimated.
 """
 import json
 import os
@@ -96,6 +97,71 @@ def cost_from_result(result) -> float | None:
     return float(sum(found)) if found else None
 
 
+def usage_of_file(path: Path) -> dict:
+    """Usage records of one JSONL transcript, keyed so the same message is counted once.
+
+    A final `result` entry carries the session's total; when present it stands for the whole file,
+    so the per-message usages before it are not added on top.
+    """
+    usages, total = {}, None
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}
+    for index, line in enumerate(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("type") == "result" and isinstance(entry.get("usage"), dict):
+            total = entry["usage"]
+            continue
+        message = entry.get("message")
+        usage = message.get("usage") if isinstance(message, dict) else None
+        if isinstance(usage, dict):
+            usages[message.get("id") or (str(path), index)] = usage
+    return {(str(path), "result"): total} if total is not None else usages
+
+
+def totals_of(usages: dict) -> dict | None:
+    if not usages:
+        return None
+    totals = dict.fromkeys(KINDS, 0)
+    for usage in usages.values():
+        for kind in KINDS:
+            totals[kind] += int(node_value(usage, KIND_KEYS[kind]) or 0)
+    return totals
+
+
+def trace_paths(result) -> list[Path]:
+    """Every `tracePath` the result names: each eval run writes its own transcript there."""
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            value = node.get("tracePath")
+            if isinstance(value, str) and value:
+                found.append(Path(value))
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+
+    walk(result)
+    return found
+
+
+def tokens_from_traces(result) -> dict | None:
+    usages = {}
+    for path in trace_paths(result):
+        if path.is_file():
+            usages.update(usage_of_file(path))
+    return totals_of(usages)
+
+
 def tokens_from_transcripts(dirs: list[Path], since: float) -> dict | None:
     usages = {}
     for root in dirs:
@@ -105,25 +171,10 @@ def tokens_from_transcripts(dirs: list[Path], since: float) -> dict | None:
             try:
                 if path.stat().st_mtime < since:
                     continue
-                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
-            for index, line in enumerate(lines):
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                message = entry.get("message") if isinstance(entry, dict) else None
-                usage = message.get("usage") if isinstance(message, dict) else None
-                if isinstance(usage, dict):
-                    usages[message.get("id") or (str(path), index)] = usage
-    if not usages:
-        return None
-    totals = dict.fromkeys(KINDS, 0)
-    for usage in usages.values():
-        for kind in KINDS:
-            totals[kind] += int(node_value(usage, KIND_KEYS[kind]) or 0)
-    return totals
+            usages.update(usage_of_file(path))
+    return totals_of(usages)
 
 
 def fmt_int(value: int) -> str:
@@ -194,6 +245,8 @@ def main() -> None:
         print("::warning title=Eval usage::no eval result to measure (unexpected JSON shape)")
         return
     tokens = tokens_from_result(result)
+    if tokens is None:
+        tokens = tokens_from_traces(result)
     if tokens is None:
         dirs = [Path(line.strip()).expanduser() for line in (os.environ.get("USAGE_TRANSCRIPTS_DIR") or "").splitlines()
                 if line.strip()]
