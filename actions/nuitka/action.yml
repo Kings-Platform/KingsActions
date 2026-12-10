@@ -1,0 +1,61 @@
+name: nuitka
+description: >
+  Builds the Windows .exe (via Nuitka) from the repo's entry module, discovered from the
+  pyproject.toml project name. The module must expose __app_name__, __version__, __icon_win__,
+  __company__, __description__ and __copyright__. Expects the dependencies to be installed
+  beforehand (see the "build" action) and a Windows runner.
+
+inputs:
+  path:
+    description: Repo root path (where pyproject.toml lives)
+    required: false
+    default: '.'
+  python:
+    description: Path of the Python interpreter to use (the "python" output of the "build" action)
+    required: false
+    default: 'python'
+  plugins:
+    description: "Space-separated Nuitka plugins to enable (e.g. 'pyqt6'). Empty = none"
+    required: false
+    default: ''
+  console-mode:
+    description: "Value of --windows-console-mode: disable, attach, force or hide"
+    required: false
+    default: 'disable'
+  include-data-dir:
+    description: >
+      Space-separated data directories to embed, each as <source>=<target>. The placeholder
+      {entry} stands for the entry module name (e.g. '{entry}/assets={entry}/assets'). Empty = none
+    required: false
+    default: ''
+  include-package-data:
+    description: "Space-separated packages whose data files to embed (e.g. 'tzdata'). Empty = none"
+    required: false
+    default: ''
+  extra-args:
+    description: "Extra Nuitka arguments, shell-quoted, appended before the entry module. Empty = none"
+    required: false
+    default: ''
+
+outputs:
+  app-name:
+    description: App name (from __app_name__ in the entry module)
+    value: ${{ steps.run.outputs.app-name }}
+  exe-path:
+    description: Path of the generated .exe
+    value: ${{ steps.run.outputs.exe-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Build exe
+      run: |
+        "${{ inputs.python }}" "${{ github.action_path }}"/nuitka.py "${{ inputs.path }}"
+      shell: bash
+      env:
+        NUITKA_PLUGINS: ${{ inputs.plugins }}
+        NUITKA_CONSOLE_MODE: ${{ inputs.console-mode }}
+        NUITKA_INCLUDE_DATA_DIR: ${{ inputs.include-data-dir }}
+        NUITKA_INCLUDE_PACKAGE_DATA: ${{ inputs.include-package-data }}
+        NUITKA_EXTRA_ARGS: ${{ inputs.extra-args }}
