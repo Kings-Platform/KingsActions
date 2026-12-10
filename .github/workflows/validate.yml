@@ -46,3 +46,14 @@ jobs:
 
       - name: Unit tests
         run: python -m unittest discover -s tests
+
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./actions/zizmor
+        with:
+          min-severity: low
