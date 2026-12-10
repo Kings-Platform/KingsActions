@@ -29,14 +29,12 @@ composite actions and reusable workflows, written once and consumed by tag.
 | Language | Version |
 |---|---|
 | ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) | 3.13, standard library only |
-| ![Node.js](https://img.shields.io/badge/Node.js-5FA04E?logo=nodedotjs&logoColor=white) | 24, only for the [bridges](#bridges) (no runtime dependencies) |
 
 ## Structure
 
 | Path | What it is |
 |---|---|
 | `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `pr-version.yml` and `main.yml` are this repo's own CI, not for consumers |
-| `bridges/` | Deployable services that sit outside GitHub Actions and trigger workflows (see [Bridges](#bridges)) |
 | `actions/` | Composite actions, one folder per action, each with an `action.yml` and its own script |
 | `actions/git/` | Composite actions for git and GitHub operations (branch, tag, commit, PR, release) |
 
@@ -306,7 +304,7 @@ own section, so the evidence section holds only evidence.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
-  schedule:
+  schedule:  # optional: only runs on the default branch
     - cron: '*/15 * * * *'
   workflow_dispatch:
 
@@ -352,8 +350,9 @@ the PR head commit, and GitHub shows the latest one.
 > - Commits pushed with `GITHUB_TOKEN` do not trigger workflows; the sweep covers them.
 > - PRs from forks get a read-only token and no secrets, so the check cannot be published for them.
 
-To get the sweep to react in seconds instead of waiting for the next `schedule`, a
-[Notion webhook bridge](#bridges) can fire the `workflow_dispatch` when the evidence Status changes.
+To react in seconds when the evidence Status changes, a webhook can call `workflow_dispatch`; see
+[`webhook-dispatch`](https://github.com/Kings-Platform/KingsWorkers/tree/main/workers/webhook-dispatch)
+in Kings-Platform/KingsWorkers.
 
 ### Example: build and release a Windows app
 
@@ -397,19 +396,6 @@ jobs:
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
 | `extra-args` | `''` | Extra shell-quoted Nuitka arguments |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
-
-### Bridges
-
-<table>
-  <tr>
-    <th>Name</th>
-    <th>Description</th>
-  </tr>
-  <tr>
-    <td><a href="bridges/notion-webhook/README.md">notion-webhook</a></td>
-    <td>Cloudflare Worker that turns a Notion database automation "Send webhook" into GitHub <code>workflow_dispatch</code> runs, so a sweep workflow such as evidence-check re-evaluates within seconds.</td>
-  </tr>
-</table>
 
 </br>
 
