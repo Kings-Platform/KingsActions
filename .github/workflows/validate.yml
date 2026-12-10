@@ -47,6 +47,20 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests
 
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Bridge tests
+        run: node --test "bridges/notion-webhook/test/*.test.js"
+
   zizmor:
     runs-on: ubuntu-latest
     steps:

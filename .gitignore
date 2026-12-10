@@ -8,3 +8,7 @@ docs/
 
 # macOS
 .DS_Store
+
+# Node
+node_modules/
+.wrangler/
