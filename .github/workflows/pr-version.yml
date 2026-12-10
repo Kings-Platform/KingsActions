@@ -1,0 +1,44 @@
+name: pr-version
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  version-bump:
+    # Forks get a read-only token and cannot be pushed to.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # The head branch, not the default merge ref, so the bump commit lands on the PR.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+
+      - id: label
+        name: release-label
+        uses: ./actions/release-label
+        with:
+          labels: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+
+      - id: bump
+        name: version-bump
+        if: steps.label.outputs.skip != 'true'
+        uses: ./actions/version-bump
+        with:
+          bump: ${{ steps.label.outputs.bump }}
+          tag-prefix: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Pushes made with GITHUB_TOKEN do not trigger new runs, and with the version already
+      # written there is nothing to commit, so this cannot loop.
+      - name: commit-bot
+        if: steps.label.outputs.skip != 'true' && steps.bump.outputs.changed == 'true'
+        uses: ./actions/git/commit-bot
+        with:
+          message: "chore: bump version to ${{ steps.bump.outputs.version }}"

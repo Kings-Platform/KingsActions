@@ -1,0 +1,20 @@
+name: check-version
+description: >
+  Compares the pyproject.toml version with the latest published release and reports whether it
+  changed. Needs GH_TOKEN in the caller's environment.
+
+outputs:
+  changed:
+    description: "'true' when the version is greater than the latest release"
+    value: ${{ steps.run.outputs.changed }}
+  version:
+    description: Current version (x.y.z)
+    value: ${{ steps.run.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Check version
+      run: python3 "${{ github.action_path }}"/check_version.py
+      shell: bash

@@ -1,0 +1,55 @@
+name: publish-release
+
+on:
+  workflow_call:
+    inputs:
+      tag-prefix:
+        description: "Prefix of the tag and release name (e.g. 'v'). Empty = no prefix"
+        required: false
+        type: string
+        default: ''
+    outputs:
+      changed:
+        description: "'true' when the version changed and the release was published"
+        value: ${{ jobs.validation.outputs.changed }}
+      version:
+        description: Version from pyproject.toml (x.y.z)
+        value: ${{ jobs.validation.outputs.version }}
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: branch-check
+        uses: Kings-Platform/KingsActions/actions/git/branch-check@v1
+
+      - id: check
+        name: check-version
+        uses: Kings-Platform/KingsActions/actions/check-version@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  release-publish:
+    needs: validation
+    if: needs.validation.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: release-publish
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v1
+        with:
+          version: ${{ needs.validation.outputs.version }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+        env:
+          GH_TOKEN: ${{ github.token }}
