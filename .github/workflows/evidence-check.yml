@@ -65,7 +65,7 @@ jobs:
       pull-requests: read
       contents: read
     steps:
-      - uses: Kings-Platform/KingsActions/actions/evidence-check@v1
+      - uses: Kings-Platform/KingsActions/actions/evidence-check@v2
         with:
           notion-token: ${{ secrets.notion-token }}
           data-source-id: ${{ inputs.data-source-id }}

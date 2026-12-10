@@ -34,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: Kings-Platform/KingsActions/actions/zizmor@v1
+      - uses: Kings-Platform/KingsActions/actions/zizmor@v2
         with:
           min-severity: ${{ inputs.min-severity }}
           config: ${{ inputs.config }}

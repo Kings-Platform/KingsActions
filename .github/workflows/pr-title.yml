@@ -15,7 +15,7 @@ jobs:
     permissions: {}
     steps:
       - name: pr-title-check
-        uses: Kings-Platform/KingsActions/actions/pr-title-check@v1
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
         with:
           title: ${{ github.event.pull_request.title }}
           pattern: ${{ inputs.pattern }}

@@ -21,7 +21,7 @@ runs:
   using: composite
   steps:
     - name: Install isort
-      run: pip install isort
+      run: pip install isort==9.0.2
       shell: bash
 
     - id: run

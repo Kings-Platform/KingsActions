@@ -24,23 +24,23 @@ jobs:
 
       - id: isort
         name: isort-fix
-        uses: Kings-Platform/KingsActions/actions/isort-fix@v1
+        uses: Kings-Platform/KingsActions/actions/isort-fix@v2
         with:
           path: ${{ inputs.path }}
 
       - id: graphify
         name: graphify-update
-        uses: Kings-Platform/KingsActions/actions/graphify-update@v1
+        uses: Kings-Platform/KingsActions/actions/graphify-update@v2
         with:
           path: ${{ inputs.path }}
 
       - name: Summary
-        uses: Kings-Platform/KingsActions/actions/git/actions-notice@v1
+        uses: Kings-Platform/KingsActions/actions/git/actions-notice@v2
         with:
           title: Summary
           message: "isort: ${{ steps.isort.outputs.count }} file(s) | graphify: ${{ steps.graphify.outputs.count }} file(s)"
 
       - name: commit-bot
-        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v1
+        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v2
         with:
           message: "chore: isort + graphify [skip ci]"
