@@ -19,5 +19,7 @@ runs:
   steps:
     - id: run
       name: Compress file
-      run: python "${{ github.action_path }}"/to_zip.py "${{ inputs.path }}"
+      run: python "${{ github.action_path }}"/to_zip.py "$INPUTS_PATH"
       shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}

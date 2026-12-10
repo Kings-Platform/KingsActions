@@ -26,5 +26,7 @@ runs:
 
     - id: run
       name: Run isort
-      run: python3 "${{ github.action_path }}"/run_isort.py "${{ inputs.path }}"
+      run: python3 "${{ github.action_path }}"/run_isort.py "$INPUTS_PATH"
       shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}

@@ -14,5 +14,7 @@ runs:
   using: composite
   steps:
     - name: Move major tag
-      run: python3 "${{ github.action_path }}"/major_tag_move.py "${{ inputs.version }}"
+      run: python3 "${{ github.action_path }}"/major_tag_move.py "$INPUTS_VERSION"
       shell: bash
+      env:
+        INPUTS_VERSION: ${{ inputs.version }}
