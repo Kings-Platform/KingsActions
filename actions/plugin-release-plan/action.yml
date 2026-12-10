@@ -1,0 +1,46 @@
+name: plugin-release-plan
+description: >
+  Lists the plugins to release: the marketplace's local plugins (and the root plugin) whose directory
+  changed between `before` and `sha`, or every plugin of `suffixes` (or the `plugins` given) when there
+  is no previous commit, as on a manual run. Each one must have a tag suffix. Needs a checkout with
+  the history between both commits.
+
+inputs:
+  path:
+    description: Repo root that holds .claude-plugin/
+    required: false
+    default: '.'
+  suffixes:
+    description: "One `plugin-name=suffix` per line; the plugin's tags are x.y.z-<suffix>"
+    required: true
+  before:
+    description: "Commit before the push (github.event.before). Empty or all zeros = no diff, take every plugin"
+    required: false
+    default: ''
+  sha:
+    description: Commit being released
+    required: false
+    default: ${{ github.sha }}
+  plugins:
+    description: "Plugin names to release, one per line or comma-separated, instead of the diff (manual runs). Empty = use the diff"
+    required: false
+    default: ''
+
+outputs:
+  plugins:
+    description: 'JSON list of {"name", "dir", "suffix"} (empty list = nothing to release)'
+    value: ${{ steps.run.outputs.plugins }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Plan plugin releases
+      run: python3 "${{ github.action_path }}"/release_plan.py
+      shell: bash
+      env:
+        PLUGIN_PATH: ${{ inputs.path }}
+        SUFFIXES: ${{ inputs.suffixes }}
+        BEFORE: ${{ inputs.before }}
+        SHA: ${{ inputs.sha }}
+        ONLY: ${{ inputs.plugins }}

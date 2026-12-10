@@ -1,0 +1,54 @@
+name: plugin-ci
+
+# Checks Claude Code plugins without any credential: `claude plugin validate` on the marketplace and
+# each plugin, plugin-lint, then the repo's Python tests when the folder exists.
+
+on:
+  workflow_call:
+    inputs:
+      strict:
+        description: "Fail validation on warnings too (--strict)"
+        required: false
+        type: boolean
+        default: true
+      python-tests:
+        description: "Folder of Python unittest tests, run when it exists"
+        required: false
+        type: string
+        default: 'tests'
+    secrets:
+      private-names:
+        description: "Names that must not appear in the plugins (one per line or comma-separated)"
+        required: false
+
+jobs:
+  plugin-ci:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      # The CLI is the tool under use, not a project dependency, so there is no lockfile to pin it in.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code  # zizmor: ignore[adhoc-packages]
+
+      - uses: Kings-Platform/KingsActions/actions/plugin-validate@v2
+        with:
+          strict: ${{ inputs.strict }}
+
+      - uses: Kings-Platform/KingsActions/actions/plugin-lint@v2
+        with:
+          private-names: ${{ secrets.private-names }}
+
+      - name: Python tests
+        if: hashFiles(format('{0}/**/*.py', inputs.python-tests)) != ''
+        run: python3 -m unittest discover -s "$TESTS_DIR"
+        env:
+          TESTS_DIR: ${{ inputs.python-tests }}

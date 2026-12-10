@@ -23,6 +23,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
+- [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
 
 ## Requirements
@@ -214,6 +215,18 @@ consumer, never directly in a production repo.
     <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/plugin-ci.yml">plugin-ci</a></td>
+    <td>Checks Claude Code plugins without credentials: <code>claude plugin validate</code> (strict by default) on the marketplace and each plugin, <code>plugin-lint</code> (optionally with private names from a secret) and the repo's Python tests when the folder exists.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/plugin-eval.yml">plugin-eval</a></td>
+    <td>Runs <code>claude plugin eval</code> on one plugin with a hard cost ceiling and uploads the report as an artifact. Spends API credit: needs the <code>anthropic-api-key</code> or <code>claude-code-oauth-token</code> secret; the caller decides when it runs.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/plugin-release.yml">plugin-release</a></td>
+    <td>Releases each Claude Code plugin changed by a push with its own tag sequence (<code>x.y.z-&lt;suffix&gt;</code>): one bot commit with every <code>plugin.json</code> version and the <code>RELEASES.md</code> rows, then one release per plugin on that commit. Type from the squash subject, or <code>release-type</code> on a manual run.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
     <td>Fails when the PR title has no release type (<code>[CARD-1][MINOR] Title</code>) and has no <code>no-version</code> label. The pattern, the keyword and the label are inputs.</td>
   </tr>
@@ -249,6 +262,30 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/releases-file/action.yml">releases-file</a></td>
     <td>Keeps a <code>RELEASES.md</code> table with the current release of each component of a multi-component repo. Writes the file only: commit it together with the run's other bot changes.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-lint/action.yml">plugin-lint</a></td>
+    <td>Checks Claude Code plugins: skill and agent frontmatter (name matches the file, description, agent tools and model), relative Markdown links, <code>${CLAUDE_PLUGIN_ROOT}</code> paths and, optionally, private names (reported by file and line only).</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-validate/action.yml">plugin-validate</a></td>
+    <td>Runs <code>claude plugin validate</code> on the repo root and each local plugin of the marketplace. Needs the Claude Code CLI; no credential.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-version-set/action.yml">plugin-version-set</a></td>
+    <td>Writes <code>version</code> into a plugin's <code>.claude-plugin/plugin.json</code>, keeping key order and format. Writes the file only.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-release-plan/action.yml">plugin-release-plan</a></td>
+    <td>Lists the plugins to release (changed between two commits, or chosen by name) with their tag suffix, as JSON.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-release-prepare/action.yml">plugin-release-prepare</a></td>
+    <td>Computes each planned plugin's next version, writes <code>plugin.json</code> and <code>RELEASES.md</code> and returns the release-commit message; on a re-run reuses the release commit already pushed.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/plugin-eval/action.yml">plugin-eval</a></td>
+    <td>Runs <code>claude plugin eval</code> on one plugin with a cost ceiling, writing the HTML report and JSON result. Fails when no credential is set.</td>
   </tr>
   <tr>
     <td><a href="actions/pr-title-check/action.yml">pr-title-check</a></td>
@@ -527,6 +564,93 @@ jobs:
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
 | `extra-args` | `''` | Extra Nuitka arguments, POSIX shell-quoted on every OS: quote values with spaces and use forward slashes in paths |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
+
+</br>
+
+---
+
+## Claude Code plugins
+
+For repos with a marketplace at `.claude-plugin/marketplace.json` (local plugins with `source: ./plugins/<name>`, or `./` for a single-plugin repo).
+Each plugin has its own tag sequence `x.y.z-<suffix>` (e.g. `1.2.0-core`); the release type comes from the PR title, as everywhere else.
+
+```yaml
+# <consumer>/.github/workflows/pre-merge.yml
+name: pre-merge
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  title:
+    permissions:
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title.yml@v2
+  plugins:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-ci.yml@v2
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}  # optional
+```
+
+```yaml
+# <consumer>/.github/workflows/release.yml
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release-type:
+        type: choice
+        options: [patch, minor, major]
+      plugins:
+        description: Plugin names (empty = all)
+        type: string
+        default: ''
+jobs:
+  release:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-release.yml@v2
+    with:
+      suffixes: |
+        kings-core=core
+        kings-swift=swift
+      release-type: ${{ inputs.release-type }}
+      plugins: ${{ inputs.plugins }}
+```
+
+> [!NOTE]
+> The release pushes one bot commit (`[skip ci]`) to `main` with the new `plugin.json` versions and `RELEASES.md`, and tags that commit. Branch protection must let the Actions token push to `main`. A plugin changed by the push without a suffix fails the run.
+
+```yaml
+# <consumer>/.github/workflows/eval.yml
+name: eval
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        type: string
+        default: plugins/kings-core
+      max-cost-usd:
+        type: string
+        default: '2'
+jobs:
+  eval:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-eval.yml@v2
+    with:
+      plugin: ${{ inputs.plugin }}
+      max-cost-usd: ${{ inputs.max-cost-usd }}
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+> [!WARNING]
+> Every eval run spends credit. Trigger it by hand (`workflow_dispatch`) or from a label such as `run-eval` (`on: pull_request: types: [labeled]` with `if: github.event.label.name == 'run-eval'`), never on every push.
 
 </br>
 

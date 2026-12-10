@@ -1,0 +1,115 @@
+name: plugin-release
+
+# Releases the Claude Code plugins changed by a push, each with its own tag sequence (x.y.z-<suffix>).
+# The type comes from the squash-merge subject (pr-title-check) or, on a manual run, `release-type`.
+#
+# One commit per run: a single job computes every version, writes all plugin.json versions and the
+# RELEASES.md rows, and pushes ONE bot commit; the tags are then created on that commit, so each tag
+# points at the plugin.json that carries its version. A matrix only publishes the releases, which
+# never commits. A re-run finds that bot commit on top of the merge and reuses its versions instead
+# of bumping again; release-publish reuses releases that already exist.
+
+on:
+  workflow_call:
+    inputs:
+      suffixes:
+        description: "One `plugin-name=suffix` per line; every released plugin needs one"
+        required: true
+        type: string
+      release-type:
+        description: "major, minor or patch for a manual run. Empty = read the type from the head commit"
+        required: false
+        type: string
+        default: ''
+      plugins:
+        description: "Manual run: plugin names to release. Empty = the plugins changed by the push (all, when there is no previous commit)"
+        required: false
+        type: string
+        default: ''
+      releases-path:
+        description: "Releases table updated in the bot commit. Empty = none"
+        required: false
+        type: string
+        default: RELEASES.md
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    # Two merges in a row would otherwise compute versions from the same latest releases.
+    concurrency:
+      group: plugin-release-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      sha: ${{ steps.prepare.outputs.release-sha || steps.head.outputs.sha }}
+    steps:
+      # Pushes the release commit with the persisted checkout credentials (commit-bot).
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        with:
+          fetch-depth: 0
+
+      - id: title
+        name: pr-title-check
+        if: inputs.release-type == ''
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.head_commit.message }}
+          sha: ${{ github.sha }}
+          required: 'false'
+
+      - id: plan
+        uses: Kings-Platform/KingsActions/actions/plugin-release-plan@v2
+        with:
+          suffixes: ${{ inputs.suffixes }}
+          before: ${{ github.event.before }}
+          plugins: ${{ inputs.plugins }}
+
+      - id: prepare
+        if: >-
+          steps.plan.outputs.plugins != '[]' &&
+          contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
+        uses: Kings-Platform/KingsActions/actions/plugin-release-prepare@v2
+        with:
+          plugins: ${{ steps.plan.outputs.plugins }}
+          bump: ${{ inputs.release-type || steps.title.outputs.type }}
+          releases-path: ${{ inputs.releases-path }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: commit-bot
+        if: steps.prepare.outcome == 'success' && steps.prepare.outputs.release-sha == ''
+        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v2
+        with:
+          message: ${{ steps.prepare.outputs.message }}
+
+      - id: head
+        if: steps.prepare.outcome == 'success' && steps.prepare.outputs.release-sha == ''
+        name: Release commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.matrix != '' && needs.prepare.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    strategy:
+      matrix:
+        plugin: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: release-publish
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
+        with:
+          version: ${{ matrix.plugin.version }}
+          tag-suffix: -${{ matrix.plugin.suffix }}
+          target: ${{ needs.prepare.outputs.sha }}
+        env:
+          GH_TOKEN: ${{ github.token }}

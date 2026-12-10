@@ -1,0 +1,27 @@
+name: plugin-lint
+description: >
+  Checks the Claude Code plugins of a repo (the marketplace's local plugins, and the root when it is
+  a plugin): skill and agent frontmatter, relative Markdown links, ${CLAUDE_PLUGIN_ROOT} paths and,
+  optionally, private names that must not be published. Reports `::error` annotations and fails on any.
+
+inputs:
+  path:
+    description: Repo root that holds .claude-plugin/
+    required: false
+    default: '.'
+  private-names:
+    description: >
+      Names (one per line or comma-separated) that must not appear in the plugins' tracked text
+      files, case-insensitive. Pass them from a secret: the log shows only file and line. Empty = skip
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Lint plugins
+      run: python3 "${{ github.action_path }}"/plugin_lint.py
+      shell: bash
+      env:
+        PLUGIN_PATH: ${{ inputs.path }}
+        PRIVATE_NAMES: ${{ inputs.private-names }}

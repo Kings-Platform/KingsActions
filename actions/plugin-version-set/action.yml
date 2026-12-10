@@ -1,0 +1,23 @@
+name: plugin-version-set
+description: >
+  Writes `version` into a plugin's .claude-plugin/plugin.json, keeping key order, 2-space indent and
+  the trailing newline. Only writes the file: commit it together with the rest of the run's changes.
+
+inputs:
+  plugin:
+    description: Plugin directory (holds .claude-plugin/plugin.json)
+    required: false
+    default: '.'
+  version:
+    description: Version to write (x.y.z)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set plugin version
+      run: python3 "${{ github.action_path }}"/plugin_version_set.py
+      shell: bash
+      env:
+        PLUGIN_DIR: ${{ inputs.plugin }}
+        PLUGIN_VERSION: ${{ inputs.version }}
