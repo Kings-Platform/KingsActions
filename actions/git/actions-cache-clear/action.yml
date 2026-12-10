@@ -12,5 +12,7 @@ runs:
   using: composite
   steps:
     - name: Delete cache
-      run: python "${{ github.action_path }}"/cache_clear.py "${{ inputs.key }}"
+      run: python "${{ github.action_path }}"/cache_clear.py "$INPUTS_KEY"
       shell: bash
+      env:
+        INPUTS_KEY: ${{ inputs.key }}

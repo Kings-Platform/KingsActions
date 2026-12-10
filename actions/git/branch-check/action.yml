@@ -11,5 +11,7 @@ runs:
   using: composite
   steps:
     - name: Check branch
-      run: python3 "${{ github.action_path }}"/branch_check.py "${{ inputs.branch }}"
+      run: python3 "${{ github.action_path }}"/branch_check.py "$INPUTS_BRANCH"
       shell: bash
+      env:
+        INPUTS_BRANCH: ${{ inputs.branch }}

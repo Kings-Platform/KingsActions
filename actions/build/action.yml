@@ -26,5 +26,8 @@ runs:
   steps:
     - id: run
       name: Run build script
-      run: python "${{ github.action_path }}"/build.py "${{ inputs.path }}" "${{ inputs.args }}"
+      run: python "${{ github.action_path }}"/build.py "$INPUTS_PATH" "$INPUTS_ARGS"
       shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_ARGS: ${{ inputs.args }}

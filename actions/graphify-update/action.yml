@@ -29,7 +29,8 @@ runs:
 
     - id: run
       name: Run graphify update
-      run: python3 "${{ github.action_path }}"/update_graph.py "${{ inputs.path }}"
+      run: python3 "${{ github.action_path }}"/update_graph.py "$INPUTS_PATH"
       shell: bash
       env:
+        INPUTS_PATH: ${{ inputs.path }}
         GRAPHIFY_NO_BACKUP: "1"

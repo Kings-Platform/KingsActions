@@ -59,6 +59,8 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: branch-check
         uses: Kings-Platform/KingsActions/actions/git/branch-check@v1
@@ -81,6 +83,8 @@ jobs:
       app-name: ${{ steps.build.outputs.app-name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - id: build
         name: app-build
@@ -108,6 +112,8 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:

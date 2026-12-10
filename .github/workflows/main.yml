@@ -15,6 +15,8 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: branch-check
         uses: ./actions/git/branch-check
@@ -34,6 +36,8 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: release-publish
         uses: ./actions/git/release-publish
@@ -49,7 +53,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      # Pushes later with the persisted checkout credentials: the major-tag-move step.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
 
       - name: major-tag-move
         uses: ./actions/git/major-tag-move

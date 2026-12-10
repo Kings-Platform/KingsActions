@@ -20,8 +20,9 @@ runs:
   using: composite
   steps:
     - name: Update version badge
-      run: python3 "${{ github.action_path }}"/badge_update.py "${{ inputs.version }}"
+      run: python3 "${{ github.action_path }}"/badge_update.py "$INPUTS_VERSION"
       shell: bash
       env:
+        INPUTS_VERSION: ${{ inputs.version }}
         BADGE_COLOR: ${{ inputs.color }}
         BADGE_TAG_PREFIX: ${{ inputs.tag-prefix }}

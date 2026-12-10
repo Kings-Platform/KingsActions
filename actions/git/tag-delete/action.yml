@@ -20,7 +20,8 @@ runs:
   using: composite
   steps:
     - name: Delete test tag
-      run: python3 "${{ github.action_path }}"/tag_delete.py "${{ inputs.version }}"
+      run: python3 "${{ github.action_path }}"/tag_delete.py "$INPUTS_VERSION"
       shell: bash
       env:
+        INPUTS_VERSION: ${{ inputs.version }}
         TEST_TAG_PATTERN: ${{ inputs.test-tag-pattern }}

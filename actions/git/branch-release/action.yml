@@ -26,5 +26,7 @@ runs:
   steps:
     - id: run
       name: Create branch and bump version
-      run: python3 "${{ github.action_path }}"/branch_release.py "${{ inputs.bump }}"
+      run: python3 "${{ github.action_path }}"/branch_release.py "$INPUTS_BUMP"
       shell: bash
+      env:
+        INPUTS_BUMP: ${{ inputs.bump }}

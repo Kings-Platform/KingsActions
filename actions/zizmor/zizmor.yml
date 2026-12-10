@@ -1,0 +1,10 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        actions/*: ref-pin
+        Kings-Platform/*: ref-pin
+        "*": hash-pin
+  # actionlint rejects the `$/` syntax, so in-repo actions keep the `./` form.
+  self-repository:
+    disable: true

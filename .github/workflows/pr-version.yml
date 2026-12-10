@@ -21,7 +21,8 @@ jobs:
       pull-requests: read
     steps:
       # The head branch, not the default merge ref, so the bump commit lands on the PR.
-      - uses: actions/checkout@v7
+      # Pushes later with the persisted checkout credentials: the commit-bot step.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
         with:
           ref: ${{ github.event.pull_request.head.ref }}
 

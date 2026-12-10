@@ -29,7 +29,8 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      # Pushes later with the persisted checkout credentials: the commit-bot step.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
         with:
           ref: ${{ inputs.branch }}
 

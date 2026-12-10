@@ -51,9 +51,11 @@ runs:
     - id: run
       name: Build exe
       run: |
-        "${{ inputs.python }}" "${{ github.action_path }}"/nuitka.py "${{ inputs.path }}"
+        "$INPUTS_PYTHON" "${{ github.action_path }}"/nuitka.py "$INPUTS_PATH"
       shell: bash
       env:
+        INPUTS_PYTHON: ${{ inputs.python }}
+        INPUTS_PATH: ${{ inputs.path }}
         NUITKA_PLUGINS: ${{ inputs.plugins }}
         NUITKA_CONSOLE_MODE: ${{ inputs.console-mode }}
         NUITKA_INCLUDE_DATA_DIR: ${{ inputs.include-data-dir }}

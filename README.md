@@ -98,6 +98,18 @@ library only):
 python -m unittest discover -s tests
 ```
 
+Workflows and actions are audited for security issues with [zizmor](https://docs.zizmor.sh). The
+default policy lives in [`actions/zizmor/zizmor.yml`](actions/zizmor/zizmor.yml): first-party
+actions (`actions/*`, `Kings-Platform/*`) may use a moving major tag, anything else must be pinned
+by commit SHA. To audit locally:
+
+```bash
+zizmor --offline --config actions/zizmor/zizmor.yml --min-severity low .
+```
+
+A finding that cannot be fixed gets an inline `# zizmor: ignore[<rule>]` with the reason in the
+line above.
+
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
 

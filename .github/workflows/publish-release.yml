@@ -31,6 +31,8 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: branch-check
         uses: Kings-Platform/KingsActions/actions/git/branch-check@v1
@@ -50,6 +52,8 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: release-publish
         uses: Kings-Platform/KingsActions/actions/git/release-publish@v1
