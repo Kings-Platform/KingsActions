@@ -1,0 +1,21 @@
+name: pr-title-check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./actions/pr-title-check
+        with:
+          title: ${{ github.event.pull_request.title }}

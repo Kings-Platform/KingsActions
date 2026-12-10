@@ -1,0 +1,21 @@
+name: pr-title
+
+on:
+  workflow_call:
+    inputs:
+      pattern:
+        description: "Regular expression the PR title must match, case-insensitive, with a named group `type` (major, minor, patch or none). Empty = `[ABC-123] <type>: title`, card id optional"
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: pr-title-check
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v1
+        with:
+          title: ${{ github.event.pull_request.title }}
+          pattern: ${{ inputs.pattern }}

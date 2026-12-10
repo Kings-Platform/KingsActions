@@ -3,60 +3,63 @@ name: main
 on:
   push:
     branches: [main]
-    paths: ['pyproject.toml']
+
+# Two merges in a row would otherwise compute the next version from the same latest release.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  validation:
+  plan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      changed: ${{ steps.check.outputs.changed }}
-      version: ${{ steps.check.outputs.version }}
+      type: ${{ steps.title.outputs.type }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: branch-check
-        uses: ./actions/git/branch-check
+      # The squash commit subject is the PR title, so the release type travels with the merge.
+      - id: title
+        name: pr-title-check
+        uses: ./actions/pr-title-check
+        with:
+          title: ${{ github.event.head_commit.message }}
+          required: 'false'
 
-      - id: check
-        name: check-version
-        uses: ./actions/check-version
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  release-publish:
-    needs: validation
-    if: needs.validation.outputs.changed == 'true'
+  release:
+    needs: plan
+    if: contains(fromJSON('["major", "minor", "patch"]'), needs.plan.outputs.type)
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      # Pushes later with the persisted checkout credentials: the major-tag-move step.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+
+      - id: version
+        name: version-bump
+        uses: ./actions/version-bump
         with:
-          persist-credentials: false
+          bump: ${{ needs.plan.outputs.type }}
+          tag-prefix: v
+          sha: ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: release-publish
         uses: ./actions/git/release-publish
         with:
-          version: ${{ needs.validation.outputs.version }}
+          version: ${{ steps.version.outputs.version }}
           tag-prefix: v
+          target: ${{ github.sha }}
         env:
           GH_TOKEN: ${{ github.token }}
-
-  major-tag-move:
-    needs: [validation, release-publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      # Pushes later with the persisted checkout credentials: the major-tag-move step.
-      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
 
       - name: major-tag-move
         uses: ./actions/git/major-tag-move
         with:
-          version: ${{ needs.validation.outputs.version }}
+          version: ${{ steps.version.outputs.version }}
