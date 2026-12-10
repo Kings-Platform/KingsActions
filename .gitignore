@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local decision docs
+docs/
+
+# macOS
+.DS_Store
