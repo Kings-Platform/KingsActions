@@ -20,6 +20,8 @@
 - Exceção: o CI do próprio repo (`pr-version.yml`, `main.yml`) usa `./actions/...` — a action pode ainda não existir na tag de major (bootstrap).
 - Consumidor sempre `@vN`, nunca `@main` nem versão exata.
 
+- Todo repo de actions deve rodar o `workflow-audit` nos PRs; este repo trava em `min-severity: low` (job `zizmor` do `validate.yml`).
+
 ## Versionamento
 
 - Duas tags por versão: exata `vX.Y.Z` (**nunca move**) e major `vN` (move a cada release).

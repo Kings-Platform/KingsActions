@@ -1,0 +1,42 @@
+name: workflow-audit
+
+on:
+  workflow_call:
+    inputs:
+      min-severity:
+        description: "Lowest severity that fails the audit: informational | low | medium | high"
+        required: false
+        type: string
+        default: 'high'
+      config:
+        description: "Path to a zizmor config file. Empty = the repo's own zizmor.yml, else the bundled default"
+        required: false
+        type: string
+        default: ''
+      path:
+        description: Path to audit
+        required: false
+        type: string
+        default: '.'
+      version:
+        description: zizmor version to install
+        required: false
+        type: string
+        default: '1.33.1'
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: Kings-Platform/KingsActions/actions/zizmor@v1
+        with:
+          min-severity: ${{ inputs.min-severity }}
+          config: ${{ inputs.config }}
+          path: ${{ inputs.path }}
+          version: ${{ inputs.version }}

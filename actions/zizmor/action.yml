@@ -1,0 +1,39 @@
+name: zizmor
+description: >
+  Audits workflows and composite actions for security issues with a pinned zizmor, offline.
+  Findings go to the job log and to GitHub annotations; the step fails on findings at or above
+  the minimum severity. Config: the explicit input, else the caller's own zizmor.yml, else the
+  bundled default policy.
+
+inputs:
+  path:
+    description: Path to audit, relative to the caller's checkout
+    required: false
+    default: '.'
+  min-severity:
+    description: "Lowest severity that fails the step: informational | low | medium | high"
+    required: false
+    default: 'high'
+  config:
+    description: >
+      Path to a zizmor config file. Empty = the caller's zizmor.yml or .github/zizmor.yml when
+      present, else the default bundled with this action.
+    required: false
+    default: ''
+  version:
+    description: zizmor version to install
+    required: false
+    default: '1.33.1'
+
+runs:
+  using: composite
+  steps:
+    - name: Run zizmor
+      run: python3 "${{ github.action_path }}"/zizmor_run.py
+      shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_MIN_SEVERITY: ${{ inputs.min-severity }}
+        INPUTS_CONFIG: ${{ inputs.config }}
+        INPUTS_VERSION: ${{ inputs.version }}
+        BUNDLED_CONFIG: ${{ github.action_path }}/zizmor.yml

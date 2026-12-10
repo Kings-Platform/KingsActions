@@ -150,6 +150,10 @@ consumer, never directly in a production repo.
     <td><a href=".github/workflows/publish-release.yml">publish-release</a></td>
     <td>Checks the branch and the version and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code>. Outputs <code>changed</code> and <code>version</code>.</td>
   </tr>
+  <tr>
+    <td><a href=".github/workflows/workflow-audit.yml">workflow-audit</a></td>
+    <td>Audits the repo's workflows and actions with zizmor and fails on findings at or above a severity. Severity, config, path and zizmor version are inputs.</td>
+  </tr>
 </table>
 
 ### Actions
@@ -243,7 +247,36 @@ consumer, never directly in a production repo.
     <td><a href="actions/git/actions-cache-clear/action.yml">git/actions-cache-clear</a></td>
     <td>Deletes an Actions cache entry by key.</td>
   </tr>
+  <tr>
+    <td><a href="actions/zizmor/action.yml">zizmor</a></td>
+    <td>Installs a pinned zizmor and audits workflows and actions offline, with annotations; the config is the input, the caller's <code>zizmor.yml</code> or the bundled default.</td>
+  </tr>
 </table>
+
+### Example: workflow audit (zizmor)
+
+`workflow-audit` runs [zizmor](https://docs.zizmor.sh) on the caller's checkout, offline, and
+annotates the findings in the PR. Any repo can gate its PRs with it:
+
+```yaml
+# <consumer>/.github/workflows/audit.yml
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    uses: Kings-Platform/KingsActions/.github/workflows/workflow-audit.yml@v1
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `min-severity` | `high` | Lowest severity that fails the job: `informational`, `low`, `medium` or `high`. Findings below it are still not reported, so start at `high` and tighten to `low` once clean |
+| `config` | `''` | zizmor config path. Empty = the repo's own `zizmor.yml` or `.github/zizmor.yml`, else the default policy bundled with the action (first-party actions may use a moving major tag, anything else must be pinned by SHA) |
+| `path` | `.` | Path to audit |
+| `version` | `1.33.1` | zizmor version to install |
 
 ### Example: build and release a Windows app
 
