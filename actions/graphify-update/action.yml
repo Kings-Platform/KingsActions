@@ -1,0 +1,35 @@
+name: graphify-update
+description: >
+  Updates the project's knowledge graph with graphify. Expects Python to be set up beforehand
+  (actions/setup-python) by the caller.
+
+inputs:
+  path:
+    description: Path to update the graph for
+    required: false
+    default: '.'
+
+outputs:
+  changed:
+    description: "'true' when graphify changed any file"
+    value: ${{ steps.run.outputs.changed }}
+  count:
+    description: Number of changed files
+    value: ${{ steps.run.outputs.count }}
+  forced:
+    description: "'true' when the force fallback was needed"
+    value: ${{ steps.run.outputs.forced }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install graphifyy
+      run: pip install graphifyy
+      shell: bash
+
+    - id: run
+      name: Run graphify update
+      run: python3 "${{ github.action_path }}"/update_graph.py "${{ inputs.path }}"
+      shell: bash
+      env:
+        GRAPHIFY_NO_BACKUP: "1"

@@ -1,0 +1,21 @@
+name: snapshot-version
+description: >
+  Builds a snapshot tag from the pyproject.toml version and the run number (e.g.
+  5.2.0.17-SNAPSHOT). With four numbers and the suffix, the tag is never mistaken for a release
+  by check-version, which only recognizes x.y.z.
+
+outputs:
+  version:
+    description: Version from pyproject.toml (x.y.z)
+    value: ${{ steps.run.outputs.version }}
+  tag:
+    description: Snapshot tag (x.y.z.<run_number>-SNAPSHOT)
+    value: ${{ steps.run.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Build snapshot tag
+      run: python3 "${{ github.action_path }}"/snapshot_version.py
+      shell: bash

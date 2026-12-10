@@ -1,0 +1,23 @@
+name: to-zip
+description: >
+  Compresses a file into a .zip next to it, keeping the name. Used before attaching an
+  executable to a release: browsers block the download of a low-reputation .exe, while inside a
+  .zip the download goes through.
+
+inputs:
+  path:
+    description: Path of the file to compress
+    required: true
+
+outputs:
+  zip-path:
+    description: Path of the generated .zip
+    value: ${{ steps.run.outputs.zip-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Compress file
+      run: python "${{ github.action_path }}"/to_zip.py "${{ inputs.path }}"
+      shell: bash
