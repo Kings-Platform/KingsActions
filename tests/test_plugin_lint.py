@@ -101,7 +101,8 @@ class PluginLintTests(unittest.TestCase):
         write(self.plugin, "hooks/hooks.json",
               '{"command": "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/run.py"}\n'
               '{"command": "${CLAUDE_PLUGIN_ROOT}/scripts/gone.sh"}\n'
-              '{"command": "${CLAUDE_PLUGIN_ROOT}/scripts/*.sh"}\n')
+              '{"command": "${CLAUDE_PLUGIN_ROOT}/scripts/*.sh"}\n'
+              '{"command": "python3 \\"${CLAUDE_PLUGIN_ROOT}/scripts/run.py\\" --hook"}\n')
         _, errors = self.run_lint()
         self.assertEqual(errors, ["::error file=plugins/core/hooks/hooks.json,line=2::${CLAUDE_PLUGIN_ROOT}/scripts/gone.sh does not exist"])
 
