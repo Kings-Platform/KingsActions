@@ -31,3 +31,6 @@
 
 - Trunk-based: branch curta a partir do `main`, PR pra `main`.
 - Commit e PR em inglês, curtos e diretos.
+- A IA abre o PR e mergeia sozinha (squash, apaga o branch) quando a label é `release:minor`,
+  `release:patch` ou `no-release`. **`release:major` só com aprovação do Gui**: quebra os
+  consumidores que sobem de major.
