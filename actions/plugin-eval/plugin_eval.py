@@ -5,6 +5,10 @@ import sys
 from pathlib import Path
 
 
+# "none" runs only the with-plugin arm, halving the agent runs; "with-without" adds the baseline arm.
+ABLATIONS = ("none", "with-without")
+
+
 def fail(message: str) -> None:
     print(f"::error title=plugin-eval::{message}", file=sys.stderr)
     sys.exit(1)
@@ -25,6 +29,17 @@ def command(env: dict) -> list[str]:
         "--trust-plugin", "--no-publish", "--max-cost-usd", str(env["EVAL_MAX_COST"]).strip(),
         "--output-dir", str(out), "--report", str(out / "report.html"), "--json", str(out / "result.json"),
     ]
+    ablation = (env.get("EVAL_ABLATION") or "none").strip()
+    if ablation not in ABLATIONS:
+        fail(f"ablation must be one of: {', '.join(ABLATIONS)}")
+    args += ["--ablation", ablation]
+    runs = (env.get("EVAL_RUNS") or "1").strip()
+    if not runs.isdigit() or int(runs) < 1:
+        fail("runs must be a positive integer")
+    args += ["--runs", runs]
+    for flag, key in (("--model", "EVAL_MODEL"), ("--judge-model", "EVAL_JUDGE_MODEL")):
+        if value := (env.get(key) or "").strip():
+            args += [flag, value]
     if threshold := (env.get("EVAL_THRESHOLD") or "").strip():
         args += ["--threshold", threshold]
     if case := (env.get("EVAL_CASE") or "").strip():

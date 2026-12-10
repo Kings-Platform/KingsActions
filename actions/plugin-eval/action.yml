@@ -25,6 +25,22 @@ inputs:
     description: "Case tags, one per line or comma-separated. Empty = every case"
     required: false
     default: ''
+  ablation:
+    description: "'none' runs only the with-plugin arm (cheaper); 'with-without' also runs without the plugin to compare"
+    required: false
+    default: 'none'
+  runs:
+    description: Runs per case
+    required: false
+    default: '1'
+  model:
+    description: "Model of the agent under test. Empty = the CLI default"
+    required: false
+    default: ''
+  judge-model:
+    description: "Model of the judge. Empty = the CLI default"
+    required: false
+    default: ''
   output-dir:
     description: Where the report and the JSON result are written
     required: false
@@ -42,4 +58,8 @@ runs:
         EVAL_THRESHOLD: ${{ inputs.threshold }}
         EVAL_CASE: ${{ inputs.case }}
         EVAL_TAG: ${{ inputs.tag }}
+        EVAL_ABLATION: ${{ inputs.ablation }}
+        EVAL_RUNS: ${{ inputs.runs }}
+        EVAL_MODEL: ${{ inputs.model }}
+        EVAL_JUDGE_MODEL: ${{ inputs.judge-model }}
         EVAL_OUTPUT_DIR: ${{ inputs.output-dir }}

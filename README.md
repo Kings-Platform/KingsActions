@@ -284,6 +284,10 @@ consumer, never directly in a production repo.
     <td>Computes each planned plugin's next version, writes <code>plugin.json</code> and <code>RELEASES.md</code> and returns the release-commit message; on a re-run reuses the release commit already pushed.</td>
   </tr>
   <tr>
+    <td><a href="actions/plugin-eval-usage/action.yml">plugin-eval-usage</a></td>
+    <td>Reports the tokens and the cost of a <code>claude plugin eval</code> run as a notice, a step summary table and outputs. Never fails the job.</td>
+  </tr>
+  <tr>
     <td><a href="actions/plugin-eval/action.yml">plugin-eval</a></td>
     <td>Runs <code>claude plugin eval</code> on one plugin with a cost ceiling, writing the HTML report and JSON result. Fails when no credential is set.</td>
   </tr>
@@ -645,9 +649,25 @@ jobs:
     with:
       plugin: ${{ inputs.plugin }}
       max-cost-usd: ${{ inputs.max-cost-usd }}
+      ablation: none      # default; 'with-without' also runs each case without the plugin
+      runs: '1'           # runs per case
+      model: ''           # agent model, empty = CLI default
+      judge-model: ''     # judge model, empty = CLI default
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
+
+Every run, even one stopped by the cost ceiling or a failing score, ends with a usage report from
+[`plugin-eval-usage`](actions/plugin-eval-usage/action.yml), read from the eval's `--json` result:
+
+- A notice: `Eval usage: 1,266,967 tokens used (input 1,234,567 · output 2,000 · cache read 30,000 · cache write 400) ≈ US$ 1.23`,
+  with ` (stopped: cost_ceiling)` appended to a partial run.
+- A step summary table: score, runs and errors per case, a total row with tokens and cost, the overall score and the duration.
+- Outputs `tokens` and `cost-usd`.
+
+The cost is the CLI's list-price estimate, judge calls included. Tokens are not a documented field of the
+result: the action takes them from the result when present and otherwise from the transcripts written
+during the eval; with neither it says `Token count not reported` instead of estimating.
 
 > [!WARNING]
 > Every eval run spends credit. Trigger it by hand (`workflow_dispatch`) or from a label such as `run-eval` (`on: pull_request: types: [labeled]` with `if: github.event.label.name == 'run-eval'`), never on every push.
