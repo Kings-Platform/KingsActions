@@ -104,7 +104,7 @@ check reads the labels from the API, so it needs `pull-requests: read`.
 | Step | What happens |
 |---|---|
 | PR | [`pr-title-check`](.github/workflows/pr-title-check.yml) fails a PR with neither a valid type in the title nor the `no-version` label; it also runs when labels change |
-| Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`). [`main.yml`](.github/workflows/main.yml) reads the type from it |
+| Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`); a single-commit PR uses its own commit subject unless the repo's squash default is "Pull request title", so keep the two equal. [`main.yml`](.github/workflows/main.yml) reads the type from it |
 | Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or no type at all: nothing is published. Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
 
 The latest release tag is the single source of truth: `pyproject.toml` has no version, and a
