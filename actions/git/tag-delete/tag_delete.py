@@ -4,7 +4,12 @@ import sys
 
 
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], capture_output=True, text=True, check=check)
+    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if check and result.returncode != 0:
+        # Output is captured, so without this the job log shows only the exit status.
+        print(f"::error title=gh {args[0]}::{result.stderr.strip() or result.stdout.strip()}")
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result
 
 
 def test_tag_name(version: str, pattern: str) -> str:
