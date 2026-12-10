@@ -4,10 +4,15 @@ on:
   workflow_call:
     inputs:
       pattern:
-        description: "Regular expression the PR title must match, case-insensitive, with a named group `type` (major, minor, patch or none). Empty = `[ABC-123] <type>: title`, card id optional"
+        description: "Regular expression the PR title must match, case-insensitive, with a named group `type`. Empty = `[ABC-123][TYPE] title` with TYPE one of MAJOR, MINOR, PATCH or the none keyword; the card bracket is optional"
         required: false
         type: string
         default: ''
+      none-keyword:
+        description: Word of the type bracket that means "no release"
+        required: false
+        type: string
+        default: NONE
 
 jobs:
   pr-title:
@@ -19,3 +24,4 @@ jobs:
         with:
           title: ${{ github.event.pull_request.title }}
           pattern: ${{ inputs.pattern }}
+          none-keyword: ${{ inputs.none-keyword }}

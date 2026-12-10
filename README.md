@@ -87,14 +87,16 @@ Trunk-based: PRs go straight to `main`. Every version has two tags, like `action
 Consumers reference the major tag (`@v2`), never `@main` or an exact version.
 
 Releases are decided by the **PR title** and happen after the merge, tags only: nothing is
-committed to the repo. The title is `[CARD-1] <type>: <title>`, where the card id is optional and
-`<type>` is `major`, `minor`, `patch` or `none` (no release):
+committed to the repo. The title is `[CARD-1][TYPE] Title`, where the card bracket is optional and
+`TYPE` is `MAJOR`, `MINOR`, `PATCH` or `NONE` (no release), case-insensitive:
 
 ```text
-[KTK-143] minor: add the pr-title check
-patch: fix the tag lookup
-[KTK-150] none: reword the README
+[KTK-143][MINOR] Add the pr-title check
+[PATCH] Fix the tag lookup
+[KTK-150][NONE] Reword the README
 ```
+
+The no-release word is the input `none-keyword` (default `NONE`), for example `NO-VER`.
 
 | Step | What happens |
 |---|---|
@@ -108,10 +110,12 @@ squash merge works: the subject of a merge commit (`Merge pull request …`) has
 new major also means changing every internal `@vN` reference in the same PR; a unit test fails
 while they disagree.
 
-The same check is available to consumers as a reusable workflow:
+The check is one reusable piece: the action `pr-title-check` is what this repo's own PR check, the
+post-merge parser in `main.yml` and the reusable workflow `pr-title.yml` all run, so they cannot
+diverge. A consumer that wants it adds the workflow as an optional job of its own `pre-merge`:
 
 ```yaml
-# <consumer>/.github/workflows/pr-title.yml
+# <consumer>/.github/workflows/pre-merge.yml
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -122,7 +126,8 @@ jobs:
   pr-title:
     uses: Kings-Platform/KingsActions/.github/workflows/pr-title.yml@v2
     # with:
-    #   pattern: '^(?P<type>major|minor|patch|none): \S'  # case-insensitive, needs the named group `type`
+    #   none-keyword: NO-VER
+    #   pattern: '^(?P<type>MAJOR|MINOR|PATCH|NO-VER): \S'  # needs the named group `type`
 ```
 
 ## Migrating from v1
@@ -205,7 +210,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
-    <td>Fails when the PR title has no release type (<code>[CARD-1] minor: title</code>). The pattern is an input.</td>
+    <td>Fails when the PR title has no release type (<code>[CARD-1][MINOR] Title</code>). The pattern and the no-release keyword are inputs.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-release.yml">pr-release</a></td>

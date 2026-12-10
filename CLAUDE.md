@@ -28,7 +28,7 @@
 - Duas tags por versão: exata `vX.Y.Z` (**nunca move**) e major `vN` (move a cada release).
 - Mover a major com um único `git tag -fa vN` + `git push -f origin vN`. **Nunca** apagar e recriar: abre uma janela em que os consumidores quebram.
 - A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
-  `[KTK-1] <tipo>: título`, com `<tipo>` = `major`, `minor`, `patch` ou `none` (sem release). O check
+  `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O check
   `pr-title-check` barra título sem tipo. O merge é **squash** (o assunto do commit é o título); o
   `main.yml` lê o tipo, calcula a versão a partir da última release publicada, cria `vX.Y.Z` no commit
   do merge e move a major.

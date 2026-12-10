@@ -1,8 +1,8 @@
 name: pr-title-check
 description: >
   Reads the release type from a pull request title, or from the subject of a squash-merge commit:
-  `[KTK-1] minor: some title`, with the card id optional and the type one of major, minor, patch
-  or none. By default a title without a valid type fails the step; with required set to 'false'
+  `[KTK-1][MINOR] Some title`, with the card bracket optional and the type one of MAJOR, MINOR,
+  PATCH or the no-release keyword (default NONE), case-insensitive. By default a title without a valid type fails the step; with required set to 'false'
   it only reports an empty type, which is how the release flow decides there is nothing to publish.
 
 inputs:
@@ -12,10 +12,14 @@ inputs:
   pattern:
     description: >
       Regular expression the first line must match, case-insensitive, with a named group `type`
-      that captures major, minor, patch or none. Empty = an optional `[ABC-123]` card id, then
-      `<type>:` and a title
+      that captures major, minor, patch or the no-release keyword. Empty = an optional `[ABC-123]`
+      card bracket, then `[<type>]` and a title
     required: false
     default: ''
+  none-keyword:
+    description: Word of the type bracket that means "no release"
+    required: false
+    default: NONE
   required:
     description: "'false' to report an empty type instead of failing when the title has none"
     required: false
@@ -23,7 +27,7 @@ inputs:
 
 outputs:
   type:
-    description: major, minor, patch or none (empty when the title has no valid type)
+    description: major, minor, patch or none, whatever the keyword (empty when the title has no valid type)
     value: ${{ steps.run.outputs.type }}
 
 runs:
@@ -36,4 +40,5 @@ runs:
       env:
         TITLE: ${{ inputs.title }}
         PATTERN: ${{ inputs.pattern }}
+        NONE_KEYWORD: ${{ inputs.none-keyword }}
         REQUIRED: ${{ inputs.required }}
