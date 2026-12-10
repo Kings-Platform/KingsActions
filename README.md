@@ -244,7 +244,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/version-bump/action.yml">version-bump</a></td>
-    <td>Computes the next version from the latest published release tag plus a bump type. Writes nothing; reuses the version already on the commit on a re-run.</td>
+    <td>Computes the next version from the latest published release tag plus a bump type. Writes nothing; reuses the version already on the commit on a re-run. With <code>tag-suffix</code> (e.g. <code>-ab</code>, tags like <code>1.2.0-ab</code>) each suffix is its own version sequence, for repos that release several components.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/releases-file/action.yml">releases-file</a></td>
+    <td>Keeps a <code>RELEASES.md</code> table with the current release of each component of a multi-component repo. Writes the file only: commit it together with the run's other bot changes.</td>
   </tr>
   <tr>
     <td><a href="actions/pr-title-check/action.yml">pr-title-check</a></td>

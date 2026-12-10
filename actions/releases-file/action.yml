@@ -1,0 +1,39 @@
+name: releases-file
+description: >
+  Records the current release of one component in a Markdown table (RELEASES.md by default), for
+  repos that release several things with their own version (one row per component). Creates the
+  file when missing, updates the component's row or adds it, rows sorted by name. Only writes the
+  file: commit it in the same bot commit as any other change of the run, so main gets one commit.
+
+inputs:
+  name:
+    description: Component name (the row key)
+    required: true
+  version:
+    description: Released tag, as shown in the table (e.g. 1.2.0-ab)
+    required: true
+  url:
+    description: "Link of the release (empty = <server>/<repo>/releases/tag/<version>)"
+    required: false
+    default: ''
+  date:
+    description: "Release date, YYYY-MM-DD (empty = today, UTC)"
+    required: false
+    default: ''
+  path:
+    description: File to update
+    required: false
+    default: RELEASES.md
+
+runs:
+  using: composite
+  steps:
+    - name: Update the releases file
+      run: python3 "${{ github.action_path }}"/releases_file.py
+      shell: bash
+      env:
+        RELEASE_NAME: ${{ inputs.name }}
+        RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_URL: ${{ inputs.url }}
+        RELEASE_DATE: ${{ inputs.date }}
+        RELEASES_PATH: ${{ inputs.path }}
