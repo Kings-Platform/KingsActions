@@ -1,6 +1,6 @@
 name: release-publish
 description: >
-  Creates (or reuses) the release named <tag-prefix><version>, fills its notes (given notes or the
+  Creates (or reuses) the release named <tag-prefix><version><tag-suffix>, fills its notes (given notes or the
   merged PR body) and uploads an optional asset. Needs GH_TOKEN in the caller's environment.
 
 inputs:
@@ -9,6 +9,10 @@ inputs:
     required: true
   tag-prefix:
     description: "Prefix of the tag and release name (e.g. 'v' gives v1.2.0). Empty = no prefix"
+    required: false
+    default: ''
+  tag-suffix:
+    description: "Suffix of the tag and release name (e.g. '-ab' gives 1.2.0-ab). Empty = no suffix"
     required: false
     default: ''
   asset-path:
@@ -43,6 +47,7 @@ runs:
       env:
         RELEASE_VERSION: ${{ inputs.version }}
         RELEASE_TAG_PREFIX: ${{ inputs.tag-prefix }}
+        RELEASE_TAG_SUFFIX: ${{ inputs.tag-suffix }}
         RELEASE_ASSET_PATH: ${{ inputs.asset-path }}
         RELEASE_DRAFT: ${{ inputs.draft }}
         RELEASE_PRERELEASE: ${{ inputs.prerelease }}

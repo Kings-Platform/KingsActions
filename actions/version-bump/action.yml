@@ -15,6 +15,10 @@ inputs:
     description: "Prefix of the release tags (e.g. 'v'). Empty = no prefix"
     required: false
     default: ''
+  tag-suffix:
+    description: "Suffix of the release tags (e.g. '-ab' gives 1.2.0-ab). Only tags with this suffix count, so each suffix is its own version sequence. Empty = no suffix"
+    required: false
+    default: ''
   sha:
     description: "Commit being released; when it already has a version tag, that version is reused. Empty = always compute a new one"
     required: false
@@ -38,4 +42,5 @@ runs:
       env:
         BUMP: ${{ inputs.bump }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
+        TAG_SUFFIX: ${{ inputs.tag-suffix }}
         SHA: ${{ inputs.sha }}

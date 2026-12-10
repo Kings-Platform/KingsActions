@@ -10,12 +10,13 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
-def tag_pattern(prefix: str) -> re.Pattern:
-    # Releases made with and without the "v" must compare together.
-    return re.compile(rf"(?:{re.escape(prefix)}|v)?(\d+)\.(\d+)\.(\d+)")
+def tag_pattern(prefix: str, suffix: str = "") -> re.Pattern:
+    # Releases made with and without the "v" must compare together. The suffix keeps one sequence
+    # per component in repos that release several things (1.2.0-ab, 0.4.1-cd).
+    return re.compile(rf"(?:{re.escape(prefix)}|v)?(\d+)\.(\d+)\.(\d+){re.escape(suffix)}")
 
 
-def latest_released_version(prefix: str) -> tuple[int, int, int]:
+def latest_released_version(prefix: str, suffix: str = "") -> tuple[int, int, int]:
     result = subprocess.run(
         [
             "gh", "release", "list", "--json", "tagName", "--limit", "100",
@@ -28,7 +29,7 @@ def latest_released_version(prefix: str) -> tuple[int, int, int]:
     if result.returncode != 0:
         fail(f"could not list releases: {result.stderr.strip()}")
 
-    tag_re = tag_pattern(prefix)
+    tag_re = tag_pattern(prefix, suffix)
     versions = [
         tuple(int(g) for g in match.groups())
         for release in json.loads(result.stdout)
@@ -37,13 +38,13 @@ def latest_released_version(prefix: str) -> tuple[int, int, int]:
     return max(versions, default=(0, 0, 0))
 
 
-def version_tagged_at(sha: str, prefix: str) -> tuple[int, int, int] | None:
+def version_tagged_at(sha: str, prefix: str, suffix: str = "") -> tuple[int, int, int] | None:
     """The highest version tag of the remote that points at `sha`, if any."""
     result = subprocess.run(["git", "ls-remote", "--tags", "origin"], capture_output=True, text=True)
     if result.returncode != 0:
         fail(f"could not list remote tags: {result.stderr.strip()}")
 
-    tag_re = tag_pattern(prefix)
+    tag_re = tag_pattern(prefix, suffix)
     found = []
     for line in result.stdout.splitlines():
         commit, _, ref = line.partition("\t")
@@ -69,14 +70,15 @@ def main() -> None:
         fail(f"bump must be major, minor or patch (got '{bump}')")
 
     prefix = os.environ.get("TAG_PREFIX", "")
+    suffix = os.environ.get("TAG_SUFFIX", "")
     sha = os.environ.get("SHA", "")
 
-    tagged = version_tagged_at(sha, prefix) if sha else None
+    tagged = version_tagged_at(sha, prefix, suffix) if sha else None
     if tagged:
         version = ".".join(map(str, tagged))
         print(f"Commit {sha[:7]} is already released as {version}; reusing it.")
     else:
-        base = latest_released_version(prefix)
+        base = latest_released_version(prefix, suffix)
         version = bumped(base, bump)
         print(f"Base {'.'.join(map(str, base))} + {bump} -> {version}")
 

@@ -119,6 +119,22 @@ class MainTests(unittest.TestCase):
         out = self.run_main({"BUMP": "major", "TAG_PREFIX": "v", "SHA": "abc"}, tagged=(1, 5, 2))
         self.assertEqual(out, {"version": "1.5.2", "reused": "true"})
 
+    def test_suffix_keeps_its_own_sequence(self):
+        tags = ("v3.0.0", "1.4.0-ab", "1.4.1-ab", "7.0.0-cd", "2.0.0-abc")
+        self.assertEqual(self.run_main({"BUMP": "minor", "TAG_SUFFIX": "-ab"}, result_tags=tags)["version"], "1.5.0")
+
+    def test_without_suffix_suffixed_tags_are_ignored(self):
+        self.assertEqual(self.run_main({"BUMP": "patch", "TAG_PREFIX": "v"}, result_tags=("v1.0.0", "9.0.0-ab"))["version"], "1.0.1")
+
+    def test_first_release_of_a_suffix_starts_from_zero(self):
+        self.assertEqual(self.run_main({"BUMP": "minor", "TAG_SUFFIX": "-ab"}, result_tags=("v1.0.0",))["version"], "0.1.0")
+
+    def test_tag_on_the_commit_only_counts_with_the_same_suffix(self):
+        pattern = version_bump.tag_pattern("", "-ab")
+        self.assertIsNotNone(pattern.fullmatch("1.2.3-ab"))
+        self.assertIsNone(pattern.fullmatch("1.2.3-cd"))
+        self.assertIsNone(pattern.fullmatch("1.2.3"))
+
     def test_lists_only_published_releases(self):
         with mock.patch.object(version_bump.subprocess, "run", return_value=releases("v1.0.0")) as run:
             version_bump.latest_released_version("v")

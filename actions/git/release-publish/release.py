@@ -44,7 +44,7 @@ def current_notes(tag: str) -> str:
 
 def main() -> None:
     env = os.environ
-    tag = env.get("RELEASE_TAG_PREFIX", "") + env["RELEASE_VERSION"]
+    tag = env.get("RELEASE_TAG_PREFIX", "") + env["RELEASE_VERSION"] + env.get("RELEASE_TAG_SUFFIX", "")
     asset_path = env.get("RELEASE_ASSET_PATH", "")
     draft = env.get("RELEASE_DRAFT", "").lower() == "true"
     prerelease = env.get("RELEASE_PRERELEASE", "").lower() == "true"
