@@ -17,8 +17,9 @@ PR_URL = "https://github.com/org/repo/pull/7"
 def config(**overrides):
     base = {
         "notion_token": "n", "github_token": "g", "repository": "org/repo", "data_source_id": DS,
-        "check_name": "evidence-approved", "section": "Evidence", "status_property": "Status",
-        "approved_status": "Approved", "pr_property": "", "skip_label": "no-evidence", "base": "", "skip_drafts": True,
+        "workflow_ref": "org/repo/.github/workflows/pre-merge.yml@refs/heads/main", "rerun_workflow": "",
+        "section": "Evidence", "status_property": "Status", "approved_status": "Approved", "pr_property": "",
+        "skip_label": "no-evidence", "base": "", "skip_drafts": True, "require_evidence": False,
     }
     return {**base, **overrides}
 
@@ -32,10 +33,10 @@ def page(status="Approved", kind="status", ds=DS, extra=None, title="Login flow"
     return {"parent": {"type": "data_source_id", "data_source_id": ds}, "properties": props}
 
 
-def pr(body, labels=(), number=7, sha="abc", draft=False):
+def pr(body, labels=(), number=7, sha="abc", draft=False, repo="org/repo"):
     return {
         "number": number, "body": body, "html_url": f"https://github.com/org/repo/pull/{number}",
-        "labels": [{"name": n} for n in labels], "head": {"sha": sha}, "draft": draft,
+        "labels": [{"name": n} for n in labels], "head": {"sha": sha, "repo": {"full_name": repo}}, "draft": draft,
     }
 
 
@@ -140,13 +141,25 @@ class EvaluatePageTests(unittest.TestCase):
         self.assertTrue(row["ignored"])
         self.assertIn("not found", row["note"])
 
-    def test_server_error_is_not_ignored(self):
+    def test_service_errors_are_raised_not_treated_as_not_approved(self):
+        for status in (500, 429, 0):
+            with self.subTest(status=status):
+                ev = evaluator({})
+                self.addCleanup(ev._patcher.stop)
+                ec.request.side_effect = ec.HttpError(status, "boom")
+                with self.assertRaises(ec.HttpError):
+                    ev.evaluate_page(ID_A, PR_URL)
+
+    def test_unauthorized_token_has_an_explicit_message(self):
         ev = evaluator({})
         self.addCleanup(ev._patcher.stop)
-        ec.request.side_effect = ec.HttpError(500, "boom")
-        row = ev.evaluate_page(ID_A, PR_URL)
-        self.assertFalse(row["ok"])
-        self.assertFalse(row["ignored"])
+        ec.request.side_effect = ec.HttpError(401, "unauthorized")
+        with self.assertRaisesRegex(ec.HttpError, "rejected the token"):
+            ev.evaluate_page(ID_A, PR_URL)
+
+    def test_ignored_row_shows_the_id_only(self):
+        row = self.run_one(page(ds="99999999-0000-0000-0000-000000000000", title="Secret card"))
+        self.assertEqual(row["title"], ID_A)
 
     def test_unique_id_is_shown_before_the_title(self):
         extra = {"ID": {"type": "unique_id", "unique_id": {"prefix": "EVD", "number": 7}}}
@@ -169,185 +182,331 @@ class EvaluatePageTests(unittest.TestCase):
         row = self.run_one(page(extra=extra), pr_property="PR")
         self.assertFalse(row["ok"])
 
-    def test_pr_property_unreadable_is_skipped_with_warning(self):
+    def test_pr_property_does_not_match_a_longer_pr_number(self):
+        for kind, value in (("rich_text", [{"plain_text": PR_URL + "7", "href": None}]),
+                            ("rich_text", [{"plain_text": "x", "href": PR_URL + "0"}])):
+            with self.subTest(value=value):
+                row = self.run_one(page(extra={"PR": {"type": kind, kind: value}}), pr_property="PR")
+                self.assertFalse(row["ok"])
+
+    def test_pr_property_matches_inside_text_and_followed_by_a_path(self):
+        extra = {"PR": {"type": "rich_text", "rich_text": [{"plain_text": f"see {PR_URL}/files.", "href": None}]}}
+        self.assertTrue(self.run_one(page(extra=extra), pr_property="PR")["ok"])
+
+    def test_pr_property_unreadable_is_not_approved(self):
         for extra in ({"PR": {"type": "relation", "relation": []}}, {"PR": {"type": "unsupported", "unsupported": {}}}, {}):
-            with self.subTest(extra=extra), mock.patch("builtins.print") as printed:
+            with self.subTest(extra=extra):
                 row = self.run_one(page(extra=extra), pr_property="PR")
-                self.assertTrue(row["ok"])
-                self.assertIn("::warning", printed.call_args[0][0])
+                self.assertFalse(row["ok"])
+                self.assertFalse(row["ignored"])
+                self.assertIn("not readable", row["note"])
 
 
 class EvaluatePrTests(unittest.TestCase):
+    TWO = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+
     def evaluate(self, pull, pages, **overrides):
         ev = evaluator(pages, **overrides)
         self.addCleanup(ev._patcher.stop)
         return ev.evaluate_pr(pull)
 
     def test_skip_label(self):
-        self.assertEqual(self.evaluate(pr("", ["no-evidence"]), {}), ("success", "Check skipped by label."))
+        self.assertEqual(self.evaluate(pr("", ["no-evidence"]), {}), ("pass", "Check skipped by label."))
 
-    def test_no_link_fails(self):
-        conclusion, summary = self.evaluate(pr("## Evidence\nnothing"), {})
-        self.assertEqual(conclusion, "failure")
+    def test_no_link_passes_by_default(self):
+        state, summary = self.evaluate(pr("## Evidence\nnothing"), {})
+        self.assertEqual(state, "pass")
+        self.assertIn("nothing to check", summary)
+
+    def test_no_section_passes_by_default(self):
+        self.assertEqual(self.evaluate(pr(""), {})[0], "pass")
+
+    def test_no_link_fails_when_evidence_is_required(self):
+        state, summary = self.evaluate(pr("## Evidence\nnothing"), {}, require_evidence=True)
+        self.assertEqual(state, "fail")
         self.assertIn("No Notion evidence link", summary)
 
+    def test_draft_is_not_evaluated(self):
+        self.assertEqual(self.evaluate(pr(self.TWO, draft=True), {})[0], "draft")
+
+    def test_draft_is_evaluated_when_skip_drafts_is_off(self):
+        self.assertEqual(self.evaluate(pr(self.TWO, draft=True), {ID_A: page(), ID_B: page()}, skip_drafts=False)[0], "pass")
+
     def test_all_approved(self):
-        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
-        conclusion, summary = self.evaluate(pr(body), {ID_A: page(), ID_B: page(title="Other")})
-        self.assertEqual(conclusion, "success")
+        state, summary = self.evaluate(pr(self.TWO), {ID_A: page(), ID_B: page(title="Other")})
+        self.assertEqual(state, "pass")
         self.assertIn("| Login flow (`%s`) | Approved | yes |" % ID_A, summary)
 
     def test_one_pending_fails(self):
-        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
-        conclusion, summary = self.evaluate(pr(body), {ID_A: page(), ID_B: page(status="Draft")})
-        self.assertEqual(conclusion, "failure")
+        state, summary = self.evaluate(pr(self.TWO), {ID_A: page(), ID_B: page(status="Draft")})
+        self.assertEqual(state, "fail")
         self.assertIn("| no |", summary)
 
-    def test_ignored_link_next_to_approved_evidence_succeeds(self):
-        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+    def test_ignored_link_next_to_approved_evidence_passes(self):
         card = page(ds="99999999-0000-0000-0000-000000000000", title="Task card")
-        conclusion, summary = self.evaluate(pr(body), {ID_A: page(), ID_B: card})
-        self.assertEqual(conclusion, "success")
+        state, summary = self.evaluate(pr(self.TWO), {ID_A: page(), ID_B: card})
+        self.assertEqual(state, "pass")
         self.assertIn("Ignored (not an evidence)", summary)
-        self.assertIn("Task card", summary)
-        self.assertNotIn("| Task card", summary)
+        self.assertNotIn("Task card", summary)
 
-    def test_unreadable_link_next_to_approved_evidence_succeeds(self):
-        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+    def test_unreadable_link_next_to_approved_evidence_passes(self):
         with mock.patch("builtins.print") as printed:
-            conclusion, summary = self.evaluate(pr(body), {ID_A: page()})
-        self.assertEqual(conclusion, "success")
+            state, summary = self.evaluate(pr(self.TWO), {ID_A: page()})
+        self.assertEqual(state, "pass")
         self.assertIn("Ignored (not an evidence)", summary)
         self.assertIn("::warning", printed.call_args[0][0])
 
-    def test_only_ignored_links_fail(self):
+    def test_only_ignored_links_pass_by_default_and_fail_when_required(self):
         body = "## Evidence\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
-        conclusion, summary = self.evaluate(pr(body), {})
-        self.assertEqual(conclusion, "failure")
-        self.assertIn("No evidence found", summary)
+        state, summary = self.evaluate(pr(body), {})
+        self.assertEqual(state, "pass")
         self.assertIn("Ignored (not an evidence)", summary)
+        state, summary = self.evaluate(pr(body), {}, require_evidence=True)
+        self.assertEqual(state, "fail")
+        self.assertIn("No evidence found", summary)
 
     def test_pending_evidence_still_fails_with_ignored_link(self):
-        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
-        conclusion, _ = self.evaluate(pr(body), {ID_A: page(status="Draft")})
-        self.assertEqual(conclusion, "failure")
-
-
-class CheckRunTests(unittest.TestCase):
-    def test_payload(self):
-        payload = ec.check_run_payload("evidence-approved", "abc", "success", "x" * 70000)
-        self.assertEqual(payload["head_sha"], "abc")
-        self.assertEqual(payload["status"], "completed")
-        self.assertEqual(payload["conclusion"], "success")
-        self.assertLessEqual(len(payload["output"]["summary"]), ec.SUMMARY_LIMIT)
+        state, _ = self.evaluate(pr(self.TWO), {ID_A: page(status="Draft")})
+        self.assertEqual(state, "fail")
 
     def test_pipe_in_title_is_escaped(self):
         table = ec.render_table([{"id": "i", "title": "a|b", "status": "Approved", "note": "", "ok": True}])
         self.assertIn("a\\|b", table)
 
 
-class RunTests(unittest.TestCase):
-    BODY = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee"
+class WorkflowFileTests(unittest.TestCase):
+    def test_from_the_workflow_ref(self):
+        self.assertEqual(ec.workflow_file("org/repo/.github/workflows/pre-merge.yml@refs/heads/main"), "pre-merge.yml")
 
-    def fake_api(self, open_prs, notion_pages, posted):
-        def fake(method, url, token, body=None, headers=None):
-            if "api.notion.com" in url:
-                return notion_pages[url.rsplit("/", 1)[-1]]
-            if method == "POST":
-                posted.append(body)
-                return {}
-            self.assertIn("/repos/org/repo/pulls", url)
-            return open_prs
-        return fake
+    def test_override_wins_with_or_without_the_folder(self):
+        ref = "org/repo/.github/workflows/pre-merge.yml@refs/heads/main"
+        self.assertEqual(ec.workflow_file(ref, "gate.yml"), "gate.yml")
+        self.assertEqual(ec.workflow_file(ref, ".github/workflows/gate.yml"), "gate.yml")
 
-    def test_pr_mode_reads_the_event_payload(self):
-        posted = []
+
+class FakeGitHub:
+    """Routes the GitHub and Notion calls of a run; records the re-runs."""
+
+    def __init__(self, prs, runs=None, notion=None, rerun_error=None):
+        self.prs, self.runs, self.notion = prs, runs or {}, notion or {}
+        self.rerun_error, self.reruns, self.run_queries = rerun_error, [], []
+
+    def __call__(self, method, url, token, body=None, headers=None):
+        if "api.notion.com" in url:
+            return self.notion[url.rsplit("/", 1)[-1]]
+        if method == "POST":
+            self.reruns.append(url)
+            if self.rerun_error:
+                raise self.rerun_error
+            return {}
+        if "/actions/workflows/" in url:
+            self.run_queries.append(url)
+            sha = url.split("head_sha=")[1].split("&")[0]
+            return {"workflow_runs": [self.runs[sha]] if sha in self.runs else []}
+        if "/pulls/" in url:
+            return next(p for p in self.prs if url.endswith(f"/pulls/{p['number']}"))
+        assert "/repos/org/repo/pulls?" in url, url
+        return self.prs
+
+
+def run_of(conclusion="failure", status="completed", run_id=100):
+    return {"id": run_id, "status": status, "conclusion": conclusion}
+
+
+BODY = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee"
+
+
+class PullRequestModeTests(unittest.TestCase):
+    def run_pr(self, pull, notion=None, **overrides):
+        fake = FakeGitHub([pull], notion=notion or {ID_A: page()})
         with tempfile.TemporaryDirectory() as tmp:
             event = Path(tmp) / "event.json"
-            event.write_text(json.dumps({"pull_request": pr(self.BODY, sha="sha1")}))
-            with mock.patch.object(ec, "request", self.fake_api([], {ID_A: page()}, posted)):
-                self.assertEqual(ec.run(config(), "pull_request", str(event)), 0)
-        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted], [("sha1", "success")])
+            event.write_text(json.dumps({"pull_request": {"number": pull["number"], "body": "stale"}}))
+            summary = Path(tmp) / "summary.md"
+            with mock.patch.object(ec, "request", fake), mock.patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    mock.patch("builtins.print") as printed, mock.patch("sys.stderr"):
+                code = ec.run(config(**overrides), "pull_request", str(event))
+            text = summary.read_text() if summary.exists() else ""
+        return code, text, [c.args[0] for c in printed.call_args_list]
 
-    def test_sweep_publishes_one_check_per_open_pr(self):
-        posted = []
-        open_prs = [pr(self.BODY, number=1, sha="s1"), pr("", number=2, sha="s2"), pr("", ["no-evidence"], number=3, sha="s3")]
-        for event in ("schedule", "workflow_dispatch"):
-            posted.clear()
-            with mock.patch.object(ec, "request", self.fake_api(open_prs, {ID_A: page(status="Draft")}, posted)):
-                self.assertEqual(ec.run(config(), event, ""), 0)
-            self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted],
-                             [("s1", "failure"), ("s2", "failure"), ("s3", "success")])
+    def test_approved_exits_zero_and_writes_the_table(self):
+        code, summary, _ = self.run_pr(pr(BODY))
+        self.assertEqual(code, 0)
+        self.assertIn("| Login flow", summary)
 
-    def test_sweep_passes_base_filter(self):
-        with mock.patch.object(ec, "request", return_value=[]) as req:
-            ec.run(config(base="main"), "schedule", "")
-        self.assertIn("base=main", req.call_args[0][1])
+    def test_pending_exits_one_with_an_error_annotation(self):
+        code, summary, _ = self.run_pr(pr(BODY), notion={ID_A: page(status="In review")})
+        self.assertEqual(code, 1)
+        self.assertIn("| no |", summary)
 
-    def test_sweep_keeps_going_when_one_check_run_fails(self):
-        calls = []
+    def test_reads_the_current_pr_not_the_event_snapshot(self):
+        code, _, _ = self.run_pr(pr("## Evidence\nnothing"), require_evidence=True)
+        self.assertEqual(code, 1)
 
-        def fake(method, url, token, body=None, headers=None):
-            if method == "GET":
-                return [pr("", ["no-evidence"], number=1, sha="s1"), pr("", ["no-evidence"], number=2, sha="s2")]
-            calls.append(body["head_sha"])
-            if body["head_sha"] == "s1":
-                raise ec.HttpError(403, "forbidden")
-            return {}
+    def test_no_evidence_passes_unless_required(self):
+        self.assertEqual(self.run_pr(pr(""))[0], 0)
+        self.assertEqual(self.run_pr(pr(""), require_evidence=True)[0], 1)
 
-        with mock.patch.object(ec, "request", fake), mock.patch("sys.stderr"):
-            self.assertEqual(ec.run(config(), "schedule", ""), 1)
-        self.assertEqual(calls, ["s1", "s2"])
+    def test_skip_label_passes(self):
+        self.assertEqual(self.run_pr(pr(BODY, ["no-evidence"]), notion={})[0], 0)
 
-    def test_draft_in_pr_mode_is_neutral_without_notion_calls(self):
-        posted, notion = [], mock.Mock()
+    def test_draft_passes_with_a_notice_and_no_notion_call(self):
+        code, _, printed = self.run_pr(pr(BODY, draft=True), notion={})
+        self.assertEqual(code, 0)
+        self.assertTrue(any(line.startswith("::notice") for line in printed))
+
+    def test_notion_outage_is_a_job_error_not_a_verdict(self):
+        pull = pr(BODY)
 
         def fake(method, url, token, body=None, headers=None):
             if "api.notion.com" in url:
-                return notion()
-            posted.append(body)
-            return {}
+                raise ec.HttpError(503, "down")
+            return pull
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ec, "request", fake), \
+                mock.patch("builtins.print") as printed:
             event = Path(tmp) / "event.json"
-            event.write_text(json.dumps({"pull_request": pr(self.BODY, sha="sha1", draft=True)}))
-            with mock.patch.object(ec, "request", fake):
-                self.assertEqual(ec.run(config(), "pull_request", str(event)), 0)
-        notion.assert_not_called()
-        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted], [("sha1", "neutral")])
-        self.assertEqual(posted[0]["output"]["title"], "Draft — not evaluated")
-        self.assertIn("ready for review", posted[0]["output"]["summary"])
-
-    def test_sweep_with_mixed_draft_and_ready_prs(self):
-        posted = []
-        open_prs = [pr(self.BODY, number=1, sha="s1", draft=True), pr(self.BODY, number=2, sha="s2"),
-                    pr("", number=3, sha="s3", draft=True)]
-        with mock.patch.object(ec, "request", self.fake_api(open_prs, {ID_A: page()}, posted)):
-            self.assertEqual(ec.run(config(), "schedule", ""), 0)
-        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted],
-                         [("s1", "neutral"), ("s2", "success"), ("s3", "neutral")])
-
-    def test_skip_drafts_false_evaluates_drafts(self):
-        posted = []
-        with mock.patch.object(ec, "request", self.fake_api([pr(self.BODY, sha="s1", draft=True)], {ID_A: page()}, posted)):
-            self.assertEqual(ec.run(config(skip_drafts=False), "schedule", ""), 0)
-        self.assertEqual([(p["head_sha"], p["conclusion"]) for p in posted], [("s1", "success")])
+            event.write_text(json.dumps({"pull_request": {"number": 7}}))
+            self.assertEqual(ec.run(config(), "pull_request", str(event)), 1)
+        self.assertTrue(any("service error" in c.args[0] for c in printed.call_args_list))
 
     def test_unsupported_event(self):
         with mock.patch("sys.stderr"):
             self.assertEqual(ec.run(config(), "push", ""), 1)
 
-    def test_notion_page_is_fetched_once_per_run(self):
-        posted = []
-        notion = mock.Mock(return_value=page())
-        open_prs = [pr(self.BODY, number=1), pr(self.BODY, number=2)]
 
-        def fake(method, url, token, body=None, headers=None):
+class RequestTests(unittest.TestCase):
+    def call(self, side_effects):
+        with mock.patch.object(ec.urllib.request, "urlopen", side_effect=side_effects), mock.patch.object(ec.time, "sleep"):
+            return ec.request("GET", "https://x", "t")
+
+    def http_error(self, code):
+        return ec.urllib.error.HTTPError("https://x", code, "err", {}, None)
+
+    def test_retries_5xx_then_succeeds(self):
+        ok = mock.MagicMock()
+        ok.__enter__.return_value.read.return_value = b'{"a": 1}'
+        self.assertEqual(self.call([self.http_error(502), ok]), {"a": 1})
+
+    def test_5xx_after_retries_raises(self):
+        with self.assertRaises(ec.HttpError) as ctx:
+            self.call([self.http_error(500)] * 3)
+        self.assertEqual(ctx.exception.status, 500)
+
+    def test_rate_limit_after_retries_raises(self):
+        with self.assertRaises(ec.HttpError) as ctx:
+            self.call([self.http_error(429)] * 3)
+        self.assertEqual(ctx.exception.status, 429)
+
+    def test_network_errors_and_timeouts_raise_status_zero(self):
+        for error in (ec.urllib.error.URLError("dns"), TimeoutError("slow")):
+            with self.subTest(error=error), self.assertRaises(ec.HttpError) as ctx:
+                self.call([error] * 3)
+            self.assertEqual(ctx.exception.status, 0)
+
+    def test_4xx_is_not_retried(self):
+        with mock.patch.object(ec.urllib.request, "urlopen", side_effect=self.http_error(404)) as urlopen, \
+                mock.patch.object(ec.time, "sleep"), self.assertRaises(ec.HttpError):
+            ec.request("GET", "https://x", "t")
+        self.assertEqual(urlopen.call_count, 1)
+
+
+class SweepTests(unittest.TestCase):
+    def sweep(self, prs, runs=None, notion=None, rerun_error=None, **overrides):
+        fake = FakeGitHub(prs, runs, notion if notion is not None else {ID_A: page()}, rerun_error)
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            code = ec.run(config(**overrides), "workflow_dispatch", "")
+        return code, fake
+
+    def test_reruns_a_failed_run_whose_evidence_is_now_approved(self):
+        code, fake = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)})
+        self.assertEqual(code, 0)
+        self.assertEqual(len(fake.reruns), 1)
+        self.assertTrue(fake.reruns[0].endswith("/actions/runs/55/rerun"))
+
+    def test_reruns_a_green_run_whose_evidence_is_no_longer_approved(self):
+        _, fake = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("success")}, notion={ID_A: page(status="In review")})
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_leaves_runs_that_are_already_current(self):
+        _, fake = self.sweep([pr(BODY, number=1, sha="s1"), pr(BODY, number=2, sha="s2")],
+                             {"s1": run_of("success"), "s2": run_of("failure")}, notion={ID_A: page()})
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_a_failing_pr_does_not_fail_the_sweep(self):
+        code, fake = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure")}, notion={ID_A: page(status="In review")})
+        self.assertEqual((code, fake.reruns), (0, []))
+
+    def test_run_in_progress_is_skipped(self):
+        _, fake = self.sweep([pr(BODY, sha="s1")], {"s1": run_of(None, status="in_progress")})
+        self.assertEqual(fake.reruns, [])
+
+    def test_a_rerun_refused_for_being_in_progress_is_skipped(self):
+        code, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure")}, rerun_error=ec.HttpError(409, "running"))
+        self.assertEqual(code, 0)
+
+    def test_a_run_too_old_to_rerun_is_a_warning(self):
+        with mock.patch("builtins.print") as printed:
+            fake = FakeGitHub([pr(BODY, sha="s1")], {"s1": run_of("failure")}, {ID_A: page()},
+                              ec.HttpError(403, "This workflow run cannot be retried"))
+            with mock.patch.object(ec, "request", fake):
+                code = ec.run(config(), "schedule", "")
+        self.assertEqual(code, 0)
+        self.assertTrue(any("::warning" in c.args[0] and "cannot be re-run" in c.args[0] for c in printed.call_args_list))
+
+    def test_missing_actions_write_is_an_error(self):
+        code, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure")},
+                             rerun_error=ec.HttpError(403, '{"message": "Resource not accessible by integration"}'))
+        self.assertEqual(code, 1)
+
+    def test_drafts_and_forks_are_not_evaluated_or_rerun(self):
+        prs = [pr(BODY, number=1, sha="s1", draft=True), pr(BODY, number=2, sha="s2", repo="fork/repo")]
+        code, fake = self.sweep(prs, {"s1": run_of(), "s2": run_of()}, notion={})
+        self.assertEqual((code, fake.reruns, fake.run_queries), (0, [], []))
+
+    def test_pr_without_a_run_is_skipped(self):
+        code, fake = self.sweep([pr(BODY, sha="s1")], {})
+        self.assertEqual((code, fake.reruns), (0, []))
+
+    def test_looks_for_the_caller_workflow_pull_request_runs(self):
+        _, fake = self.sweep([pr(BODY, sha="s1")], {})
+        self.assertIn("/actions/workflows/pre-merge.yml/runs", fake.run_queries[0])
+        self.assertIn("event=pull_request", fake.run_queries[0])
+        self.assertIn("head_sha=s1", fake.run_queries[0])
+
+    def test_rerun_workflow_input_overrides_the_caller(self):
+        _, fake = self.sweep([pr(BODY, sha="s1")], {}, rerun_workflow="gate.yml")
+        self.assertIn("/actions/workflows/gate.yml/runs", fake.run_queries[0])
+
+    def test_base_filter(self):
+        with mock.patch.object(ec, "request", return_value=[]) as req:
+            ec.run(config(base="main"), "schedule", "")
+        self.assertIn("base=main", req.call_args[0][1])
+
+    def test_one_pr_erroring_does_not_stop_the_others_but_fails_the_job(self):
+        prs = [pr(BODY, number=1, sha="s1"), pr("", number=2, sha="s2")]
+        fake = FakeGitHub(prs, {"s1": run_of("failure"), "s2": run_of("failure")}, {})
+
+        def routed(method, url, token, body=None, headers=None):
             if "api.notion.com" in url:
-                return notion()
-            return posted.append(body) or {} if method == "POST" else open_prs
+                raise ec.HttpError(500, "down")
+            return fake(method, url, token, body, headers)
 
-        with mock.patch.object(ec, "request", fake):
+        with mock.patch.object(ec, "request", routed), mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            self.assertEqual(ec.run(config(), "schedule", ""), 1)
+        self.assertEqual(len(fake.run_queries), 1)
+
+    def test_notion_page_is_fetched_once_per_run(self):
+        notion = mock.Mock(return_value=page())
+
+        class Counting(FakeGitHub):
+            def __call__(self, method, url, *args, **kwargs):
+                if "api.notion.com" in url:
+                    return notion()
+                return super().__call__(method, url, *args, **kwargs)
+
+        fake = Counting([pr(BODY, number=1), pr(BODY, number=2)])
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"):
             ec.run(config(), "schedule", "")
         self.assertEqual(notion.call_count, 1)
 

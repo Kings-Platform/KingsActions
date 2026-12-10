@@ -1,8 +1,10 @@
 name: evidence-check
 description: >
-  Publishes a check run on a pull request that is green only when every Notion evidence page
-  linked in the PR description is in the approved status. Evaluates the PR of a pull_request
-  event, or sweeps the open PRs on schedule and workflow_dispatch.
+  Gates a pull request on the Notion evidence pages linked in its description: the step fails when
+  any linked evidence is not in the approved status (and, with require-evidence, when there is
+  none). On a pull_request event it evaluates that PR. On schedule and workflow_dispatch it sweeps
+  the open PRs and re-runs the latest pull_request run of the caller workflow when its result is
+  stale, so an approval made in Notion reaches the PR. The sweep needs `actions: write`.
 
 inputs:
   notion-token:
@@ -12,13 +14,9 @@ inputs:
     description: Data source of the evidence database; linked pages must belong to it
     required: true
   github-token:
-    description: Token that reads the PRs and writes the check run (checks:write)
+    description: Token that reads the PRs and workflow runs and re-runs them (pull-requests:read, actions:write)
     required: false
     default: ${{ github.token }}
-  check-name:
-    description: Name of the check run
-    required: false
-    default: evidence-approved
   section:
     description: Heading of the PR description section that holds the evidence links
     required: false
@@ -33,22 +31,32 @@ inputs:
     default: Approved
   pr-property:
     description: >
-      Optional property of the evidence page that must reference the PR URL. Skipped with a
-      warning when the API does not return it in a readable form
+      Optional property of the evidence page that must reference the PR URL. An evidence whose
+      property is missing or not readable through the API is not approved
     required: false
     default: ''
   skip-label:
     description: PR label that skips the check (reported as success)
     required: false
     default: no-evidence
+  require-evidence:
+    description: "'true' to fail a PR with no evidence link in the section; by default it passes"
+    required: false
+    default: 'false'
   base:
     description: Sweep only the open PRs targeting this branch (empty = all)
     required: false
     default: ''
   skip-drafts:
-    description: Do not evaluate draft PRs; their check run is neutral until the PR is ready for review
+    description: "Do not evaluate draft PRs (the job passes with a notice). 'false' evaluates them"
     required: false
     default: 'true'
+  rerun-workflow:
+    description: >
+      File name of the caller workflow whose runs the sweep re-runs (e.g. pre-merge.yml). Empty =
+      the workflow that is running now, from GITHUB_WORKFLOW_REF
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -60,11 +68,12 @@ runs:
         NOTION_TOKEN: ${{ inputs.notion-token }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         DATA_SOURCE_ID: ${{ inputs.data-source-id }}
-        CHECK_NAME: ${{ inputs.check-name }}
         SECTION: ${{ inputs.section }}
         STATUS_PROPERTY: ${{ inputs.status-property }}
         APPROVED_STATUS: ${{ inputs.approved-status }}
         PR_PROPERTY: ${{ inputs.pr-property }}
         SKIP_LABEL: ${{ inputs.skip-label }}
+        REQUIRE_EVIDENCE: ${{ inputs.require-evidence }}
         BASE: ${{ inputs.base }}
         SKIP_DRAFTS: ${{ inputs.skip-drafts }}
+        RERUN_WORKFLOW: ${{ inputs.rerun-workflow }}

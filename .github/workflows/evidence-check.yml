@@ -7,11 +7,6 @@ on:
         description: Data source of the evidence database; linked pages must belong to it
         required: true
         type: string
-      check-name:
-        description: Name of the check run (the name to require in branch protection)
-        required: false
-        type: string
-        default: evidence-approved
       section:
         description: Heading of the PR description section that holds the evidence links
         required: false
@@ -37,16 +32,26 @@ on:
         required: false
         type: string
         default: no-evidence
+      require-evidence:
+        description: "'true' to fail a PR with no evidence link in the section (default: it passes)"
+        required: false
+        type: string
+        default: 'false'
       base:
         description: Sweep only the open PRs targeting this branch (empty = all)
         required: false
         type: string
         default: ''
       skip-drafts:
-        description: Do not evaluate draft PRs; their check run is neutral until the PR is ready for review
+        description: Do not evaluate draft PRs; the job passes until the PR is ready for review
         required: false
         type: string
         default: 'true'
+      rerun-workflow:
+        description: File name of the caller workflow the sweep re-runs (empty = the running one)
+        required: false
+        type: string
+        default: ''
     secrets:
       notion-token:
         description: Read-only Notion integration token
@@ -56,7 +61,7 @@ jobs:
   evidence:
     runs-on: ubuntu-latest
     permissions:
-      checks: write
+      actions: write
       pull-requests: read
       contents: read
     steps:
@@ -64,11 +69,12 @@ jobs:
         with:
           notion-token: ${{ secrets.notion-token }}
           data-source-id: ${{ inputs.data-source-id }}
-          check-name: ${{ inputs.check-name }}
           section: ${{ inputs.section }}
           status-property: ${{ inputs.status-property }}
           approved-status: ${{ inputs.approved-status }}
           pr-property: ${{ inputs.pr-property }}
           skip-label: ${{ inputs.skip-label }}
+          require-evidence: ${{ inputs.require-evidence }}
           base: ${{ inputs.base }}
           skip-drafts: ${{ inputs.skip-drafts }}
+          rerun-workflow: ${{ inputs.rerun-workflow }}
