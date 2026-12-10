@@ -175,3 +175,29 @@ class MainTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TracePathTests(unittest.TestCase):
+    def test_tokens_come_from_each_runs_trace(self):
+        import json as _json
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+        with _tempfile.TemporaryDirectory() as tmp:
+            first, second = _Path(tmp) / "a.jsonl", _Path(tmp) / "b.jsonl"
+            record = {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 1}
+            first.write_text("\n".join(_json.dumps(line) for line in [
+                {"type": "assistant", "message": {"id": "m1", "usage": record}},
+                {"type": "assistant", "message": {"id": "m1", "usage": record}},
+                {"type": "assistant", "message": {"id": "m2", "usage": record}},
+            ]))
+            second.write_text("\n".join(_json.dumps(line) for line in [
+                {"type": "assistant", "message": {"id": "x", "usage": record}},
+                {"type": "result", "usage": {"input_tokens": 7, "output_tokens": 3}},
+            ]))
+            result = {"cases": [{"arms": {"with": [{"tracePath": str(first)}, {"tracePath": str(second)}]}}]}
+            tokens = usage.tokens_from_traces(result)
+        self.assertEqual(tokens["input"], 27)
+        self.assertEqual(tokens["output"], 13)
+
+    def test_missing_trace_files_mean_unknown(self):
+        self.assertIsNone(usage.tokens_from_traces({"cases": [{"arms": {"with": [{"tracePath": "/nope.jsonl"}]}}]}))
