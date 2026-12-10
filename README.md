@@ -90,7 +90,15 @@ release and moves the major tag.
 
 ## Validation
 
-Workflows and actions can be tested locally with [`act`](https://github.com/nektos/act), which runs
+Every PR runs [`validate.yml`](.github/workflows/validate.yml): actionlint over the workflows,
+`compileall` over the actions and the unit tests in `tests/`. To run the tests locally (standard
+library only):
+
+```bash
+python -m unittest discover -s tests
+```
+
+Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
 
 ```bash
