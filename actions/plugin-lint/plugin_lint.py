@@ -10,7 +10,8 @@ from plugins import find_plugins
 MODEL_ALIASES = {"haiku", "sonnet", "opus", "inherit", "fable"}
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^)]*)?\)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
-ROOT_VAR_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}(/[^\s\"'`)\]}>;,|&]*)")
+# A backslash ends the path too: inside JSON the closing quote is escaped (`\"`).
+ROOT_VAR_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}(/[^\s\"'`)\]}>;,|&\\]*)")
 SKIPPED_DIRS = {".git", "node_modules", "__pycache__"}
 
 
