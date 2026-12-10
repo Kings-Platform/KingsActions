@@ -48,11 +48,44 @@ class PluginEvalTests(unittest.TestCase):
 
     def test_fails_without_credentials_and_never_runs(self):
         with mock.patch.dict(os.environ, {"EVAL_MAX_COST": "2"}, clear=True), \
+                mock.patch.object(plugin_eval, "has_suite", return_value=True), \
                 mock.patch.object(plugin_eval.subprocess, "run") as run, \
                 mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            plugin_eval.main()
+        run.assert_not_called()
+
+    def test_plugin_without_suite_is_skipped(self):
+        with mock.patch.dict(os.environ, {"EVAL_MAX_COST": "2"}, clear=True), \
+                mock.patch.object(plugin_eval, "has_suite", return_value=False), \
+                mock.patch.object(plugin_eval.subprocess, "run") as run, mock.patch("builtins.print"):
             plugin_eval.main()
         run.assert_not_called()
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuiteTests(unittest.TestCase):
+    def test_suite_detection(self):
+        import tempfile as _t
+        from pathlib import Path as _P
+        with _t.TemporaryDirectory() as tmp:
+            root = _P(tmp)
+            self.assertFalse(plugin_eval.has_suite(tmp))
+            (root / "evals" / "a").mkdir(parents=True)
+            self.assertFalse(plugin_eval.has_suite(tmp))
+            (root / "evals" / "a" / "prompt.md").write_text("x")
+            self.assertTrue(plugin_eval.has_suite(tmp))
+
+    def test_manifest_eval_dir(self):
+        import json as _j
+        import tempfile as _t
+        from pathlib import Path as _P
+        with _t.TemporaryDirectory() as tmp:
+            root = _P(tmp)
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin" / "plugin.json").write_text(_j.dumps({"name": "x", "experimental": {"evals": "suite"}}))
+            (root / "suite" / "c").mkdir(parents=True)
+            (root / "suite" / "c" / "case.yaml").write_text("x")
+            self.assertTrue(plugin_eval.has_suite(tmp))
