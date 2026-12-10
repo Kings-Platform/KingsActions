@@ -1,0 +1,26 @@
+name: tag-delete
+description: >
+  Deletes the test tag that matches a published version (e.g. version 1.1.0 published deletes
+  the tag "1.1-Test", when it exists). A convention for validating a change before promoting it
+  to the real tag. Silent when the tag does not exist. Needs GH_TOKEN in the caller's
+  environment and `contents: write` permission.
+
+inputs:
+  version:
+    description: "Version that was just published (e.g. 1.1.0)"
+    required: true
+  test-tag-pattern:
+    description: >
+      Name of the test tag, with the placeholders {major}, {minor} and {patch} taken from the
+      version. Empty = deletes nothing.
+    required: false
+    default: '{major}.{minor}-Test'
+
+runs:
+  using: composite
+  steps:
+    - name: Delete test tag
+      run: python3 "${{ github.action_path }}"/tag_delete.py "${{ inputs.version }}"
+      shell: bash
+      env:
+        TEST_TAG_PATTERN: ${{ inputs.test-tag-pattern }}

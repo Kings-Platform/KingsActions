@@ -1,0 +1,27 @@
+name: badge-update
+description: >
+  Updates the version badge and the release link in the repo's README.md (the shields.io badge
+  and the releases/tag link). Silent when the expected pattern is not found.
+
+inputs:
+  version:
+    description: "New version to reflect in the README (e.g. 5.2.1)"
+    required: true
+  color:
+    description: "Badge color written after the version, whatever color the README has now (e.g. 'blue')"
+    required: false
+    default: 'orange'
+  tag-prefix:
+    description: "Prefix of the release tag in the releases/tag link (e.g. 'v'). Empty = no prefix"
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Update version badge
+      run: python3 "${{ github.action_path }}"/badge_update.py "${{ inputs.version }}"
+      shell: bash
+      env:
+        BADGE_COLOR: ${{ inputs.color }}
+        BADGE_TAG_PREFIX: ${{ inputs.tag-prefix }}

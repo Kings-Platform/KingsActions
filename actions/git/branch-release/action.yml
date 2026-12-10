@@ -1,0 +1,30 @@
+name: branch-release
+description: >
+  Computes the new version (bump), creates the release/<version> branch and bumps pyproject.toml.
+  Idempotent: reuses the branch when it already exists on the remote (without bumping again).
+  Neither commits nor publishes anything, it only prepares the local checkout. Expects the
+  checkout to be on the reference branch already.
+
+inputs:
+  bump:
+    description: "Bump type: major, minor or patch"
+    required: true
+
+outputs:
+  version:
+    description: New computed version
+    value: ${{ steps.run.outputs.version }}
+  branch:
+    description: Release branch name
+    value: ${{ steps.run.outputs.branch }}
+  created:
+    description: "'true' when the branch was just created (new bump); 'false' when an existing one was reused"
+    value: ${{ steps.run.outputs.created }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Create branch and bump version
+      run: python3 "${{ github.action_path }}"/branch_release.py "${{ inputs.bump }}"
+      shell: bash

@@ -1,0 +1,27 @@
+name: pr-ensure
+description: >
+  Creates the PR from a branch into a target branch, or reuses/reopens an existing one.
+  Idempotent. Needs GH_TOKEN in the caller's environment and `pull-requests: write` permission.
+
+inputs:
+  branch:
+    description: Source branch (the PR head)
+    required: true
+  target:
+    description: Target branch (the PR base)
+    required: false
+    default: 'main'
+  title:
+    description: PR title (used only on creation)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure PR
+      run: python3 "${{ github.action_path }}"/pr_ensure.py
+      shell: bash
+      env:
+        PR_TARGET: ${{ inputs.target }}
+        PR_BRANCH: ${{ inputs.branch }}
+        PR_TITLE: ${{ inputs.title }}
