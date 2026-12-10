@@ -302,7 +302,8 @@ class FakeGitHub:
         if "/actions/workflows/" in url:
             self.run_queries.append(url)
             sha = url.split("head_sha=")[1].split("&")[0]
-            return {"workflow_runs": [self.runs[sha]] if sha in self.runs else []}
+            found = self.runs.get(sha, [])
+            return {"workflow_runs": found if isinstance(found, list) else [found]}
         if "/pulls/" in url:
             return next(p for p in self.prs if url.endswith(f"/pulls/{p['number']}"))
         assert "/repos/org/repo/pulls?" in url, url
@@ -432,6 +433,17 @@ class SweepTests(unittest.TestCase):
         _, fake = self.sweep([pr(BODY, number=1, sha="s1"), pr(BODY, number=2, sha="s2")],
                              {"s1": run_of("success"), "s2": run_of("failure")}, notion={ID_A: page()})
         self.assertEqual(len(fake.reruns), 1)
+
+    def test_reruns_every_stale_run_of_the_same_commit(self):
+        runs = [run_of("success", run_id=60), run_of("failure", run_id=61), run_of("failure", run_id=62),
+                run_of("cancelled", run_id=63)]
+        _, fake = self.sweep([pr(BODY, sha="s1")], {"s1": runs})
+        self.assertEqual(sorted(u.rsplit("/", 2)[-2] for u in fake.reruns), ["61", "62"])
+
+    def test_waits_while_any_run_of_the_commit_is_in_progress(self):
+        runs = [run_of("failure", run_id=70), run_of(None, status="in_progress", run_id=71)]
+        _, fake = self.sweep([pr(BODY, sha="s1")], {"s1": runs})
+        self.assertEqual(fake.reruns, [])
 
     def test_a_failing_pr_does_not_fail_the_sweep(self):
         code, fake = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure")}, notion={ID_A: page(status="In review")})

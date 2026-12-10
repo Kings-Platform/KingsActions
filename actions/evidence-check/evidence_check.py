@@ -287,12 +287,16 @@ def list_open_prs(config: dict) -> list[dict]:
         page += 1
 
 
-def latest_run(config: dict, file: str, sha: str) -> dict | None:
-    """The newest pull_request run of the caller workflow for this head commit."""
-    query = urllib.parse.urlencode({"head_sha": sha, "event": "pull_request", "per_page": 1})
+def head_runs(config: dict, file: str, sha: str) -> list[dict]:
+    """The pull_request runs of the caller workflow for this head commit, cancelled ones left out.
+
+    Several events can fire at once (push + edit, several labels): more than one run may survive,
+    each with its own check on the PR, and runs created in the same second have no reliable order.
+    So every surviving run is judged, not just the newest one.
+    """
+    query = urllib.parse.urlencode({"head_sha": sha, "event": "pull_request", "per_page": 30})
     runs = github(config, "GET", f"/actions/workflows/{urllib.parse.quote(file)}/runs?{query}")
-    items = runs.get("workflow_runs", [])
-    return items[0] if items else None
+    return [r for r in runs.get("workflow_runs", []) if r.get("conclusion") != "cancelled"]
 
 
 def rerun(config: dict, run: dict) -> str:
@@ -319,15 +323,16 @@ def sweep_pr(config: dict, evaluator: Evaluator, file: str, pr: dict) -> tuple[s
     state, _ = evaluator.evaluate_pr(pr)
     if state == "draft":
         return "draft", "skipped (draft)"
-    run = latest_run(config, file, pr["head"]["sha"])
-    if run is None:
+    runs = head_runs(config, file, pr["head"]["sha"])
+    if not runs:
         print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of '{file}' for {pr['head']['sha'][:7]}")
         return state, "skipped (no run)"
-    if run["status"] != "completed":
+    if any(run["status"] != "completed" for run in runs):
         return state, "skipped (run in progress)"
-    if run["conclusion"] == EXPECTED_CONCLUSION[state]:
+    stale = [run for run in runs if run["conclusion"] != EXPECTED_CONCLUSION[state]]
+    if not stale:
         return state, "up to date"
-    return state, rerun(config, run)
+    return state, ", ".join(sorted({rerun(config, run) for run in stale}))
 
 
 def run_sweep(config: dict, evaluator: Evaluator) -> int:
