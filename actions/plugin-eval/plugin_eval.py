@@ -22,11 +22,12 @@ def command(env: dict) -> list[str]:
     if cost <= 0:
         fail("max-cost-usd must be a positive number")
     out = Path(env.get("EVAL_OUTPUT_DIR") or "plugin-eval-report")
-    # --trust-plugin answers the first-run prompt a CI runner cannot; --no-publish keeps the report
+    # --keep-temp leaves each run's trace.jsonl in place so the usage step can count its tokens (the
+    # runner is thrown away after the job anyway). --trust-plugin answers the first-run prompt a CI runner cannot; --no-publish keeps the report
     # in the artifact instead of an account page.
     args = [
         "claude", "plugin", "eval", env.get("EVAL_PLUGIN") or ".",
-        "--trust-plugin", "--no-publish", "--max-cost-usd", str(env["EVAL_MAX_COST"]).strip(),
+        "--trust-plugin", "--no-publish", "--keep-temp", "--max-cost-usd", str(env["EVAL_MAX_COST"]).strip(),
         "--output-dir", str(out), "--report", str(out / "report.html"), "--json", str(out / "result.json"),
     ]
     ablation = (env.get("EVAL_ABLATION") or "none").strip()

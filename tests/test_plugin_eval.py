@@ -12,7 +12,7 @@ class PluginEvalTests(unittest.TestCase):
         args = plugin_eval.command({"EVAL_PLUGIN": "plugins/a", "EVAL_MAX_COST": "2", "EVAL_THRESHOLD": "0.8",
                                     "EVAL_CASE": "smoke-*", "EVAL_TAG": "fast, core", "EVAL_OUTPUT_DIR": "out"})
         self.assertEqual(args, [
-            "claude", "plugin", "eval", "plugins/a", "--trust-plugin", "--no-publish", "--max-cost-usd", "2",
+            "claude", "plugin", "eval", "plugins/a", "--trust-plugin", "--no-publish", "--keep-temp", "--max-cost-usd", "2",
             "--output-dir", "out", "--report", "out/report.html", "--json", "out/result.json",
             "--ablation", "none", "--runs", "1", "--threshold", "0.8", "--case", "smoke-*", "--tag", "fast", "--tag", "core",
         ])
