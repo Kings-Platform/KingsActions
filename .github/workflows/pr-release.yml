@@ -1,0 +1,62 @@
+name: pr-release
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: Reference branch to create the release from
+        required: true
+        type: string
+      bump:
+        description: "Bump type: major, minor or patch"
+        required: true
+        type: string
+      tag-prefix:
+        description: "Prefix of the release tag, used in the PR title and the README release link (e.g. 'v'). Empty = no prefix"
+        required: false
+        type: string
+        default: ''
+      badge-color:
+        description: "Color written in the README version badge"
+        required: false
+        type: string
+        default: orange
+
+jobs:
+  pr-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+
+      - id: branch
+        name: branch-release
+        uses: Kings-Platform/KingsActions/actions/git/branch-release@v1
+        with:
+          bump: ${{ inputs.bump }}
+
+      - name: badge-update
+        if: steps.branch.outputs.created == 'true'
+        uses: Kings-Platform/KingsActions/actions/git/badge-update@v1
+        with:
+          version: ${{ steps.branch.outputs.version }}
+          color: ${{ inputs.badge-color }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+
+      - name: commit-bot
+        if: steps.branch.outputs.created == 'true'
+        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v1
+        with:
+          message: "chore: bump version to ${{ steps.branch.outputs.version }}"
+
+      - name: pr-ensure
+        uses: Kings-Platform/KingsActions/actions/git/pr-ensure@v1
+        with:
+          branch: ${{ steps.branch.outputs.branch }}
+          title: "Release ${{ inputs.tag-prefix }}${{ steps.branch.outputs.version }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
