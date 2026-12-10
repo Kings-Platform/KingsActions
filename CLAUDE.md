@@ -36,3 +36,10 @@
 - A IA abre o PR e mergeia sozinha (squash, apaga o branch) quando a label é `release:minor`,
   `release:patch` ou `no-release`. **`release:major` só com aprovação do Gui**: quebra os
   consumidores que sobem de major.
+
+## Proteção das tags (rulesets do repo)
+
+- `freeze-exact-version-tags`: `v*.*.*` não pode ser apagada nem movida — nem por admin.
+- `no-delete-major-tags`: `v*` não pode ser apagada; mover a major continua livre pro workflow de release.
+- Travar também o movimento da major exige um ator com bypass (deploy key ou GitHub App próprio): o
+  GitHub não aceita o app do Actions como bypass em repo de org.
