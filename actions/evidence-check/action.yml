@@ -58,6 +58,25 @@ inputs:
     required: false
     default: ''
 
+  notion-sync:
+    description: "'true' to also write the PR on each linked evidence page (second, optional step; never fails the job)"
+    required: false
+    default: 'false'
+  notion-sync-token:
+    description: Notion integration token with write access to the evidence database; required when notion-sync is 'true'
+    required: false
+    default: ''
+  pr-url-property:
+    description: URL property of the evidence page that receives the PR link
+    required: false
+    default: PR
+  pr-relation-property:
+    description: >
+      Relation property of the evidence page that receives the matching page of the synced PR table
+      (found by its "PR Number"). Empty = only the URL is written
+    required: false
+    default: ''
+
 runs:
   using: composite
   steps:
@@ -77,3 +96,14 @@ runs:
         BASE: ${{ inputs.base }}
         SKIP_DRAFTS: ${{ inputs.skip-drafts }}
         RERUN_WORKFLOW: ${{ inputs.rerun-workflow }}
+    - name: Link the PR on the evidence
+      if: ${{ !cancelled() && inputs.notion-sync == 'true' }}
+      run: python3 "${{ github.action_path }}"/notion_sync.py
+      shell: bash
+      env:
+        NOTION_SYNC_TOKEN: ${{ inputs.notion-sync-token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DATA_SOURCE_ID: ${{ inputs.data-source-id }}
+        SECTION: ${{ inputs.section }}
+        PR_URL_PROPERTY: ${{ inputs.pr-url-property }}
+        PR_RELATION_PROPERTY: ${{ inputs.pr-relation-property }}
