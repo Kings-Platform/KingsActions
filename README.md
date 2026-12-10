@@ -96,13 +96,16 @@ committed to the repo. The title is `[CARD-1][TYPE] Title`, where the card brack
 [KTK-150][NONE] Reword the README
 ```
 
-The no-release word is the input `none-keyword` (default `NONE`), for example `NO-VER`.
+The no-release word is the input `none-keyword` (default `NONE`), for example `NO-VER`. A PR
+without a type in the title still passes when it carries the label `no-version` (input
+`no-version-label`): it merges without a new version. The title wins when both are present. The
+check reads the labels from the API, so it needs `pull-requests: read`.
 
 | Step | What happens |
 |---|---|
-| PR | [`pr-title-check`](.github/workflows/pr-title-check.yml) fails a title without a valid type |
+| PR | [`pr-title-check`](.github/workflows/pr-title-check.yml) fails a PR with neither a valid type in the title nor the `no-version` label; it also runs when labels change |
 | Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`). [`main.yml`](.github/workflows/main.yml) reads the type from it |
-| Release | `none` or no type: nothing is published. Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
+| Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or no type at all: nothing is published. Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
 
 The latest release tag is the single source of truth: `pyproject.toml` has no version, and a
 re-run of the release job after a partial failure reuses the version already on the commit. Only a
@@ -118,15 +121,17 @@ diverge. A consumer that wants it adds the workflow as an optional job of its ow
 # <consumer>/.github/workflows/pre-merge.yml
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
-permissions: {}
+permissions:
+  pull-requests: read
 
 jobs:
   pr-title:
     uses: Kings-Platform/KingsActions/.github/workflows/pr-title.yml@v2
     # with:
     #   none-keyword: NO-VER
+    #   no-version-label: no-version
     #   pattern: '^(?P<type>MAJOR|MINOR|PATCH|NO-VER): \S'  # needs the named group `type`
 ```
 
@@ -210,7 +215,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
-    <td>Fails when the PR title has no release type (<code>[CARD-1][MINOR] Title</code>). The pattern and the no-release keyword are inputs.</td>
+    <td>Fails when the PR title has no release type (<code>[CARD-1][MINOR] Title</code>) and has no <code>no-version</code> label. The pattern, the keyword and the label are inputs.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-release.yml">pr-release</a></td>

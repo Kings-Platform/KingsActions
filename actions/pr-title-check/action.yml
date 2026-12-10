@@ -2,7 +2,9 @@ name: pr-title-check
 description: >
   Reads the release type from a pull request title, or from the subject of a squash-merge commit:
   `[KTK-1][MINOR] Some title`, with the card bracket optional and the type one of MAJOR, MINOR,
-  PATCH or the no-release keyword (default NONE), case-insensitive. By default a title without a valid type fails the step; with required set to 'false'
+  PATCH or the no-release keyword (default NONE), case-insensitive. A PR with the no-version label
+  also passes, as "no release"; the title wins when it has a type. Needs `pull-requests: read` when
+  a label can decide. By default a title without a valid type fails the step; with required set to 'false'
   it only reports an empty type, which is how the release flow decides there is nothing to publish.
 
 inputs:
@@ -20,6 +22,22 @@ inputs:
     description: Word of the type bracket that means "no release"
     required: false
     default: NONE
+  no-version-label:
+    description: PR label that stands for "no release" when the title has no type. Empty = ignore labels
+    required: false
+    default: no-version
+  pr-number:
+    description: Pull request whose labels are read (pull_request events)
+    required: false
+    default: ''
+  sha:
+    description: Commit whose pull request labels are read (post-merge, when there is no PR number)
+    required: false
+    default: ''
+  github-token:
+    description: Token that reads the labels
+    required: false
+    default: ${{ github.token }}
   required:
     description: "'false' to report an empty type instead of failing when the title has none"
     required: false
@@ -41,4 +59,9 @@ runs:
         TITLE: ${{ inputs.title }}
         PATTERN: ${{ inputs.pattern }}
         NONE_KEYWORD: ${{ inputs.none-keyword }}
+        NO_VERSION_LABEL: ${{ inputs.no-version-label }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        SHA: ${{ inputs.sha }}
+        REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
         REQUIRED: ${{ inputs.required }}
