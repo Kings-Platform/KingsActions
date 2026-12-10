@@ -211,7 +211,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
-    <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale.</td>
+    <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
@@ -328,7 +328,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
-    <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow. Section, properties, status, escape label, base branch and workflow are inputs.</td>
+    <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow. Section, properties, status, escape label, base branch and workflow are inputs; <code>notion-sync</code> adds the optional step that fills the PR on the evidence.</td>
   </tr>
 </table>
 
@@ -427,6 +427,34 @@ too old to be re-run (a warning).
 | `rerun-workflow` | `''` | File name of the workflow whose runs the sweep re-runs. Empty = the workflow that is running (`GITHUB_WORKFLOW_REF`, which names the caller, not this repo's reusable workflow) |
 
 The `notion-token` secret is a read-only Notion integration shared with the evidence database.
+
+#### Optional step 2: fill the PR on the evidence
+
+With `notion-sync: 'true'` a second step runs after the verification (even when it failed: the link
+is useful regardless of approval) and writes the PR on every evidence page found in the PR's
+section. It runs only on `pull_request` events, never in the sweep, and **never fails the job**: a
+Notion error becomes a `::warning` and a line in the job summary, the verification decides pass or
+fail.
+
+| Input / secret | Default | What it does |
+|---|---|---|
+| `notion-sync` | `'false'` | `'true'` turns the step on |
+| `pr-url-property` | `PR` | `url` property of the evidence page that receives the PR link |
+| `pr-relation-property` | `''` | Relation property that receives the matching page of a synced PR table; empty = only the URL. The target is read from the evidence database schema and searched by its `PR Number` property (when several repositories share the table, the page whose title equals the PR title wins). Not found: a warning, only the URL is set. Existing relations are kept |
+| `notion-sync-token` (secret) | none | Notion integration with **write** access to the evidence database; required when `notion-sync` is `'true'` |
+
+```yaml
+jobs:
+  evidence:
+    uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v2
+    with:
+      data-source-id: <evidence database data source id>
+      notion-sync: 'true'
+      pr-relation-property: GitHub
+    secrets:
+      notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
+      notion-sync-token: ${{ secrets.NOTION_EVIDENCE_SYNC_TOKEN }}
+```
 
 > [!NOTE]
 > - To make it required, add the evidence job (its name in the PR checks, here `evidence / evidence`) to the branch protection (or ruleset) of the target branch.

@@ -52,10 +52,28 @@ on:
         required: false
         type: string
         default: ''
+      notion-sync:
+        description: "'true' to also write the PR on each linked evidence page (needs notion-sync-token)"
+        required: false
+        type: string
+        default: 'false'
+      pr-url-property:
+        description: URL property of the evidence page that receives the PR link
+        required: false
+        type: string
+        default: PR
+      pr-relation-property:
+        description: Relation property that receives the matching page of the synced PR table (empty = only the URL)
+        required: false
+        type: string
+        default: ''
     secrets:
       notion-token:
         description: Read-only Notion integration token
         required: true
+      notion-sync-token:
+        description: Notion integration token with write access to the evidence database; required when notion-sync is 'true'
+        required: false
 
 jobs:
   evidence:
@@ -78,3 +96,7 @@ jobs:
           base: ${{ inputs.base }}
           skip-drafts: ${{ inputs.skip-drafts }}
           rerun-workflow: ${{ inputs.rerun-workflow }}
+          notion-sync: ${{ inputs.notion-sync }}
+          notion-sync-token: ${{ secrets.notion-sync-token }}
+          pr-url-property: ${{ inputs.pr-url-property }}
+          pr-relation-property: ${{ inputs.pr-relation-property }}
