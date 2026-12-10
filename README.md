@@ -20,6 +20,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Standards](#standards)
 - [How to consume](#how-to-consume)
 - [Versioning](#versioning)
+- [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
 - [Author](#author)
@@ -34,7 +35,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 
 | Path | What it is |
 |---|---|
-| `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `pr-version.yml` and `main.yml` are this repo's own CI, not for consumers |
+| `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `main.yml` (release), `pr-title-check.yml` and `validate.yml` are this repo's own CI, not for consumers |
 | `actions/` | Composite actions, one folder per action, each with an `action.yml` and its own script |
 | `actions/git/` | Composite actions for git and GitHub operations (branch, tag, commit, PR, release) |
 
@@ -66,7 +67,7 @@ permissions:
 
 jobs:
   release:
-    uses: Kings-Platform/KingsActions/.github/workflows/publish-release.yml@v1
+    uses: Kings-Platform/KingsActions/.github/workflows/publish-release.yml@v2
     with:
       tag-prefix: v
 ```
@@ -80,18 +81,74 @@ Trunk-based: PRs go straight to `main`. Every version has two tags, like `action
 
 | Tag | Example | Behavior |
 |---|---|---|
-| Exact | `v1.2.0` | Never moves |
-| Major | `v1` | Moves to every compatible release |
+| Exact | `v2.1.0` | Never moves |
+| Major | `v2` | Moves to every compatible release |
 
-Consumers reference the major tag (`@v1`), never `@main` or an exact version. Releases are
-automatic: each PR to `main` gets its version bumped from its label (`release:major`,
-`release:minor`, `release:patch`; default patch; `no-release` skips), and the merge publishes the
-release and moves the major tag.
+Consumers reference the major tag (`@v2`), never `@main` or an exact version.
+
+Releases are decided by the **PR title** and happen after the merge, tags only: nothing is
+committed to the repo. The title is `[CARD-1] <type>: <title>`, where the card id is optional and
+`<type>` is `major`, `minor`, `patch` or `none` (no release):
+
+```text
+[KTK-143] minor: add the pr-title check
+patch: fix the tag lookup
+[KTK-150] none: reword the README
+```
+
+| Step | What happens |
+|---|---|
+| PR | [`pr-title-check`](.github/workflows/pr-title-check.yml) fails a title without a valid type |
+| Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`). [`main.yml`](.github/workflows/main.yml) reads the type from it |
+| Release | `none` or no type: nothing is published. Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
+
+The latest release tag is the single source of truth: `pyproject.toml` has no version, and a
+re-run of the release job after a partial failure reuses the version already on the commit. Only a
+squash merge works: the subject of a merge commit (`Merge pull request …`) has no type. Releasing a
+new major also means changing every internal `@vN` reference in the same PR; a unit test fails
+while they disagree.
+
+The same check is available to consumers as a reusable workflow:
+
+```yaml
+# <consumer>/.github/workflows/pr-title.yml
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title.yml@v2
+    # with:
+    #   pattern: '^(?P<type>major|minor|patch|none): \S'  # case-insensitive, needs the named group `type`
+```
+
+## Migrating from v1
+
+Breaking changes for consumers that move from `@v1` to `@v2`:
+
+| Change | What to do |
+|---|---|
+| `evidence-check` publishes no check run; the job itself is the gate | Require the **job** (of your own workflow) in the branch protection instead of the `evidence-approved` check |
+| `evidence-check` input `check-name` removed | Delete it from `with:` (a reusable workflow rejects unknown inputs) |
+| `evidence-check` permissions: `checks: write` no longer needed; `actions: write` is | Grant `actions: write`, `pull-requests: read`, `contents: read` |
+| `evidence-check` with no evidence link passes by default (v1 failed) | Pass `require-evidence: 'true'` to keep the old rule |
+| `evidence-check` input `pr-property` now fails when the property is missing or unreadable (v1 approved with a warning) | Use a `url` or `rich_text` property |
+| `evidence-check` fails the job on Notion or GitHub errors (outage, bad token) | Nothing: it used to report "not approved" |
+| Actions `release-label` and the `release:*` labels are gone | Put the type in the PR title |
+| `version-bump` no longer writes `pyproject.toml`; outputs `version` and `reused` (no `changed`) | Read the version from its output |
+| `check-version` fails when `gh release list` fails (it used to assume no release) | Give the job `GH_TOKEN` and `contents: read` |
+| `release-publish`, `publish-release` and `app-distribution` create the tag on the triggering commit (`target`) | Nothing, unless the release was meant to come from the default branch tip |
+| `tag-create` moves a tag with a forced push instead of deleting it first | Nothing |
+| `isort` and `graphifyy` installs are pinned | Nothing |
 
 ## Validation
 
-Every PR runs [`validate.yml`](.github/workflows/validate.yml): actionlint over the workflows,
-`compileall` over the actions and the unit tests in `tests/`. To run the tests locally (standard
+Every PR runs [`validate.yml`](.github/workflows/validate.yml) (actionlint over the workflows,
+`compileall` over the actions, the unit tests in `tests/` and a zizmor audit) and
+[`pr-title-check.yml`](.github/workflows/pr-title-check.yml) (the title carries a release type). To run the tests locally (standard
 library only):
 
 ```bash
@@ -144,11 +201,15 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
-    <td>Publishes a check run that is green only when every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code>.</td>
+    <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
+    <td>Fails when the PR title has no release type (<code>[CARD-1] minor: title</code>). The pattern is an input.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-release.yml">pr-release</a></td>
-    <td>Creates the <code>release/&lt;version&gt;</code> branch with the bumped version and badge, and opens its PR.</td>
+    <td>Creates the <code>release/&lt;version&gt;</code> branch with the bumped version and badge, and opens its PR against <code>target</code>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/publish-release.yml">publish-release</a></td>
@@ -169,15 +230,15 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/check-version/action.yml">check-version</a></td>
-    <td>Compares the pyproject.toml version with the latest published release.</td>
+    <td>Compares the pyproject.toml version with the latest published release (drafts and pre-releases do not count); fails when the release list cannot be read.</td>
   </tr>
   <tr>
     <td><a href="actions/version-bump/action.yml">version-bump</a></td>
-    <td>Writes the next version into pyproject.toml, computed from the latest published release.</td>
+    <td>Computes the next version from the latest published release tag plus a bump type. Writes nothing; reuses the version already on the commit on a re-run.</td>
   </tr>
   <tr>
-    <td><a href="actions/release-label/action.yml">release-label</a></td>
-    <td>Turns a PR's labels into a bump type (<code>release:*</code>) and a skip flag (<code>no-release</code>).</td>
+    <td><a href="actions/pr-title-check/action.yml">pr-title-check</a></td>
+    <td>Reads the release type (<code>major</code>, <code>minor</code>, <code>patch</code>, <code>none</code>) from a PR title or a squash commit subject and fails when it has none.</td>
   </tr>
   <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
@@ -193,7 +254,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
-    <td>Moves the major tag (<code>v1</code>) to the published version with a single forced push.</td>
+    <td>Moves the major tag (<code>v2</code>) to the published version with a single forced push.</td>
   </tr>
   <tr>
     <td><a href="actions/build/action.yml">build</a></td>
@@ -237,7 +298,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/tag-create/action.yml">git/tag-create</a></td>
-    <td>Creates a tag on the current commit, moving it when it already exists.</td>
+    <td>Creates a tag on the current commit, moving it with a forced push when it already exists.</td>
   </tr>
   <tr>
     <td><a href="actions/git/tag-delete/action.yml">git/tag-delete</a></td>
@@ -257,7 +318,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
-    <td>Reads the Notion evidence pages linked in a PR description and creates a check run (success only when all are in the approved status). Section, properties, status, escape label and base branch are inputs.</td>
+    <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow. Section, properties, status, escape label, base branch and workflow are inputs.</td>
   </tr>
 </table>
 
@@ -276,7 +337,7 @@ permissions:
 
 jobs:
   audit:
-    uses: Kings-Platform/KingsActions/.github/workflows/workflow-audit.yml@v1
+    uses: Kings-Platform/KingsActions/.github/workflows/workflow-audit.yml@v2
 ```
 
 | Input | Default | What it does |
@@ -288,34 +349,45 @@ jobs:
 
 ### Example: evidence check
 
-`evidence-check` makes a PR check depend on Notion: it is green only when every evidence page linked
-in the PR description is approved. The description needs a markdown section (heading = input
-`section`) with the Notion page links; a PR without links fails, unless it carries the `skip-label`.
+`evidence-check` makes a PR gate depend on Notion: its job fails when a Notion evidence page linked
+in the PR description is not approved. The description needs a markdown section (heading = input
+`section`) with the links. Rules, in order:
+
+| Case | Result |
+|---|---|
+| Draft PR (`skip-drafts`) | Passes with a notice, Notion is not called |
+| PR carries the `skip-label` | Passes |
+| No evidence link in the section | Passes, unless `require-evidence: 'true'` |
+| Every linked evidence approved | Passes |
+| Any linked evidence missing, pending or not referencing the PR | **Fails** |
+| Notion or GitHub unreachable, bad token | **Fails as an error**, never as "not approved" |
 
 A linked page that is not an evidence is **ignored**: one the integration cannot read (404/403) or
 that lives outside `data-source-id` (a task card, a tracker page). It emits a `::warning` and is
-listed in the check summary as "ignored (not an evidence)". The check fails only when no evidence
-remains after ignoring, or when any remaining evidence is not approved. Evidence rows show the
-page's unique ID when it has one (`EVD-7 — <title>`). Prefer keeping tracker and card links in their
-own section, so the evidence section holds only evidence.
+listed in the job summary by id only, as "ignored (not an evidence)". Evidence rows show the page's
+unique ID when it has one (`EVD-7 — <title>`). Prefer keeping tracker and card links in their own
+section.
+
+The evidence job is one job of a workflow of the consumer's, called `pre-merge` here, so the result
+shows on the PR itself:
 
 ```yaml
-# <consumer>/.github/workflows/evidence.yml
+# <consumer>/.github/workflows/pre-merge.yml
+name: pre-merge
+
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
-  schedule:  # optional: only runs on the default branch
-    - cron: '*/15 * * * *'
-  workflow_dispatch:
+  workflow_dispatch:  # what a webhook or a Notion automation triggers: it only re-runs the PRs' runs
 
 permissions:
-  checks: write
+  actions: write
   pull-requests: read
   contents: read
 
 jobs:
   evidence:
-    uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v1
+    uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v2
     with:
       data-source-id: <evidence database data source id>
       approved-status: Approved
@@ -323,36 +395,53 @@ jobs:
       notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
 ```
 
+On `pull_request` the job evaluates the PR (read fresh from the API, not from the event snapshot).
+On `workflow_dispatch` and `schedule` it sweeps the open PRs instead and, for each non-draft PR of
+the repo (forks are skipped), finds the latest `pull_request` run of the caller workflow for the
+PR's head commit and re-runs it when the evaluation differs from that run's conclusion. That is how
+an approval made in Notion reaches the PR. The sweep never fails because a PR is not approved, only
+on real errors. Skipped, with a log line: a run still in progress, a PR with no run yet and a run
+too old to be re-run (a warning).
+
 | Input | Default | What it does |
 |---|---|---|
 | `data-source-id` | required | Data source of the evidence database; a linked page from anywhere else is ignored |
-| `check-name` | `evidence-approved` | Name of the check run, the name to require in branch protection |
 | `section` | `Evidence` | Heading of the PR description section that holds the links (pass a translated heading if needed) |
 | `status-property` | `Status` | Status property of the evidence page (`status` or `select` type) |
 | `approved-status` | `Approved` | Value that counts as approved |
-| `pr-property` | `''` | Optional property that must reference the PR URL. Skipped with a warning when the API does not return it as text (relation, unsupported types) |
-| `skip-label` | `no-evidence` | PR label that turns the check green with "skipped by label" |
+| `pr-property` | `''` | Optional property that must reference the PR URL (`url`, `rich_text` or `title`; the PR number is matched exactly). An evidence whose property is missing or unreadable is not approved |
+| `skip-label` | `no-evidence` | PR label that passes the job with "skipped by label" |
+| `require-evidence` | `'false'` | `'true'` fails a PR with no evidence link in the section |
+| `skip-drafts` | `'true'` | Draft PRs are not evaluated. Add `ready_for_review` and `converted_to_draft` to the `pull_request` types so the job runs again when the draft state changes |
 | `base` | `''` | Sweep only the open PRs targeting this branch |
-| `skip-drafts` | `'true'` | Draft PRs are not evaluated: the check run is `neutral` ("Draft — not evaluated") and Notion is not called. Pass `'false'` to evaluate them |
+| `rerun-workflow` | `''` | File name of the workflow whose runs the sweep re-runs. Empty = the workflow that is running (`GITHUB_WORKFLOW_REF`, which names the caller, not this repo's reusable workflow) |
 
-A draft PR cannot be merged, so the `neutral` conclusion never unblocks a merge. Add `ready_for_review`
-and `converted_to_draft` to the `pull_request` types so the check is re-published when the draft
-state changes.
-
-The `notion-token` secret is a read-only Notion integration shared with the evidence database. On
-`pull_request` the PR of the event is evaluated; on `schedule` and `workflow_dispatch` every open PR
-is, which is how an approval made in Notion reaches the check. Each run creates a new check run on
-the PR head commit, and GitHub shows the latest one.
+The `notion-token` secret is a read-only Notion integration shared with the evidence database.
 
 > [!NOTE]
-> - To make it required, add the check name to the branch protection (or ruleset) of the target branch.
+> - To make it required, add the evidence job (its name in the PR checks, here `evidence / evidence`) to the branch protection (or ruleset) of the target branch.
+> - Re-running needs `actions: write` in the caller; without it the sweep fails with a message that says so.
 > - Scheduled workflows only run from the default branch, and GitHub disables schedules after 60 days without repo activity.
 > - Commits pushed with `GITHUB_TOKEN` do not trigger workflows; the sweep covers them.
-> - PRs from forks get a read-only token and no secrets, so the check cannot be published for them.
+> - PRs from forks get a read-only token and no secrets, so the job cannot evaluate them.
 
 To react in seconds when the evidence Status changes, a webhook can call `workflow_dispatch`; see
 [`webhook-dispatch`](https://github.com/Kings-Platform/KingsWorkers/tree/main/workers/webhook-dispatch)
 in Kings-Platform/KingsWorkers.
+
+### Example: snapshot, release PR and code standardization
+
+Permissions propagate from the caller, so each caller grants what the workflow needs:
+
+| Workflow | Caller permissions | Inputs |
+|---|---|---|
+| `app-snapshot` | `contents: write`, `actions: write` | Same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `x.y.z.<run>-SNAPSHOT` on the triggering commit |
+| `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
+| `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
+
+`pr-release` opens a PR with `GITHUB_TOKEN`: the repo setting **Settings → Actions → General →
+Allow GitHub Actions to create and approve pull requests** must be on. Commits pushed by
+`commit-bot` with the default token do not trigger other workflows.
 
 ### Example: build and release a Windows app
 
@@ -374,7 +463,7 @@ permissions:
 
 jobs:
   release:
-    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v1
+    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v2
     with:
       tag-prefix: v
       build-args: build
@@ -394,7 +483,7 @@ jobs:
 | `console-mode` | `disable` | `--windows-console-mode` value |
 | `include-data-dir` | `''` | Space-separated `<source>=<target>` dirs; `{entry}` is the entry module name |
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
-| `extra-args` | `''` | Extra shell-quoted Nuitka arguments |
+| `extra-args` | `''` | Extra Nuitka arguments, POSIX shell-quoted on every OS: quote values with spaces and use forward slashes in paths |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
 
 </br>
