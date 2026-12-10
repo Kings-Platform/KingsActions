@@ -5,6 +5,12 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+# Opening a PR with labels fires `opened` and one `labeled` per label at once; only the latest
+# event carries the final label set, and parallel runs would race pushing to the same branch.
+concurrency:
+  group: pr-version-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   version-bump:
     # Forks get a read-only token and cannot be pushed to.
