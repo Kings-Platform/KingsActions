@@ -1,9 +1,10 @@
 import os
 import re
 import sys
+import tomllib
 from pathlib import Path
 
-VERSION_RE = re.compile(r'version = "(\d+\.\d+\.\d+)"')
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 
 
 def snapshot_tag(version: str, run_number: str) -> str:
@@ -13,15 +14,15 @@ def snapshot_tag(version: str, run_number: str) -> str:
 
 
 def main() -> None:
-    match = VERSION_RE.search(Path("pyproject.toml").read_text(encoding="utf-8"))
-    if not match:
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    version = str(data.get("project", {}).get("version", ""))
+    if not VERSION_RE.fullmatch(version):
         print(
             '::error title=snapshot-version::could not find \'version = "x.y.z"\' in pyproject.toml',
             file=sys.stderr,
         )
         sys.exit(1)
 
-    version = match.group(1)
     tag = snapshot_tag(version, os.environ["GITHUB_RUN_NUMBER"])
     print(f"Snapshot: {tag}")
 

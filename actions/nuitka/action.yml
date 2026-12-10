@@ -33,7 +33,7 @@ inputs:
     required: false
     default: ''
   extra-args:
-    description: "Extra Nuitka arguments, shell-quoted, appended before the entry module. Empty = none"
+    description: "Extra Nuitka arguments, POSIX shell-quoted (quote values with spaces, use forward slashes in paths), appended before the entry module. Empty = none"
     required: false
     default: ''
 

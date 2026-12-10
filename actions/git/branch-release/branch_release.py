@@ -2,20 +2,27 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 VERSION_RE = re.compile(r'version = "(\d+)\.(\d+)\.(\d+)"')
+SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=check)
+    result = subprocess.run(["git", *args], capture_output=True, text=True)
+    if check and result.returncode != 0:
+        # Output is captured, so without this the job log shows only the exit status.
+        print(f"::error title=git {args[0]}::{result.stderr.strip() or result.stdout.strip()}")
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result
 
 
 def current_version() -> tuple[int, int, int]:
-    text = Path("pyproject.toml").read_text(encoding="utf-8")
-    match = VERSION_RE.search(text)
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    match = SEMVER_RE.fullmatch(str(data.get("project", {}).get("version", "")))
     if not match:
-        sys.exit('ERROR: could not find \'version = "x.y.z"\' in pyproject.toml')
+        sys.exit("ERROR: could not find 'version = \"x.y.z\"' under [project] in pyproject.toml")
     return tuple(int(g) for g in match.groups())
 
 
@@ -50,6 +57,8 @@ def main() -> None:
 
     if remote_branch_exists(branch):
         print(f"Remote branch already exists, reusing it: {branch}")
+        # A shallow or single-branch checkout has no origin/<branch> ref to start from.
+        git("fetch", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
         git("checkout", "-b", branch, f"origin/{branch}")
         created = False
     else:

@@ -66,6 +66,7 @@ def build_command(
         *(f"--include-data-dir={pair.replace('{entry}', entry)}" for pair in include_data_dir.split()),
         "--include-data-files=pyproject.toml=pyproject.toml",
         *(f"--include-package-data={package}" for package in include_package_data.split()),
+        # POSIX quoting on every OS: quote values with spaces and use forward slashes in paths.
         *shlex.split(extra_args),
         f"--output-filename={app_name}",
         f"--output-dir={output_dir}",
