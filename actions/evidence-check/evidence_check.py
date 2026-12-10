@@ -91,6 +91,19 @@ def page_title(page: dict) -> str:
     return "(untitled)"
 
 
+def page_label(page: dict) -> str:
+    """`EVD-7 — title` when the page has a unique_id property, else the title."""
+    title = page_title(page)
+    for prop in page.get("properties", {}).values():
+        if prop.get("type") == "unique_id" and prop.get("unique_id"):
+            unique = prop["unique_id"]
+            number = unique.get("number")
+            if number is not None:
+                prefix = unique.get("prefix")
+                return f"{prefix + '-' if prefix else ''}{number} — {title}"
+    return title
+
+
 def page_status(page: dict, status_property: str) -> str | None:
     prop = page.get("properties", {}).get(status_property)
     if not prop:
@@ -134,17 +147,26 @@ class Evaluator:
                 self.pages[page_id] = error
         return self.pages[page_id]
 
+    @staticmethod
+    def ignore(row: dict, reason: str) -> dict:
+        # A link that is not an evidence (a task card, a tracker page) must not fail the check.
+        row["ignored"] = True
+        row["note"] = reason
+        print(f"::warning title=evidence-check::ignoring {row['id']}: {reason}")
+        return row
+
     def evaluate_page(self, page_id: str, pr_url: str) -> dict:
-        row = {"id": page_id, "title": page_id, "status": "-", "ok": False, "note": ""}
+        row = {"id": page_id, "title": page_id, "status": "-", "ok": False, "ignored": False, "note": ""}
         page = self.fetch_page(page_id)
         if isinstance(page, HttpError):
-            row["note"] = "page not found or not shared with the integration" if page.status in (403, 404) else str(page)
-            return row
-        row["title"] = page_title(page)
+            if page.status not in (403, 404):
+                row["note"] = str(page)
+                return row
+            return self.ignore(row, "page not found or not shared with the integration")
+        row["title"] = page_label(page)
         parent = page.get("parent", {})
         if normalize_id(parent.get("data_source_id") or "") != normalize_id(self.config["data_source_id"]):
-            row["note"] = "page is not in the evidence database"
-            return row
+            return self.ignore(row, "page is not in the evidence database")
         status = page_status(page, self.config["status_property"])
         if status is None:
             row["note"] = f"property '{self.config['status_property']}' missing or not a status/select"
@@ -173,7 +195,12 @@ class Evaluator:
         if not ids:
             return "failure", f"No Notion evidence link found in the '{self.config['section']}' section of the description."
         rows = [self.evaluate_page(page_id, pr["html_url"].rstrip("/")) for page_id in ids]
-        return ("success" if all(r["ok"] for r in rows) else "failure"), render_table(rows)
+        evidences = [r for r in rows if not r["ignored"]]
+        summary = render_table(evidences) if evidences else "No evidence found: every linked page was ignored (not an evidence)."
+        ignored = render_ignored([r for r in rows if r["ignored"]])
+        if ignored:
+            summary += "\n\n" + ignored
+        return ("success" if evidences and all(r["ok"] for r in evidences) else "failure"), summary
 
 
 def render_table(rows: list[dict]) -> str:
@@ -185,6 +212,14 @@ def render_table(rows: list[dict]) -> str:
         title = cell(row["title"])
         status = cell(row["status"] + (f" ({row['note']})" if row["note"] else ""))
         lines.append(f"| {title} (`{row['id']}`) | {status} | {'yes' if row['ok'] else 'no'} |")
+    return "\n".join(lines)
+
+
+def render_ignored(rows: list[dict]) -> str:
+    if not rows:
+        return ""
+    lines = ["Ignored (not an evidence):"]
+    lines += [f"- {row['title']} (`{row['id']}`): {row['note']}".replace("\n", " ") for row in rows]
     return "\n".join(lines)
 
 
