@@ -16,8 +16,9 @@
 
 ## Referências internas
 
-- Dentro de reusable workflow ou composite, citar action deste repo pelo caminho completo: `Kings-Platform/KingsActions/actions/...@v1`. O `./` resolve no checkout do **chamador**, não aqui.
-- Exceção: o CI do próprio repo (`pr-version.yml`, `main.yml`) usa `./actions/...` — a action pode ainda não existir na tag de major (bootstrap).
+- Dentro de reusable workflow ou composite, citar action deste repo pelo caminho completo: `Kings-Platform/KingsActions/actions/...@v2`. O `./` resolve no checkout do **chamador**, não aqui.
+- Exceção: o CI do próprio repo (`main.yml`, `pr-title-check.yml`, `validate.yml`) usa `./actions/...` — a action pode ainda não existir na tag de major (bootstrap).
+- Todas as referências internas `@vN` apontam pra **mesma** major (um teste garante). Um PR que lança uma major nova troca todas elas no próprio PR.
 - Consumidor sempre `@vN`, nunca `@main` nem versão exata.
 
 - Todo repo de actions deve rodar o `workflow-audit` nos PRs; este repo trava em `min-severity: low` (job `zizmor` do `validate.yml`).
@@ -26,16 +27,19 @@
 
 - Duas tags por versão: exata `vX.Y.Z` (**nunca move**) e major `vN` (move a cada release).
 - Mover a major com um único `git tag -fa vN` + `git push -f origin vN`. **Nunca** apagar e recriar: abre uma janela em que os consumidores quebram.
-- A release é automática: o PR ganha o bump pelo label e o merge na `main` publica e move a major.
-- Todo PR leva label: `release:major`, `release:minor`, `release:patch` (padrão, se faltar) ou `no-release`. Mais de um `release:*` é erro.
+- A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
+  `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O check
+  `pr-title-check` barra título sem tipo. O merge é **squash** (o assunto do commit é o título); o
+  `main.yml` lê o tipo, calcula a versão a partir da última release publicada, cria `vX.Y.Z` no commit
+  do merge e move a major.
+- A versão **não** está no `pyproject.toml` (`dynamic`): a fonte da verdade é a última tag de release.
 
 ## Git
 
 - Trunk-based: branch curta a partir do `main`, PR pra `main`.
 - Commit e PR em inglês, curtos e diretos.
-- A IA abre o PR e mergeia sozinha (squash, apaga o branch) quando a label é `release:minor`,
-  `release:patch` ou `no-release`. **`release:major` só com aprovação do Gui**: quebra os
-  consumidores que sobem de major.
+- A IA abre o PR e mergeia sozinha (squash, apaga o branch) quando o tipo no título é `minor`,
+  `patch` ou `none`. **`major` só com aprovação do Gui**: quebra os consumidores que sobem de major.
 
 ## Proteção das tags (rulesets do repo)
 

@@ -46,8 +46,15 @@ class LatestReleasedVersionTests(unittest.TestCase):
     def test_none_without_releases(self):
         self.assertIsNone(self.latest(gh_result()))
 
-    def test_none_when_gh_fails(self):
-        self.assertIsNone(self.latest(gh_result("v1.0.0", returncode=1)))
+    def test_gh_failure_exits_instead_of_assuming_no_release(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            self.latest(gh_result("v1.0.0", returncode=1))
+
+    def test_lists_only_published_releases(self):
+        with mock.patch.object(check_version.subprocess, "run", return_value=gh_result()) as run:
+            check_version.latest_released_version()
+        self.assertIn("--exclude-drafts", run.call_args[0][0])
+        self.assertIn("--exclude-pre-releases", run.call_args[0][0])
 
 
 class MainTests(unittest.TestCase):
@@ -70,8 +77,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual(out["changed"], "true")
 
     def test_missing_version_exits(self):
-        with self.assertRaises(SystemExit):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             run_main("[project]\n", gh_result())
+
+    def test_version_of_another_table_is_not_the_project_version(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main('[tool.x]\nversion = "9.9.9"\n[project]\nname = "d"\n', gh_result())
 
 
 if __name__ == "__main__":

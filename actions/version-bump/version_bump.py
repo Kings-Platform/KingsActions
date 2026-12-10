@@ -3,10 +3,6 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
-
-PYPROJECT = Path("pyproject.toml")
-VERSION_LINE_RE = re.compile(r'^(\s*version\s*=\s*)"[^"]*"(.*)$', re.DOTALL)
 
 
 def fail(message: str) -> None:
@@ -14,9 +10,17 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
+def tag_pattern(prefix: str) -> re.Pattern:
+    # Releases made with and without the "v" must compare together.
+    return re.compile(rf"(?:{re.escape(prefix)}|v)?(\d+)\.(\d+)\.(\d+)")
+
+
 def latest_released_version(prefix: str) -> tuple[int, int, int]:
     result = subprocess.run(
-        ["gh", "release", "list", "--json", "tagName", "--limit", "100"],
+        [
+            "gh", "release", "list", "--json", "tagName", "--limit", "100",
+            "--exclude-drafts", "--exclude-pre-releases",
+        ],
         capture_output=True,
         text=True,
     )
@@ -24,14 +28,30 @@ def latest_released_version(prefix: str) -> tuple[int, int, int]:
     if result.returncode != 0:
         fail(f"could not list releases: {result.stderr.strip()}")
 
-    # Releases made with and without the "v" must compare together.
-    tag_re = re.compile(rf"(?:{re.escape(prefix)}|v)?(\d+)\.(\d+)\.(\d+)")
+    tag_re = tag_pattern(prefix)
     versions = [
         tuple(int(g) for g in match.groups())
         for release in json.loads(result.stdout)
         if (match := tag_re.fullmatch(release["tagName"]))
     ]
     return max(versions, default=(0, 0, 0))
+
+
+def version_tagged_at(sha: str, prefix: str) -> tuple[int, int, int] | None:
+    """The highest version tag of the remote that points at `sha`, if any."""
+    result = subprocess.run(["git", "ls-remote", "--tags", "origin"], capture_output=True, text=True)
+    if result.returncode != 0:
+        fail(f"could not list remote tags: {result.stderr.strip()}")
+
+    tag_re = tag_pattern(prefix)
+    found = []
+    for line in result.stdout.splitlines():
+        commit, _, ref = line.partition("\t")
+        # Annotated tags list the tag object first and the commit it points at as `<tag>^{}`.
+        name = ref.removeprefix("refs/tags/").removesuffix("^{}")
+        if commit == sha and (match := tag_re.fullmatch(name)):
+            found.append(tuple(int(g) for g in match.groups()))
+    return max(found, default=None)
 
 
 def bumped(base: tuple[int, int, int], bump: str) -> str:
@@ -43,39 +63,28 @@ def bumped(base: tuple[int, int, int], bump: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def write_version(version: str) -> bool:
-    lines = PYPROJECT.read_text(encoding="utf-8").splitlines(keepends=True)
-    in_project = False
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("["):
-            in_project = stripped == "[project]"
-        elif in_project and (match := VERSION_LINE_RE.match(line)):
-            new_line = f'{match.group(1)}"{version}"{match.group(2)}'
-            if new_line == line:
-                return False
-            lines[i] = new_line
-            PYPROJECT.write_text("".join(lines), encoding="utf-8")
-            return True
-    fail("could not find 'version = \"...\"' under [project] in pyproject.toml")
-    return False
-
-
 def main() -> None:
     bump = os.environ.get("BUMP", "")
     if bump not in ("major", "minor", "patch"):
         fail(f"bump must be major, minor or patch (got '{bump}')")
 
-    base = latest_released_version(os.environ.get("TAG_PREFIX", ""))
-    version = bumped(base, bump)
-    changed = write_version(version)
-    print(f"Base {'.'.join(map(str, base))} + {bump} -> {version} (changed: {changed})")
+    prefix = os.environ.get("TAG_PREFIX", "")
+    sha = os.environ.get("SHA", "")
+
+    tagged = version_tagged_at(sha, prefix) if sha else None
+    if tagged:
+        version = ".".join(map(str, tagged))
+        print(f"Commit {sha[:7]} is already released as {version}; reusing it.")
+    else:
+        base = latest_released_version(prefix)
+        version = bumped(base, bump)
+        print(f"Base {'.'.join(map(str, base))} + {bump} -> {version}")
 
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as f:
             f.write(f"version={version}\n")
-            f.write(f"changed={'true' if changed else 'false'}\n")
+            f.write(f"reused={'true' if tagged else 'false'}\n")
 
 
 if __name__ == "__main__":

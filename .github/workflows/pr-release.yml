@@ -7,6 +7,11 @@ on:
         description: Reference branch to create the release from
         required: true
         type: string
+      target:
+        description: Branch the release PR is opened against
+        required: false
+        type: string
+        default: main
       bump:
         description: "Bump type: major, minor or patch"
         required: true
@@ -36,13 +41,13 @@ jobs:
 
       - id: branch
         name: branch-release
-        uses: Kings-Platform/KingsActions/actions/git/branch-release@v1
+        uses: Kings-Platform/KingsActions/actions/git/branch-release@v2
         with:
           bump: ${{ inputs.bump }}
 
       - name: badge-update
         if: steps.branch.outputs.created == 'true'
-        uses: Kings-Platform/KingsActions/actions/git/badge-update@v1
+        uses: Kings-Platform/KingsActions/actions/git/badge-update@v2
         with:
           version: ${{ steps.branch.outputs.version }}
           color: ${{ inputs.badge-color }}
@@ -50,14 +55,15 @@ jobs:
 
       - name: commit-bot
         if: steps.branch.outputs.created == 'true'
-        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v1
+        uses: Kings-Platform/KingsActions/actions/git/commit-bot@v2
         with:
           message: "chore: bump version to ${{ steps.branch.outputs.version }}"
 
       - name: pr-ensure
-        uses: Kings-Platform/KingsActions/actions/git/pr-ensure@v1
+        uses: Kings-Platform/KingsActions/actions/git/pr-ensure@v2
         with:
           branch: ${{ steps.branch.outputs.branch }}
+          target: ${{ inputs.target }}
           title: "Release ${{ inputs.tag-prefix }}${{ steps.branch.outputs.version }}"
         env:
           GH_TOKEN: ${{ github.token }}

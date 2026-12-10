@@ -24,7 +24,7 @@ runs:
   using: composite
   steps:
     - name: Install graphifyy
-      run: pip install graphifyy
+      run: pip install graphifyy==0.9.105
       shell: bash
 
     - id: run

@@ -1,7 +1,10 @@
 name: commit-bot
 description: >
   Sets the bot identity, commits everything that changed (if anything) and pushes the current
-  branch. Does nothing when there is nothing to commit.
+  branch. Does nothing when there is nothing to commit. The checkout must be on a branch (not a
+  detached merge ref) with persisted credentials, and the job needs `contents: write`. A push made
+  with the default token does not trigger other workflows, so a workflow that must react to the
+  commit has to be started by another trigger.
 
 inputs:
   message:

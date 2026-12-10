@@ -58,51 +58,72 @@ class BumpedTests(unittest.TestCase):
         self.assertEqual(version_bump.bumped((0, 0, 0), "minor"), "0.1.0")
 
 
-PYPROJECT = """\
-[build-system]
-version = "9.9.9"
+LS_REMOTE = "\n".join([
+    "aaa111\trefs/tags/v1.4.0",
+    "bbb222\trefs/tags/v1.5.0",
+    "bbb222\trefs/tags/v1.5.1",
+    "ccc333\trefs/tags/v1",
+    "ddd444\trefs/tags/v2",
+    "ccc333\trefs/tags/v1^{}",
+    "eee555\trefs/tags/v2.0.0",
+    "eee555\trefs/tags/v2.0.0-SNAPSHOT",
+])
 
-[project]
-name = "demo"
-version = "1.0.0"  # keep me
 
-[tool.other]
-version = "7.7.7"
-"""
+class VersionTaggedAtTests(unittest.TestCase):
+    def tagged(self, sha, stdout=LS_REMOTE, prefix="v", returncode=0):
+        result = completed(stdout, returncode=returncode, stderr="boom")
+        with mock.patch.object(version_bump.subprocess, "run", return_value=result):
+            return version_bump.version_tagged_at(sha, prefix)
 
+    def test_finds_the_version_tag_of_the_commit(self):
+        self.assertEqual(self.tagged("eee555"), (2, 0, 0))
 
-class WriteVersionTests(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.path = Path(self.dir.name) / "pyproject.toml"
-        self.path.write_text(PYPROJECT, encoding="utf-8")
-        patcher = mock.patch.object(version_bump, "PYPROJECT", self.path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    def test_highest_when_a_commit_has_two_version_tags(self):
+        self.assertEqual(self.tagged("bbb222"), (1, 5, 1))
 
-    def test_only_touches_project_version(self):
-        self.assertTrue(version_bump.write_version("1.1.0"))
-        expected = PYPROJECT.replace('version = "1.0.0"', 'version = "1.1.0"')
-        self.assertEqual(self.path.read_text(encoding="utf-8"), expected)
+    def test_major_tags_do_not_count(self):
+        self.assertIsNone(self.tagged("ccc333"))
+        self.assertIsNone(self.tagged("ddd444"))
 
-    def test_idempotent(self):
-        self.assertTrue(version_bump.write_version("1.1.0"))
-        after_first = self.path.read_text(encoding="utf-8")
-        self.assertFalse(version_bump.write_version("1.1.0"))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), after_first)
+    def test_untagged_commit(self):
+        self.assertIsNone(self.tagged("fff666"))
 
-    def test_missing_project_version_exits(self):
-        self.path.write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    def test_annotated_tag_is_matched_by_its_peeled_commit(self):
+        self.assertEqual(self.tagged("abc", "tagobj\trefs/tags/v3.0.0\nabc\trefs/tags/v3.0.0^{}"), (3, 0, 0))
+
+    def test_ls_remote_failure_exits(self):
         with self.assertRaises(SystemExit):
-            version_bump.write_version("1.1.0")
+            self.tagged("eee555", returncode=1)
 
 
 class MainTests(unittest.TestCase):
-    def test_invalid_bump_exits(self):
-        with mock.patch.dict(os.environ, {"BUMP": "huge"}):
-            with self.assertRaises(SystemExit):
+    def run_main(self, env, result_tags=("v1.5.1", "v1.5.0"), tagged=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output), **env}, clear=True), \
+                    mock.patch.object(version_bump.subprocess, "run", return_value=releases(*result_tags)), \
+                    mock.patch.object(version_bump, "version_tagged_at", return_value=tagged), \
+                    mock.patch("builtins.print"):
                 version_bump.main()
+            return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_invalid_bump_exits(self):
+        with mock.patch.dict(os.environ, {"BUMP": "huge"}), self.assertRaises(SystemExit):
+            version_bump.main()
+
+    def test_major_from_the_latest_tag(self):
+        self.assertEqual(self.run_main({"BUMP": "major", "TAG_PREFIX": "v"}), {"version": "2.0.0", "reused": "false"})
+
+    def test_reuses_the_version_already_on_the_commit(self):
+        out = self.run_main({"BUMP": "major", "TAG_PREFIX": "v", "SHA": "abc"}, tagged=(1, 5, 2))
+        self.assertEqual(out, {"version": "1.5.2", "reused": "true"})
+
+    def test_lists_only_published_releases(self):
+        with mock.patch.object(version_bump.subprocess, "run", return_value=releases("v1.0.0")) as run:
+            version_bump.latest_released_version("v")
+        self.assertIn("--exclude-drafts", run.call_args[0][0])
+        self.assertIn("--exclude-pre-releases", run.call_args[0][0])
 
 
 if __name__ == "__main__":

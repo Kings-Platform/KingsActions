@@ -1,0 +1,35 @@
+name: pr-title
+
+on:
+  workflow_call:
+    inputs:
+      pattern:
+        description: "Regular expression the PR title must match, case-insensitive, with a named group `type`. Empty = `[ABC-123][TYPE] title` with TYPE one of MAJOR, MINOR, PATCH or the none keyword; the card bracket is optional"
+        required: false
+        type: string
+        default: ''
+      none-keyword:
+        description: Word of the type bracket that means "no release"
+        required: false
+        type: string
+        default: NONE
+      no-version-label:
+        description: PR label that passes the check as "no release" when the title has no type
+        required: false
+        type: string
+        default: no-version
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: pr-title-check
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.pull_request.title }}
+          pattern: ${{ inputs.pattern }}
+          none-keyword: ${{ inputs.none-keyword }}
+          no-version-label: ${{ inputs.no-version-label }}
+          pr-number: ${{ github.event.pull_request.number }}

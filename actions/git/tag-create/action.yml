@@ -1,8 +1,8 @@
 name: tag-create
 description: >
   Creates a tag pointing at the current commit (checkout done by the caller). When the tag
-  already exists it is deleted and recreated: the tag is moved instead of failing. Needs
-  GH_TOKEN in the caller's environment and `contents: write` permission.
+  already exists it is moved with a single forced push, so the tag never stops existing. Needs
+  the `contents: write` permission, and a checkout that keeps the credentials.
 
 inputs:
   tag:

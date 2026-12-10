@@ -35,11 +35,11 @@ jobs:
           persist-credentials: false
 
       - name: branch-check
-        uses: Kings-Platform/KingsActions/actions/git/branch-check@v1
+        uses: Kings-Platform/KingsActions/actions/git/branch-check@v2
 
       - id: check
         name: check-version
-        uses: Kings-Platform/KingsActions/actions/check-version@v1
+        uses: Kings-Platform/KingsActions/actions/check-version@v2
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -56,15 +56,16 @@ jobs:
           persist-credentials: false
 
       - name: release-publish
-        uses: Kings-Platform/KingsActions/actions/git/release-publish@v1
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
         with:
           version: ${{ needs.validation.outputs.version }}
           tag-prefix: ${{ inputs.tag-prefix }}
+          target: ${{ github.sha }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: delete-test-tag
-        uses: Kings-Platform/KingsActions/actions/git/tag-delete@v1
+        uses: Kings-Platform/KingsActions/actions/git/tag-delete@v2
         with:
           version: ${{ needs.validation.outputs.version }}
           test-tag-pattern: ${{ inputs.test-tag-pattern }}

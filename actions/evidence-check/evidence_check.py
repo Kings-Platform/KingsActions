@@ -1,5 +1,6 @@
 import json
 import os
+import posixpath
 import re
 import sys
 import time
@@ -11,11 +12,12 @@ GITHUB_API = "https://api.github.com"
 NOTION_API = "https://api.notion.com/v1"
 NOTION_VERSION = "2025-09-03"
 NOTION_HOSTS = ("notion.so", "notion.site", "app.notion.com")
-# Check run summaries are capped at 65535 characters.
-SUMMARY_LIMIT = 60000
+GITHUB_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 
-DRAFT_TITLE = "Draft — not evaluated"
 DRAFT_SUMMARY = "Draft pull requests are not evaluated. The check runs when the PR is marked ready for review."
+
+# Evaluation state -> the conclusion a finished run of the caller workflow must have to be current.
+EXPECTED_CONCLUSION = {"pass": "success", "fail": "failure"}
 
 URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 PAGE_ID_RE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
@@ -23,13 +25,16 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 
 
 class HttpError(Exception):
+    """A failed HTTP call; status 0 means the server could not be reached at all."""
+
     def __init__(self, status: int, body: str):
         super().__init__(f"HTTP {status}: {body[:200]}")
         self.status = status
+        self.body = body
 
 
 def request(method: str, url: str, token: str, body: dict | None = None, headers: dict | None = None):
-    """Sends a JSON request and returns the decoded response; retries on rate limiting."""
+    """Sends a JSON request and returns the decoded response; retries on rate limiting, 5xx and network errors."""
     data = json.dumps(body).encode() if body is not None else None
     req_headers = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
     if data is not None:
@@ -40,10 +45,19 @@ def request(method: str, url: str, token: str, body: dict | None = None, headers
             with urllib.request.urlopen(req, timeout=30) as response:
                 return json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as error:
-            if error.code == 429 and attempt < 2:
-                time.sleep(min(int(error.headers.get("Retry-After", "1")), 30))
+            if (error.code == 429 or error.code >= 500) and attempt < 2:
+                try:
+                    wait = int(error.headers.get("Retry-After", attempt + 1))
+                except ValueError:
+                    wait = attempt + 1
+                time.sleep(min(wait, 30))
                 continue
             raise HttpError(error.code, error.read().decode(errors="replace")) from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt < 2:
+                time.sleep(attempt + 1)
+                continue
+            raise HttpError(0, str(error)) from error
 
 
 def normalize_id(value: str) -> str:
@@ -118,7 +132,7 @@ def page_status(page: dict, status_property: str) -> str | None:
 
 
 def pr_references(page: dict, pr_property: str, pr_url: str) -> bool | None:
-    """True/False when the property is readable; None when the API does not expose it as text."""
+    """True/False when the property is readable; None when it is missing or not exposed as text."""
     prop = page.get("properties", {}).get(pr_property)
     if not prop:
         return None
@@ -128,8 +142,15 @@ def pr_references(page: dict, pr_property: str, pr_url: str) -> bool | None:
     if kind in ("rich_text", "title"):
         items = prop.get(kind, [])
         texts = [plain_text(items)] + [item.get("href") or "" for item in items]
-        return any(pr_url in text for text in texts)
+        # `(?!\d)`: .../pull/7 must not match .../pull/77.
+        url_re = re.compile(re.escape(pr_url) + r"(?!\d)")
+        return any(url_re.search(text) for text in texts)
     return None
+
+
+def workflow_file(workflow_ref: str, override: str = "") -> str:
+    """File name of the caller workflow: the override, else `owner/repo/.github/workflows/<file>@ref`."""
+    return posixpath.basename((override or workflow_ref).split("@")[0])
 
 
 class Evaluator:
@@ -147,6 +168,12 @@ class Evaluator:
                     headers={"Notion-Version": NOTION_VERSION},
                 )
             except HttpError as error:
+                # Only "not there for this integration" is an answer about the link; anything else
+                # (auth, rate limit, outage) says nothing about the evidence and must fail the run.
+                if error.status == 401:
+                    raise HttpError(401, "Notion rejected the token; check the notion-token secret") from error
+                if error.status not in (403, 404):
+                    raise
                 self.pages[page_id] = error
         return self.pages[page_id]
 
@@ -162,14 +189,12 @@ class Evaluator:
         row = {"id": page_id, "title": page_id, "status": "-", "ok": False, "ignored": False, "note": ""}
         page = self.fetch_page(page_id)
         if isinstance(page, HttpError):
-            if page.status not in (403, 404):
-                row["note"] = str(page)
-                return row
             return self.ignore(row, "page not found or not shared with the integration")
-        row["title"] = page_label(page)
         parent = page.get("parent", {})
         if normalize_id(parent.get("data_source_id") or "") != normalize_id(self.config["data_source_id"]):
+            # Ignored rows keep only the id: the title of a page outside the database is not ours to print.
             return self.ignore(row, "page is not in the evidence database")
+        row["title"] = page_label(page)
         status = page_status(page, self.config["status_property"])
         if status is None:
             row["note"] = f"property '{self.config['status_property']}' missing or not a status/select"
@@ -182,30 +207,38 @@ class Evaluator:
         if pr_property:
             referenced = pr_references(page, pr_property, pr_url)
             if referenced is None:
-                print(f"::warning title=evidence-check::property '{pr_property}' is not readable through the API; PR link not verified")
-            elif not referenced:
+                # Approving without the PR link would defeat the property the caller asked for.
+                row["note"] = f"property '{pr_property}' missing or not readable through the API"
+                return row
+            if not referenced:
                 row["note"] = f"'{pr_property}' does not reference this PR"
                 return row
         row["ok"] = True
         return row
 
     def evaluate_pr(self, pr: dict) -> tuple[str, str]:
-        """Returns (conclusion, summary) for one pull request payload."""
+        """Returns (state, summary) for one pull request; state is pass, fail or draft."""
         if self.config["skip_drafts"] and pr.get("draft"):
-            return "neutral", DRAFT_SUMMARY
+            return "draft", DRAFT_SUMMARY
         labels = [label["name"] for label in pr.get("labels", [])]
         if self.config["skip_label"] and self.config["skip_label"] in labels:
-            return "success", "Check skipped by label."
-        ids = extract_page_ids(pr.get("body") or "", self.config["section"])
+            return "pass", "Check skipped by label."
+        section = self.config["section"]
+        ids = extract_page_ids(pr.get("body") or "", section)
         if not ids:
-            return "failure", f"No Notion evidence link found in the '{self.config['section']}' section of the description."
+            if self.config["require_evidence"]:
+                return "fail", f"No Notion evidence link found in the '{section}' section of the description."
+            return "pass", f"No evidence linked in the '{section}' section; nothing to check."
         rows = [self.evaluate_page(page_id, pr["html_url"].rstrip("/")) for page_id in ids]
         evidences = [r for r in rows if not r["ignored"]]
-        summary = render_table(evidences) if evidences else "No evidence found: every linked page was ignored (not an evidence)."
         ignored = render_ignored([r for r in rows if r["ignored"]])
+        if not evidences:
+            summary = "No evidence found: every linked page was ignored (not an evidence).\n\n" + ignored
+            return ("fail" if self.config["require_evidence"] else "pass"), summary
+        summary = render_table(evidences)
         if ignored:
             summary += "\n\n" + ignored
-        return ("success" if evidences and all(r["ok"] for r in evidences) else "failure"), summary
+        return ("pass" if all(r["ok"] for r in evidences) else "fail"), summary
 
 
 def render_table(rows: list[dict]) -> str:
@@ -224,31 +257,20 @@ def render_ignored(rows: list[dict]) -> str:
     if not rows:
         return ""
     lines = ["Ignored (not an evidence):"]
-    lines += [f"- {row['title']} (`{row['id']}`): {row['note']}".replace("\n", " ") for row in rows]
+    lines += [f"- `{row['id']}`: {row['note']}".replace("\n", " ") for row in rows]
     return "\n".join(lines)
 
 
-def check_run_payload(name: str, sha: str, conclusion: str, summary: str) -> dict:
-    titles = {"success": "Evidence approved", "neutral": DRAFT_TITLE}
-    title = titles.get(conclusion, "Evidence not approved")
-    return {
-        "name": name,
-        "head_sha": sha,
-        "status": "completed",
-        "conclusion": conclusion,
-        "output": {"title": title, "summary": summary[:SUMMARY_LIMIT]},
-    }
+def write_summary(text: str) -> None:
+    """Appends to the job summary page (no-op outside Actions)."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
 
 
-def publish(config: dict, pr: dict, conclusion: str, summary: str) -> None:
-    payload = check_run_payload(config["check_name"], pr["head"]["sha"], conclusion, summary)
-    request(
-        "POST",
-        f"{GITHUB_API}/repos/{config['repository']}/check-runs",
-        config["github_token"],
-        payload,
-        {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
-    )
+def github(config: dict, method: str, path: str, body: dict | None = None):
+    return request(method, f"{GITHUB_API}/repos/{config['repository']}{path}", config["github_token"], body, GITHUB_HEADERS)
 
 
 def list_open_prs(config: dict) -> list[dict]:
@@ -258,39 +280,103 @@ def list_open_prs(config: dict) -> list[dict]:
         query = {"state": "open", "per_page": 100, "page": page}
         if config["base"]:
             query["base"] = config["base"]
-        batch = request(
-            "GET",
-            f"{GITHUB_API}/repos/{config['repository']}/pulls?{urllib.parse.urlencode(query)}",
-            config["github_token"],
-            headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
-        )
+        batch = github(config, "GET", f"/pulls?{urllib.parse.urlencode(query)}")
         prs.extend(batch)
         if len(batch) < 100:
             return prs
         page += 1
 
 
+def latest_run(config: dict, file: str, sha: str) -> dict | None:
+    """The newest pull_request run of the caller workflow for this head commit."""
+    query = urllib.parse.urlencode({"head_sha": sha, "event": "pull_request", "per_page": 1})
+    runs = github(config, "GET", f"/actions/workflows/{urllib.parse.quote(file)}/runs?{query}")
+    items = runs.get("workflow_runs", [])
+    return items[0] if items else None
+
+
+def rerun(config: dict, run: dict) -> str:
+    """Re-runs a finished run; returns a short outcome. A run that cannot be re-run is not an error."""
+    try:
+        github(config, "POST", f"/actions/runs/{run['id']}/rerun")
+    except HttpError as error:
+        # Without actions: write the token is refused outright; that is a setup error, not a skip.
+        if error.status == 403 and "not accessible by integration" in error.body:
+            raise HttpError(403, "the token cannot re-run workflows; grant `actions: write` to the caller") from error
+        if error.status == 409:
+            return "skipped (run in progress)"
+        if error.status in (403, 422):
+            print(f"::warning title=evidence-check::run {run['id']} cannot be re-run (too old?): {error}")
+            return "skipped (cannot be re-run)"
+        raise
+    return "re-run"
+
+
+def sweep_pr(config: dict, evaluator: Evaluator, file: str, pr: dict) -> tuple[str, str]:
+    """Returns (result, action) for one open PR of the sweep."""
+    if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != config["repository"]:
+        return "-", "skipped (fork)"
+    state, _ = evaluator.evaluate_pr(pr)
+    if state == "draft":
+        return "draft", "skipped (draft)"
+    run = latest_run(config, file, pr["head"]["sha"])
+    if run is None:
+        print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of '{file}' for {pr['head']['sha'][:7]}")
+        return state, "skipped (no run)"
+    if run["status"] != "completed":
+        return state, "skipped (run in progress)"
+    if run["conclusion"] == EXPECTED_CONCLUSION[state]:
+        return state, "up to date"
+    return state, rerun(config, run)
+
+
+def run_sweep(config: dict, evaluator: Evaluator) -> int:
+    file = workflow_file(config["workflow_ref"], config["rerun_workflow"])
+    rows = ["| PR | Evidence | Run of `%s` |" % file, "|---|---|---|"]
+    errors = 0
+    for pr in list_open_prs(config):
+        try:
+            result, action = sweep_pr(config, evaluator, file, pr)
+        except HttpError as error:
+            # One PR failing to evaluate must not hide the others; the job still fails at the end.
+            errors += 1
+            print(f"::error title=evidence-check::PR #{pr['number']}: {error}", file=sys.stderr)
+            result, action = "error", "-"
+        print(f"PR #{pr['number']}: {result}, {action}")
+        rows.append(f"| #{pr['number']} | {result} | {action} |")
+    write_summary("\n".join(rows))
+    return 1 if errors else 0
+
+
+def run_pull_request(config: dict, evaluator: Evaluator, event_path: str) -> int:
+    with open(event_path, encoding="utf-8") as f:
+        number = json.load(f)["pull_request"]["number"]
+    # The event payload is a snapshot: a re-run (the sweep's way of re-evaluating) must see the current PR.
+    pr = github(config, "GET", f"/pulls/{number}")
+    state, summary = evaluator.evaluate_pr(pr)
+    write_summary(f"### Evidence check, PR #{number}\n\n{summary}")
+    if state == "draft":
+        print("::notice title=evidence-check::draft PR, not evaluated")
+    elif state == "fail":
+        print(f"::error title=evidence-check::PR #{number}: evidence is missing or not approved; see the job summary", file=sys.stderr)
+        return 1
+    print(f"PR #{number}: {state}")
+    return 0
+
+
 def run(config: dict, event_name: str, event_path: str) -> int:
     evaluator = Evaluator(config)
-    if event_name == "pull_request":
-        with open(event_path, encoding="utf-8") as f:
-            prs = [json.load(f)["pull_request"]]
-    elif event_name in ("schedule", "workflow_dispatch"):
-        prs = list_open_prs(config)
-    else:
-        print(f"::error title=evidence-check::unsupported event '{event_name}'", file=sys.stderr)
+    try:
+        if event_name == "pull_request":
+            return run_pull_request(config, evaluator, event_path)
+        if event_name in ("schedule", "workflow_dispatch"):
+            return run_sweep(config, evaluator)
+    except HttpError as error:
+        # An outage or a bad token says nothing about the evidence: fail as an error, not as "not approved".
+        print(f"::error title=evidence-check::service error, the evidence was not evaluated: {error}", file=sys.stderr)
         return 1
-
-    failed = 0
-    for pr in prs:
-        try:
-            conclusion, summary = evaluator.evaluate_pr(pr)
-            publish(config, pr, conclusion, summary)
-            print(f"PR #{pr['number']}: {conclusion}")
-        except HttpError as error:
-            failed += 1
-            print(f"::error title=evidence-check::PR #{pr['number']}: {error}", file=sys.stderr)
-    return 1 if failed else 0
+    print(f"::error title=evidence-check::unsupported event '{event_name}'", file=sys.stderr)
+    return 1
 
 
 def config_from_env() -> dict:
@@ -299,8 +385,8 @@ def config_from_env() -> dict:
         "notion_token": env["NOTION_TOKEN"],
         "github_token": env["GITHUB_TOKEN"],
         "repository": env["GITHUB_REPOSITORY"],
+        "workflow_ref": env.get("GITHUB_WORKFLOW_REF", ""),
         "data_source_id": env["DATA_SOURCE_ID"],
-        "check_name": env.get("CHECK_NAME") or "evidence-approved",
         "section": env.get("SECTION") or "Evidence",
         "status_property": env.get("STATUS_PROPERTY") or "Status",
         "approved_status": env.get("APPROVED_STATUS") or "Approved",
@@ -308,6 +394,8 @@ def config_from_env() -> dict:
         "skip_label": env.get("SKIP_LABEL", ""),
         "base": env.get("BASE", ""),
         "skip_drafts": env.get("SKIP_DRAFTS", "true").lower() != "false",
+        "require_evidence": env.get("REQUIRE_EVIDENCE", "false").lower() == "true",
+        "rerun_workflow": env.get("RERUN_WORKFLOW", ""),
     }
 
 

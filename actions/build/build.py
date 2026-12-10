@@ -17,12 +17,12 @@ def find_build_script(root: Path) -> Path | None:
 def resolve_python(root: Path) -> str:
     """When the build script created its own venv, the next steps must use the Python inside it:
     venv activation does not survive between steps (each `run:` is a new process)."""
-    venv_python = (
-        root / "venv" / "Scripts" / "python.exe"
-        if platform.system() == "Windows"
-        else root / "venv" / "bin" / "python"
-    )
-    return str(venv_python) if venv_python.is_file() else sys.executable
+    relative = Path("Scripts") / "python.exe" if platform.system() == "Windows" else Path("bin") / "python"
+    for folder in ("venv", ".venv"):
+        venv_python = root / folder / relative
+        if venv_python.is_file():
+            return str(venv_python)
+    return sys.executable
 
 
 def main() -> None:

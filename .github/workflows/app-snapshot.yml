@@ -58,7 +58,7 @@ jobs:
 
       - id: snapshot
         name: snapshot-version
-        uses: Kings-Platform/KingsActions/actions/snapshot-version@v1
+        uses: Kings-Platform/KingsActions/actions/snapshot-version@v2
 
   app-build:
     needs: snapshot-version
@@ -76,7 +76,7 @@ jobs:
 
       - id: build
         name: app-build
-        uses: Kings-Platform/KingsActions/actions/app-build@v1
+        uses: Kings-Platform/KingsActions/actions/app-build@v2
         with:
           clear-cache: ${{ inputs.clear-cache }}
           build-args: ${{ inputs.build-args }}
@@ -108,14 +108,14 @@ jobs:
 
       - id: zip
         name: to-zip
-        uses: Kings-Platform/KingsActions/actions/to-zip@v1
+        uses: Kings-Platform/KingsActions/actions/to-zip@v2
         with:
           path: dist/${{ needs.app-build.outputs.app-name }}.exe
 
       # A published pre-release (not a draft) so whoever validates can download it. The tag is
       # created on the commit that produced the build, not on the default branch tip.
       - name: release-publish
-        uses: Kings-Platform/KingsActions/actions/git/release-publish@v1
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
         with:
           version: ${{ needs.snapshot-version.outputs.tag }}
           tag-prefix: ${{ inputs.tag-prefix }}
@@ -132,7 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Summary
-        uses: Kings-Platform/KingsActions/actions/git/actions-notice@v1
+        uses: Kings-Platform/KingsActions/actions/git/actions-notice@v2
         with:
           title: Snapshot
           message: "Pre-release ${{ inputs.tag-prefix }}${{ needs.snapshot-version.outputs.tag }} published: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag-prefix }}${{ needs.snapshot-version.outputs.tag }}"

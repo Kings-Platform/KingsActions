@@ -59,30 +59,30 @@ runs:
 
     - name: Clear Nuitka cache (when requested)
       if: inputs.clear-cache == 'true'
-      uses: Kings-Platform/KingsActions/actions/git/actions-cache-clear@v1
+      uses: Kings-Platform/KingsActions/actions/git/actions-cache-clear@v2
       with:
         key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
       env:
         GH_TOKEN: ${{ github.token }}
 
     # The compiled-object cache persists between runs; the runner is a fresh VM every time, so
-    # without it each run recompiles from scratch.
+    # without it each run recompiles from scratch. A clean rebuild must not fall back to an older
+    # entry through restore-keys, so the prefix is dropped when the cache was just cleared.
     - uses: actions/cache@v6
       with:
         path: .nuitka-cache
         key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
-        restore-keys: |
-          nuitka-${{ runner.os }}-
+        restore-keys: ${{ inputs.clear-cache != 'true' && format('nuitka-{0}-', runner.os) || '' }}
 
     - id: build
       name: build
-      uses: Kings-Platform/KingsActions/actions/build@v1
+      uses: Kings-Platform/KingsActions/actions/build@v2
       with:
         args: ${{ inputs.build-args }}
 
     - id: dist
       name: nuitka
-      uses: Kings-Platform/KingsActions/actions/nuitka@v1
+      uses: Kings-Platform/KingsActions/actions/nuitka@v2
       with:
         python: ${{ steps.build.outputs.python }}
         plugins: ${{ inputs.plugins }}

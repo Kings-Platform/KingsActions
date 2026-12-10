@@ -52,9 +52,22 @@ class MainTests(unittest.TestCase):
 
     def test_existing_remote_branch_is_reused_without_bumping(self):
         git, written, out = self.run_main(remote_exists=True)
-        git.assert_called_once_with("checkout", "-b", "release/1.3.0", "origin/release/1.3.0")
+        self.assertEqual(
+            [c.args for c in git.call_args_list],
+            [("fetch", "origin", "+refs/heads/release/1.3.0:refs/remotes/origin/release/1.3.0"),
+             ("checkout", "-b", "release/1.3.0", "origin/release/1.3.0")],
+        )
         self.assertIn('version = "1.2.3"', written)
         self.assertEqual(out["created"], "false")
+
+
+class GitHelperTests(unittest.TestCase):
+    def test_failure_prints_stderr_and_raises(self):
+        failed = mock.Mock(returncode=1, stderr="fatal: nope", stdout="", args=["git", "fetch"])
+        with mock.patch.object(branch_release.subprocess, "run", return_value=failed), \
+                mock.patch("builtins.print") as printed, self.assertRaises(branch_release.subprocess.CalledProcessError):
+            branch_release.git("fetch", "origin")
+        self.assertIn("fatal: nope", printed.call_args[0][0])
 
 
 if __name__ == "__main__":

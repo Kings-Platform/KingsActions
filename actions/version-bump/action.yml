@@ -1,8 +1,11 @@
 name: version-bump
 description: >
-  Writes the next version into pyproject.toml. The base is the latest published release (not the
-  current file), so re-running gives the same result. No release yet = base 0.0.0. Needs GH_TOKEN
-  in the caller's environment.
+  Computes the next version from the latest published release (drafts and pre-releases do not
+  count) plus the bump type. Tags are the source of truth: no file is read or written, so
+  re-running gives the same result. No release yet = base 0.0.0. When the commit already carries
+  a version tag (a re-run after the release was created), that version is returned instead of a
+  new one. Needs GH_TOKEN in the caller's environment, and a checkout with the `origin` remote
+  when `sha` is set.
 
 inputs:
   bump:
@@ -12,22 +15,27 @@ inputs:
     description: "Prefix of the release tags (e.g. 'v'). Empty = no prefix"
     required: false
     default: ''
+  sha:
+    description: "Commit being released; when it already has a version tag, that version is reused. Empty = always compute a new one"
+    required: false
+    default: ''
 
 outputs:
   version:
     description: Next version (x.y.z)
     value: ${{ steps.run.outputs.version }}
-  changed:
-    description: "'true' when pyproject.toml was modified"
-    value: ${{ steps.run.outputs.changed }}
+  reused:
+    description: "'true' when the commit already had a version tag and no new version was computed"
+    value: ${{ steps.run.outputs.reused }}
 
 runs:
   using: composite
   steps:
     - id: run
-      name: Bump version
+      name: Compute version
       run: python3 "${{ github.action_path }}"/version_bump.py
       shell: bash
       env:
         BUMP: ${{ inputs.bump }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
+        SHA: ${{ inputs.sha }}

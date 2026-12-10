@@ -3,33 +3,39 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-VERSION_RE = re.compile(r'^version = "(\d+)\.(\d+)\.(\d+)"', re.MULTILINE)
+VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 # Optional "v": releases published with and without a prefix must compare together.
 TAG_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 
 
+def fail(message: str) -> None:
+    print(f"::error title=check-version::{message}", file=sys.stderr)
+    sys.exit(1)
+
+
 def current_version() -> tuple[int, int, int]:
-    text = Path("pyproject.toml").read_text(encoding="utf-8")
-    match = VERSION_RE.search(text)
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    match = VERSION_RE.fullmatch(str(data.get("project", {}).get("version", "")))
     if not match:
-        print(
-            '::error title=check-version::could not find \'version = "x.y.z"\' in pyproject.toml',
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        fail("could not find a 'version = \"x.y.z\"' under [project] in pyproject.toml")
     return tuple(int(g) for g in match.groups())
 
 
 def latest_released_version() -> tuple[int, int, int] | None:
     result = subprocess.run(
-        ["gh", "release", "list", "--json", "tagName", "--limit", "100"],
+        [
+            "gh", "release", "list", "--json", "tagName", "--limit", "100",
+            "--exclude-drafts", "--exclude-pre-releases",
+        ],
         capture_output=True,
         text=True,
     )
+    # An error is not "no releases": treating it as the first release would publish a duplicate.
     if result.returncode != 0:
-        return None
+        fail(f"could not list releases: {result.stderr.strip()}")
     versions = []
     for release in json.loads(result.stdout):
         match = TAG_RE.fullmatch(release["tagName"])

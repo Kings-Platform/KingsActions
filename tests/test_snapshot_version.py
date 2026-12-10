@@ -33,6 +33,10 @@ class MainTests(unittest.TestCase):
         out = self.run_main('[project]\nversion = "3.4.5"\n')
         self.assertEqual(out, {"version": "3.4.5", "tag": "3.4.5.9-SNAPSHOT"})
 
+    def test_version_of_another_table_is_not_the_project_version(self):
+        with self.assertRaises(SystemExit):
+            self.run_main('[tool.x]\nversion = "9.9.9"\n[project]\nname = "d"\n')
+
     def test_missing_version_exits(self):
         with self.assertRaises(SystemExit):
             self.run_main('[project]\nname = "demo"\n')
