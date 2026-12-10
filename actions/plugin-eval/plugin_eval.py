@@ -51,7 +51,26 @@ def command(env: dict) -> list[str]:
     return args
 
 
+def has_suite(plugin: str) -> bool:
+    """True when the plugin has at least one eval case (evals/, or the manifest's experimental.evals)."""
+    root = Path(plugin or ".")
+    folder = "evals"
+    try:
+        import json
+
+        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        folder = (manifest.get("experimental") or {}).get("evals") or folder
+    except (OSError, ValueError, AttributeError):
+        pass
+    cases = root / folder
+    return cases.is_dir() and any(cases.rglob("prompt.md")) or cases.is_dir() and any(cases.rglob("case.yaml"))
+
+
 def main() -> None:
+    # A plugin without cases is not a failure: automatic runs reach plugins that have no suite yet.
+    if not has_suite(os.environ.get("EVAL_PLUGIN") or "."):
+        print("::notice title=plugin-eval::no eval suite in this plugin; nothing to run")
+        return
     if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")):
         fail("set the anthropic-api-key or the claude-code-oauth-token secret")
     args = command(dict(os.environ))
