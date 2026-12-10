@@ -1,6 +1,6 @@
 [project]
 name = "kings-actions"
-version = "0.0.0"
+version = "0.0.1"
 description = "Generic GitHub Actions (composite actions and reusable workflows) for any project"
 requires-python = ">=3.13"
 authors = [{name = "Gui Reis", email = "gui.sreis25@gmail.com"}]
