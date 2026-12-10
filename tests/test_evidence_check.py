@@ -123,6 +123,7 @@ class EvaluatePageTests(unittest.TestCase):
     def test_wrong_data_source(self):
         row = self.run_one(page(ds="99999999-0000-0000-0000-000000000000"))
         self.assertFalse(row["ok"])
+        self.assertTrue(row["ignored"])
         self.assertIn("not in the evidence database", row["note"])
 
     def test_data_source_id_without_dashes_matches(self):
@@ -136,7 +137,24 @@ class EvaluatePageTests(unittest.TestCase):
         self.addCleanup(ev._patcher.stop)
         row = ev.evaluate_page(ID_A, PR_URL)
         self.assertFalse(row["ok"])
+        self.assertTrue(row["ignored"])
         self.assertIn("not found", row["note"])
+
+    def test_server_error_is_not_ignored(self):
+        ev = evaluator({})
+        self.addCleanup(ev._patcher.stop)
+        ec.request.side_effect = ec.HttpError(500, "boom")
+        row = ev.evaluate_page(ID_A, PR_URL)
+        self.assertFalse(row["ok"])
+        self.assertFalse(row["ignored"])
+
+    def test_unique_id_is_shown_before_the_title(self):
+        extra = {"ID": {"type": "unique_id", "unique_id": {"prefix": "EVD", "number": 7}}}
+        self.assertEqual(self.run_one(page(extra=extra))["title"], "EVD-7 — Login flow")
+
+    def test_unique_id_without_prefix(self):
+        extra = {"ID": {"type": "unique_id", "unique_id": {"prefix": None, "number": 7}}}
+        self.assertEqual(self.run_one(page(extra=extra))["title"], "7 — Login flow")
 
     def test_pr_property_matches_rich_text(self):
         extra = {"PR": {"type": "rich_text", "rich_text": [{"plain_text": PR_URL, "href": None}]}}
@@ -184,6 +202,35 @@ class EvaluatePrTests(unittest.TestCase):
         conclusion, summary = self.evaluate(pr(body), {ID_A: page(), ID_B: page(status="Draft")})
         self.assertEqual(conclusion, "failure")
         self.assertIn("| no |", summary)
+
+    def test_ignored_link_next_to_approved_evidence_succeeds(self):
+        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+        card = page(ds="99999999-0000-0000-0000-000000000000", title="Task card")
+        conclusion, summary = self.evaluate(pr(body), {ID_A: page(), ID_B: card})
+        self.assertEqual(conclusion, "success")
+        self.assertIn("Ignored (not an evidence)", summary)
+        self.assertIn("Task card", summary)
+        self.assertNotIn("| Task card", summary)
+
+    def test_unreadable_link_next_to_approved_evidence_succeeds(self):
+        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+        with mock.patch("builtins.print") as printed:
+            conclusion, summary = self.evaluate(pr(body), {ID_A: page()})
+        self.assertEqual(conclusion, "success")
+        self.assertIn("Ignored (not an evidence)", summary)
+        self.assertIn("::warning", printed.call_args[0][0])
+
+    def test_only_ignored_links_fail(self):
+        body = "## Evidence\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+        conclusion, summary = self.evaluate(pr(body), {})
+        self.assertEqual(conclusion, "failure")
+        self.assertIn("No evidence found", summary)
+        self.assertIn("Ignored (not an evidence)", summary)
+
+    def test_pending_evidence_still_fails_with_ignored_link(self):
+        body = "## Evidence\nhttps://notion.so/aaaaaaaabbbbccccddddeeeeeeeeeeee\nhttps://notion.so/bbbbbbbbccccddddeeeeffffffffffff"
+        conclusion, _ = self.evaluate(pr(body), {ID_A: page(status="Draft")})
+        self.assertEqual(conclusion, "failure")
 
 
 class CheckRunTests(unittest.TestCase):

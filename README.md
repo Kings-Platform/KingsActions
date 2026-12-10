@@ -294,6 +294,13 @@ jobs:
 in the PR description is approved. The description needs a markdown section (heading = input
 `section`) with the Notion page links; a PR without links fails, unless it carries the `skip-label`.
 
+A linked page that is not an evidence is **ignored**: one the integration cannot read (404/403) or
+that lives outside `data-source-id` (a task card, a tracker page). It emits a `::warning` and is
+listed in the check summary as "ignored (not an evidence)". The check fails only when no evidence
+remains after ignoring, or when any remaining evidence is not approved. Evidence rows show the
+page's unique ID when it has one (`EVD-7 — <title>`). Prefer keeping tracker and card links in their
+own section, so the evidence section holds only evidence.
+
 ```yaml
 # <consumer>/.github/workflows/evidence.yml
 on:
@@ -320,7 +327,7 @@ jobs:
 
 | Input | Default | What it does |
 |---|---|---|
-| `data-source-id` | required | Data source of the evidence database; a linked page from anywhere else fails |
+| `data-source-id` | required | Data source of the evidence database; a linked page from anywhere else is ignored |
 | `check-name` | `evidence-approved` | Name of the check run, the name to require in branch protection |
 | `section` | `Evidence` | Heading of the PR description section that holds the links (pass a translated heading if needed) |
 | `status-property` | `Status` | Status property of the evidence page (`status` or `select` type) |
