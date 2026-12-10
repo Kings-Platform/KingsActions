@@ -1,0 +1,138 @@
+name: app-distribution
+
+on:
+  workflow_call:
+    inputs:
+      tag-prefix:
+        description: "Prefix of the tag and release name (e.g. 'v'). Empty = no prefix"
+        required: false
+        type: string
+        default: ''
+      test-tag-pattern:
+        description: "Test tag deleted after publishing; {major}, {minor} and {patch} come from the version. Empty = none"
+        required: false
+        type: string
+        default: '{major}.{minor}-Test'
+      build-args:
+        description: "Argument passed to the repo build script (e.g. a pyproject.toml extras group). Empty = none"
+        required: false
+        type: string
+        default: ''
+      plugins:
+        description: "Space-separated Nuitka plugins to enable (e.g. 'pyqt6'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      console-mode:
+        description: "Value of --windows-console-mode: disable, attach, force or hide"
+        required: false
+        type: string
+        default: disable
+      include-data-dir:
+        description: "Space-separated <source>=<target> data directories to embed; {entry} stands for the entry module name. Empty = none"
+        required: false
+        type: string
+        default: ''
+      include-package-data:
+        description: "Space-separated packages whose data files to embed (e.g. 'tzdata'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      extra-args:
+        description: "Extra shell-quoted Nuitka arguments. Empty = none"
+        required: false
+        type: string
+        default: ''
+      clear-cache:
+        description: "true to clear the Nuitka cache before building (clean rebuild)"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: branch-check
+        uses: Kings-Platform/KingsActions/actions/git/branch-check@v1
+
+      - id: check
+        name: check-version
+        uses: Kings-Platform/KingsActions/actions/check-version@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  app-distribution:
+    needs: validation
+    if: needs.validation.outputs.changed == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      exe-path: ${{ steps.build.outputs.exe-path }}
+      app-name: ${{ steps.build.outputs.app-name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: build
+        name: app-build
+        uses: Kings-Platform/KingsActions/actions/app-build@v1
+        with:
+          clear-cache: ${{ inputs.clear-cache }}
+          build-args: ${{ inputs.build-args }}
+          plugins: ${{ inputs.plugins }}
+          console-mode: ${{ inputs.console-mode }}
+          include-data-dir: ${{ inputs.include-data-dir }}
+          include-package-data: ${{ inputs.include-package-data }}
+          extra-args: ${{ inputs.extra-args }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: ${{ steps.build.outputs.exe-path }}
+
+  release-publish:
+    needs: [validation, app-distribution]
+    if: needs.validation.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: exe
+          path: dist
+
+      - id: zip
+        name: to-zip
+        uses: Kings-Platform/KingsActions/actions/to-zip@v1
+        with:
+          path: dist/${{ needs.app-distribution.outputs.app-name }}.exe
+
+      - name: release-publish
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v1
+        with:
+          version: ${{ needs.validation.outputs.version }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          asset-path: ${{ steps.zip.outputs.zip-path }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: delete-test-tag
+        uses: Kings-Platform/KingsActions/actions/git/tag-delete@v1
+        with:
+          version: ${{ needs.validation.outputs.version }}
+          test-tag-pattern: ${{ inputs.test-tag-pattern }}
+        env:
+          GH_TOKEN: ${{ github.token }}

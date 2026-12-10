@@ -1,0 +1,16 @@
+name: actions-cache-clear
+description: >
+  Deletes an Actions cache entry by key (silent when it does not exist). Needs GH_TOKEN in the
+  caller's environment and `actions: write` permission.
+
+inputs:
+  key:
+    description: Key of the cache entry to delete
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Delete cache
+      run: python "${{ github.action_path }}"/cache_clear.py "${{ inputs.key }}"
+      shell: bash

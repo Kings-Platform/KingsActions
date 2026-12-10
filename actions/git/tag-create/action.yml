@@ -1,0 +1,24 @@
+name: tag-create
+description: >
+  Creates a tag pointing at the current commit (checkout done by the caller). When the tag
+  already exists it is deleted and recreated: the tag is moved instead of failing. Needs
+  GH_TOKEN in the caller's environment and `contents: write` permission.
+
+inputs:
+  tag:
+    description: Name of the tag to create or move
+    required: true
+  message:
+    description: Annotated tag message (empty = "Tag <name>")
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Create or move tag
+      run: python3 "${{ github.action_path }}"/tag_create.py
+      shell: bash
+      env:
+        TAG_NAME: ${{ inputs.tag }}
+        TAG_MESSAGE: ${{ inputs.message }}

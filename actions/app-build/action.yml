@@ -1,0 +1,92 @@
+name: app-build
+description: >
+  Builds the app .exe on a Windows runner: sets up Python, restores the Nuitka cache (clearing it
+  first when asked), runs the repo's build script and runs Nuitka. Expects the repo checkout to
+  be done by the caller. Shared by every workflow that builds the executable (release and
+  snapshot) so the build is always the same. The caller needs `actions: write` only when
+  clear-cache is 'true'.
+
+inputs:
+  clear-cache:
+    description: "'true' to clear the Nuitka cache before running (clean rebuild)"
+    required: false
+    default: 'false'
+  python-version:
+    description: Python version used in the build
+    required: false
+    default: '3.13'
+  build-args:
+    description: "Argument passed to the repo's build script (e.g. a pyproject.toml extras group). Empty = none"
+    required: false
+    default: ''
+  plugins:
+    description: "Space-separated Nuitka plugins to enable (e.g. 'pyqt6'). Empty = none"
+    required: false
+    default: ''
+  console-mode:
+    description: "Value of --windows-console-mode: disable, attach, force or hide"
+    required: false
+    default: 'disable'
+  include-data-dir:
+    description: >
+      Space-separated data directories to embed, each as <source>=<target>. The placeholder
+      {entry} stands for the entry module name (e.g. '{entry}/assets={entry}/assets'). Empty = none
+    required: false
+    default: ''
+  include-package-data:
+    description: "Space-separated packages whose data files to embed (e.g. 'tzdata'). Empty = none"
+    required: false
+    default: ''
+  extra-args:
+    description: "Extra Nuitka arguments, shell-quoted, appended before the entry module. Empty = none"
+    required: false
+    default: ''
+
+outputs:
+  exe-path:
+    description: Path of the generated .exe
+    value: ${{ steps.dist.outputs.exe-path }}
+  app-name:
+    description: App name (from __app_name__ in the entry module)
+    value: ${{ steps.dist.outputs.app-name }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Clear Nuitka cache (when requested)
+      if: inputs.clear-cache == 'true'
+      uses: Kings-Platform/KingsActions/actions/git/actions-cache-clear@v1
+      with:
+        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+
+    # The compiled-object cache persists between runs; the runner is a fresh VM every time, so
+    # without it each run recompiles from scratch.
+    - uses: actions/cache@v6
+      with:
+        path: .nuitka-cache
+        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
+        restore-keys: |
+          nuitka-${{ runner.os }}-
+
+    - id: build
+      name: build
+      uses: Kings-Platform/KingsActions/actions/build@v1
+      with:
+        args: ${{ inputs.build-args }}
+
+    - id: dist
+      name: nuitka
+      uses: Kings-Platform/KingsActions/actions/nuitka@v1
+      with:
+        python: ${{ steps.build.outputs.python }}
+        plugins: ${{ inputs.plugins }}
+        console-mode: ${{ inputs.console-mode }}
+        include-data-dir: ${{ inputs.include-data-dir }}
+        include-package-data: ${{ inputs.include-package-data }}
+        extra-args: ${{ inputs.extra-args }}

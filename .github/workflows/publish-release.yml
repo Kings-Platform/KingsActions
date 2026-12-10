@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ''
+      test-tag-pattern:
+        description: "Test tag deleted after publishing; {major}, {minor} and {patch} come from the version. Empty = none"
+        required: false
+        type: string
+        default: '{major}.{minor}-Test'
     outputs:
       changed:
         description: "'true' when the version changed and the release was published"
@@ -51,5 +56,13 @@ jobs:
         with:
           version: ${{ needs.validation.outputs.version }}
           tag-prefix: ${{ inputs.tag-prefix }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: delete-test-tag
+        uses: Kings-Platform/KingsActions/actions/git/tag-delete@v1
+        with:
+          version: ${{ needs.validation.outputs.version }}
+          test-tag-pattern: ${{ inputs.test-tag-pattern }}
         env:
           GH_TOKEN: ${{ github.token }}

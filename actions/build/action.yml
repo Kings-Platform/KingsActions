@@ -1,0 +1,30 @@
+name: build
+description: >
+  Runs the repo's own build script (build.bat on Windows, build.sh elsewhere), looked up at the
+  repo root or in scripts/. When the script creates its own venv, exposes the Python inside it
+  for the next steps. Expects Python to be set up beforehand (actions/setup-python) by the caller.
+
+inputs:
+  path:
+    description: Repo root path (where to look for the build script)
+    required: false
+    default: '.'
+  args:
+    description: "Argument passed to the build script (e.g. a pyproject.toml extras group)"
+    required: false
+    default: ''
+
+outputs:
+  python:
+    description: >
+      Path of the Python interpreter to use in the next steps: the one from the venv created by
+      the build script, if any, otherwise the current environment's.
+    value: ${{ steps.run.outputs.python }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Run build script
+      run: python "${{ github.action_path }}"/build.py "${{ inputs.path }}" "${{ inputs.args }}"
+      shell: bash

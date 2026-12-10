@@ -36,7 +36,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 |---|---|
 | `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `pr-version.yml` and `main.yml` are this repo's own CI, not for consumers |
 | `actions/` | Composite actions, one folder per action, each with an `action.yml` and its own script |
-| `actions/git/` | Composite actions for git and GitHub operations (branch, tag, commit, release) |
+| `actions/git/` | Composite actions for git and GitHub operations (branch, tag, commit, PR, release) |
 
 ## Standards
 
@@ -119,6 +119,22 @@ consumer, never directly in a production repo.
     <th>Description</th>
   </tr>
   <tr>
+    <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
+    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
+    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>x.y.z.&lt;run&gt;-SNAPSHOT</code>, to validate a branch without releasing.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
+    <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/pr-release.yml">pr-release</a></td>
+    <td>Creates the <code>release/&lt;version&gt;</code> branch with the bumped version and badge, and opens its PR.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/publish-release.yml">publish-release</a></td>
     <td>Checks the branch and the version and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code>. Outputs <code>changed</code> and <code>version</code>.</td>
   </tr>
@@ -159,7 +175,106 @@ consumer, never directly in a production repo.
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
     <td>Moves the major tag (<code>v1</code>) to the published version with a single forced push.</td>
   </tr>
+  <tr>
+    <td><a href="actions/build/action.yml">build</a></td>
+    <td>Runs the repo's own build script (<code>build.bat</code>/<code>build.sh</code>) and exposes the Python of the venv it created.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/app-build/action.yml">app-build</a></td>
+    <td>Builds the app <code>.exe</code> on Windows: Python, Nuitka cache, the build script and Nuitka.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/nuitka/action.yml">nuitka</a></td>
+    <td>Builds the <code>.exe</code> with Nuitka from the entry module metadata (<code>__app_name__</code>, <code>__version__</code>, ...). Plugins, console mode, data and extra arguments are inputs.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/snapshot-version/action.yml">snapshot-version</a></td>
+    <td>Builds the snapshot tag <code>x.y.z.&lt;run&gt;-SNAPSHOT</code> from the pyproject.toml version.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/to-zip/action.yml">to-zip</a></td>
+    <td>Compresses a file into a <code>.zip</code> next to it.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/isort-fix/action.yml">isort-fix</a></td>
+    <td>Sorts Python imports with isort and reports how many files changed.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/graphify-update/action.yml">graphify-update</a></td>
+    <td>Updates the knowledge graph with graphify, forcing the rebuild when the update is refused.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/badge-update/action.yml">git/badge-update</a></td>
+    <td>Updates the version badge (any color) and the release link in the README.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/branch-release/action.yml">git/branch-release</a></td>
+    <td>Computes the bump, creates <code>release/&lt;version&gt;</code> and bumps pyproject.toml. Idempotent.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/pr-ensure/action.yml">git/pr-ensure</a></td>
+    <td>Creates the PR of a branch, or reuses/reopens the existing one.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/tag-create/action.yml">git/tag-create</a></td>
+    <td>Creates a tag on the current commit, moving it when it already exists.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/tag-delete/action.yml">git/tag-delete</a></td>
+    <td>Deletes the test tag of a published version (pattern is an input, default <code>{major}.{minor}-Test</code>).</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/actions-notice/action.yml">git/actions-notice</a></td>
+    <td>Emits a notice annotation when the message is set.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/actions-cache-clear/action.yml">git/actions-cache-clear</a></td>
+    <td>Deletes an Actions cache entry by key.</td>
+  </tr>
 </table>
+
+### Example: build and release a Windows app
+
+`app-distribution` builds the executable with Nuitka and publishes it. The entry module (the
+pyproject.toml project name) must expose `__app_name__`, `__version__`, `__icon_win__`,
+`__company__`, `__description__` and `__copyright__`; every Nuitka option is an input.
+
+```yaml
+# <consumer>/.github/workflows/release.yml
+on:
+  push:
+    branches: [main]
+    paths: ['pyproject.toml']
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v1
+    with:
+      tag-prefix: v
+      build-args: build
+      plugins: pyqt6
+      console-mode: disable
+      include-data-dir: '{entry}/assets={entry}/assets'
+      include-package-data: tzdata
+      extra-args: '--include-module=my_plugin'
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `tag-prefix` | `''` | Prefix of the tag and release name |
+| `test-tag-pattern` | `{major}.{minor}-Test` | Test tag deleted after publishing (empty = none) |
+| `build-args` | `''` | Argument for the repo's `build.bat`/`build.sh` |
+| `plugins` | `''` | Space-separated Nuitka plugins |
+| `console-mode` | `disable` | `--windows-console-mode` value |
+| `include-data-dir` | `''` | Space-separated `<source>=<target>` dirs; `{entry}` is the entry module name |
+| `include-package-data` | `''` | Space-separated packages whose data files to embed |
+| `extra-args` | `''` | Extra shell-quoted Nuitka arguments |
+| `clear-cache` | `false` | Clears the Nuitka cache before building |
 
 </br>
 
