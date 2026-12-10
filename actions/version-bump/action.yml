@@ -1,0 +1,33 @@
+name: version-bump
+description: >
+  Writes the next version into pyproject.toml. The base is the latest published release (not the
+  current file), so re-running gives the same result. No release yet = base 0.0.0. Needs GH_TOKEN
+  in the caller's environment.
+
+inputs:
+  bump:
+    description: major, minor or patch
+    required: true
+  tag-prefix:
+    description: "Prefix of the release tags (e.g. 'v'). Empty = no prefix"
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: Next version (x.y.z)
+    value: ${{ steps.run.outputs.version }}
+  changed:
+    description: "'true' when pyproject.toml was modified"
+    value: ${{ steps.run.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Bump version
+      run: python3 "${{ github.action_path }}"/version_bump.py
+      shell: bash
+      env:
+        BUMP: ${{ inputs.bump }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}

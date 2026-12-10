@@ -1,0 +1,57 @@
+name: main
+
+on:
+  push:
+    branches: [main]
+    paths: ['pyproject.toml']
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: branch-check
+        uses: ./actions/git/branch-check
+
+      - id: check
+        name: check-version
+        uses: ./actions/check-version
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  release-publish:
+    needs: validation
+    if: needs.validation.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: release-publish
+        uses: ./actions/git/release-publish
+        with:
+          version: ${{ needs.validation.outputs.version }}
+          tag-prefix: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  major-tag-move:
+    needs: [validation, release-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: major-tag-move
+        uses: ./actions/git/major-tag-move
+        with:
+          version: ${{ needs.validation.outputs.version }}

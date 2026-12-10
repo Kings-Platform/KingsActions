@@ -1,0 +1,18 @@
+name: major-tag-move
+description: >
+  Moves the major tag (version 2.2.0 -> v2) to the current commit (checkout done by the caller).
+  The move is a single forced push, so the tag never stops existing on the remote. On a new major
+  the tag is created and the previous one stays on its last release. Works the same whatever
+  prefix the exact tag has: the major tag is always vN.
+
+inputs:
+  version:
+    description: "Version that was just published, without prefix (e.g. 2.2.0)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Move major tag
+      run: python3 "${{ github.action_path }}"/major_tag_move.py "${{ inputs.version }}"
+      shell: bash

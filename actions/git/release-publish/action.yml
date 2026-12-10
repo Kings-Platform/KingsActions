@@ -1,0 +1,50 @@
+name: release-publish
+description: >
+  Creates (or reuses) the release named <tag-prefix><version>, fills its notes (given notes or the
+  merged PR body) and uploads an optional asset. Needs GH_TOKEN in the caller's environment.
+
+inputs:
+  version:
+    description: Release version, without prefix (x.y.z)
+    required: true
+  tag-prefix:
+    description: "Prefix of the tag and release name (e.g. 'v' gives v1.2.0). Empty = no prefix"
+    required: false
+    default: ''
+  asset-path:
+    description: File to upload as a release asset (optional)
+    required: false
+    default: ''
+  draft:
+    description: "'true' to create the release as a draft"
+    required: false
+    default: 'false'
+  prerelease:
+    description: "'true' to mark the release as a pre-release"
+    required: false
+    default: 'false'
+  target:
+    description: >
+      Commit or branch the tag is created on when it does not exist yet (empty = the repo's
+      default branch). Needed when the release does not come from the default branch.
+    required: false
+    default: ''
+  notes:
+    description: Release notes (empty = body of the merged PR of the commit, if any)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Publish release
+      run: python3 "${{ github.action_path }}"/release.py
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_TAG_PREFIX: ${{ inputs.tag-prefix }}
+        RELEASE_ASSET_PATH: ${{ inputs.asset-path }}
+        RELEASE_DRAFT: ${{ inputs.draft }}
+        RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+        RELEASE_TARGET: ${{ inputs.target }}
+        RELEASE_NOTES: ${{ inputs.notes }}

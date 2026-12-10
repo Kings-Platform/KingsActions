@@ -1,0 +1,15 @@
+name: branch-check
+description: Fails the run when it is not running from the expected branch.
+
+inputs:
+  branch:
+    description: Expected branch
+    required: false
+    default: 'main'
+
+runs:
+  using: composite
+  steps:
+    - name: Check branch
+      run: python3 "${{ github.action_path }}"/branch_check.py "${{ inputs.branch }}"
+      shell: bash

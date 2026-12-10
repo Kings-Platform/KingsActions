@@ -1,0 +1,19 @@
+name: commit-bot
+description: >
+  Sets the bot identity, commits everything that changed (if anything) and pushes the current
+  branch. Does nothing when there is nothing to commit.
+
+inputs:
+  message:
+    description: Commit message
+    required: false
+    default: 'chore: automated changes [skip ci]'
+
+runs:
+  using: composite
+  steps:
+    - name: Commit and push
+      run: bash "${{ github.action_path }}"/commit_bot.sh
+      shell: bash
+      env:
+        COMMIT_MESSAGE: ${{ inputs.message }}
