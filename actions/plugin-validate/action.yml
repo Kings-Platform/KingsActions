@@ -1,0 +1,24 @@
+name: plugin-validate
+description: >
+  Runs `claude plugin validate` on the repo root (marketplace or plugin manifest) and on every local
+  plugin of the marketplace. Needs the Claude Code CLI on PATH; no credential is used.
+
+inputs:
+  path:
+    description: Repo root that holds .claude-plugin/
+    required: false
+    default: '.'
+  strict:
+    description: "'true' to fail on warnings too (--strict)"
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Validate plugins
+      run: python3 "${{ github.action_path }}"/plugin_validate.py
+      shell: bash
+      env:
+        PLUGIN_PATH: ${{ inputs.path }}
+        STRICT: ${{ inputs.strict }}

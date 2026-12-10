@@ -1,0 +1,45 @@
+name: plugin-eval
+description: >
+  Runs `claude plugin eval` on one plugin with a hard cost ceiling, writing the HTML report and the
+  JSON result to `output-dir`. Spends API credit: needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN
+  in the caller's environment and the Claude Code CLI on PATH.
+
+inputs:
+  plugin:
+    description: Plugin directory
+    required: false
+    default: '.'
+  max-cost-usd:
+    description: Hard cost ceiling in USD
+    required: false
+    default: '2'
+  threshold:
+    description: "Fail when any case scores below this (0..1). Empty = the CLI default"
+    required: false
+    default: ''
+  case:
+    description: "Case name glob. Empty = every case"
+    required: false
+    default: ''
+  tag:
+    description: "Case tags, one per line or comma-separated. Empty = every case"
+    required: false
+    default: ''
+  output-dir:
+    description: Where the report and the JSON result are written
+    required: false
+    default: plugin-eval-report
+
+runs:
+  using: composite
+  steps:
+    - name: Run plugin eval
+      run: python3 "${{ github.action_path }}"/plugin_eval.py
+      shell: bash
+      env:
+        EVAL_PLUGIN: ${{ inputs.plugin }}
+        EVAL_MAX_COST: ${{ inputs.max-cost-usd }}
+        EVAL_THRESHOLD: ${{ inputs.threshold }}
+        EVAL_CASE: ${{ inputs.case }}
+        EVAL_TAG: ${{ inputs.tag }}
+        EVAL_OUTPUT_DIR: ${{ inputs.output-dir }}

@@ -1,0 +1,57 @@
+name: plugin-release-prepare
+description: >
+  Computes each planned plugin's next version (latest published release with its tag suffix plus the
+  bump), writes it into the plugin's plugin.json and its row in the releases file, and returns the
+  commit message for one bot commit with all of it. When the branch already has that release commit
+  on top of `sha` (a re-run), nothing is written: the versions are read from that commit, which is
+  returned as `release-sha`. Needs GH_TOKEN in the caller's environment and a checkout of the branch.
+
+inputs:
+  path:
+    description: Repo root
+    required: false
+    default: '.'
+  plugins:
+    description: JSON list from plugin-release-plan
+    required: true
+  bump:
+    description: major, minor or patch
+    required: true
+  sha:
+    description: Commit being released (the merge commit)
+    required: false
+    default: ${{ github.sha }}
+  branch:
+    description: Branch the release commit is pushed to
+    required: false
+    default: ${{ github.ref_name }}
+  releases-path:
+    description: "Releases table to update, relative to path. Empty = do not write one"
+    required: false
+    default: RELEASES.md
+
+outputs:
+  matrix:
+    description: 'JSON list of {"name", "dir", "suffix", "version", "tag"}'
+    value: ${{ steps.run.outputs.matrix }}
+  message:
+    description: Commit message of the release commit
+    value: ${{ steps.run.outputs.message }}
+  release-sha:
+    description: "The existing release commit on a re-run; empty when the files were written now"
+    value: ${{ steps.run.outputs.release-sha }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Prepare plugin releases
+      run: python3 "${{ github.action_path }}"/release_prepare.py
+      shell: bash
+      env:
+        PLUGIN_PATH: ${{ inputs.path }}
+        PLUGINS: ${{ inputs.plugins }}
+        BUMP: ${{ inputs.bump }}
+        SHA: ${{ inputs.sha }}
+        BRANCH: ${{ inputs.branch }}
+        RELEASES_PATH: ${{ inputs.releases-path }}

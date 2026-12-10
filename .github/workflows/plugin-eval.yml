@@ -1,0 +1,77 @@
+name: plugin-eval
+
+# Runs a plugin's eval suite, which spends API credit. Nothing here triggers it: the caller decides,
+# typically workflow_dispatch or a PR label, never every push.
+
+on:
+  workflow_call:
+    inputs:
+      plugin:
+        description: Plugin directory
+        required: false
+        type: string
+        default: '.'
+      max-cost-usd:
+        description: Hard cost ceiling in USD
+        required: false
+        type: string
+        default: '2'
+      threshold:
+        description: "Fail when any case scores below this (0..1). Empty = the CLI default"
+        required: false
+        type: string
+        default: ''
+      case:
+        description: "Case name glob. Empty = every case"
+        required: false
+        type: string
+        default: ''
+      tag:
+        description: "Case tags, one per line or comma-separated. Empty = every case"
+        required: false
+        type: string
+        default: ''
+    secrets:
+      anthropic-api-key:
+        description: Anthropic API key (this or claude-code-oauth-token)
+        required: false
+      claude-code-oauth-token:
+        description: Claude Code OAuth token (this or anthropic-api-key)
+        required: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      # The CLI is the tool under use, not a project dependency, so there is no lockfile to pin it in.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code  # zizmor: ignore[adhoc-packages]
+
+      - uses: Kings-Platform/KingsActions/actions/plugin-eval@v2
+        with:
+          plugin: ${{ inputs.plugin }}
+          max-cost-usd: ${{ inputs.max-cost-usd }}
+          threshold: ${{ inputs.threshold }}
+          case: ${{ inputs.case }}
+          tag: ${{ inputs.tag }}
+          output-dir: ${{ runner.temp }}/plugin-eval-report
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: plugin-eval-report
+          path: ${{ runner.temp }}/plugin-eval-report
+          if-no-files-found: ignore
