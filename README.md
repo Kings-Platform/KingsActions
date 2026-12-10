@@ -143,6 +143,10 @@ consumer, never directly in a production repo.
     <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
+    <td>Publishes a check run that is green only when every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/pr-release.yml">pr-release</a></td>
     <td>Creates the <code>release/&lt;version&gt;</code> branch with the bumped version and badge, and opens its PR.</td>
   </tr>
@@ -251,6 +255,10 @@ consumer, never directly in a production repo.
     <td><a href="actions/zizmor/action.yml">zizmor</a></td>
     <td>Installs a pinned zizmor and audits workflows and actions offline, with annotations; the config is the input, the caller's <code>zizmor.yml</code> or the bundled default.</td>
   </tr>
+  <tr>
+    <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
+    <td>Reads the Notion evidence pages linked in a PR description and creates a check run (success only when all are in the approved status). Section, properties, status, escape label and base branch are inputs.</td>
+  </tr>
 </table>
 
 ### Example: workflow audit (zizmor)
@@ -277,6 +285,58 @@ jobs:
 | `config` | `''` | zizmor config path. Empty = the repo's own `zizmor.yml` or `.github/zizmor.yml`, else the default policy bundled with the action (first-party actions may use a moving major tag, anything else must be pinned by SHA) |
 | `path` | `.` | Path to audit |
 | `version` | `1.33.1` | zizmor version to install |
+
+### Example: evidence check
+
+`evidence-check` makes a PR check depend on Notion: it is green only when every evidence page linked
+in the PR description is approved. The description needs a markdown section (heading = input
+`section`) with the Notion page links; a PR without links fails, unless it carries the `skip-label`.
+
+```yaml
+# <consumer>/.github/workflows/evidence.yml
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  checks: write
+  pull-requests: read
+  contents: read
+
+jobs:
+  evidence:
+    uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v1
+    with:
+      data-source-id: <evidence database data source id>
+      approved-status: Approved
+    secrets:
+      notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `data-source-id` | required | Data source of the evidence database; a linked page from anywhere else fails |
+| `check-name` | `evidence-approved` | Name of the check run, the name to require in branch protection |
+| `section` | `Evidence` | Heading of the PR description section that holds the links (pass a translated heading if needed) |
+| `status-property` | `Status` | Status property of the evidence page (`status` or `select` type) |
+| `approved-status` | `Approved` | Value that counts as approved |
+| `pr-property` | `''` | Optional property that must reference the PR URL. Skipped with a warning when the API does not return it as text (relation, unsupported types) |
+| `skip-label` | `no-evidence` | PR label that turns the check green with "skipped by label" |
+| `base` | `''` | Sweep only the open PRs targeting this branch |
+
+The `notion-token` secret is a read-only Notion integration shared with the evidence database. On
+`pull_request` the PR of the event is evaluated; on `schedule` and `workflow_dispatch` every open PR
+is, which is how an approval made in Notion reaches the check. Each run creates a new check run on
+the PR head commit, and GitHub shows the latest one.
+
+> [!NOTE]
+> - To make it required, add the check name to the branch protection (or ruleset) of the target branch.
+> - Scheduled workflows only run from the default branch, and GitHub disables schedules after 60 days without repo activity.
+> - Commits pushed with `GITHUB_TOKEN` do not trigger workflows; the sweep covers them.
+> - PRs from forks get a read-only token and no secrets, so the check cannot be published for them.
 
 ### Example: build and release a Windows app
 
