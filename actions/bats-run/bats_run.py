@@ -75,7 +75,8 @@ def main(env: dict[str, str]) -> int:
     if not any(Path(tests_dir).rglob("*.bats")):
         print(f"::notice::no .bats file in {tests_dir}: skipped")
         return 0
-    base = Path(env.get("RUNNER_TEMP") or tempfile.mkdtemp()) / "bats"
+    temp = Path(env.get("RUNNER_TEMP") or tempfile.mkdtemp())
+    base = temp / "bats"
     shutil.rmtree(base, ignore_errors=True)
     bats = install(base, env)
     append(env.get("GITHUB_ENV"), f"BATS_LIB_PATH={base}\n")
@@ -83,7 +84,9 @@ def main(env: dict[str, str]) -> int:
                          env={**os.environ, "BATS_LIB_PATH": str(base)})
     print(run.stdout, end="")
     print(run.stderr, end="", file=sys.stderr)
-    tap_file = env.get("TAP_FILE") or "bats-report.tap"
+    # Outside the checkout by default, so the report never shows up as an untracked file.
+    tap_file = env.get("TAP_FILE") or str(temp / "bats-report.tap")
+    Path(tap_file).parent.mkdir(parents=True, exist_ok=True)
     Path(tap_file).write_text(run.stdout, encoding="utf-8")
     result = parse_tap(run.stdout)
     append(env.get("GITHUB_STEP_SUMMARY"), summary(result, tests_dir))

@@ -69,6 +69,17 @@ class BatsRunTests(unittest.TestCase):
         self.assertIn("passed=2\nfailed=1\n", Path("out.txt").read_text())
         self.assertIn("removes", Path("sum.md").read_text())
 
+    def test_main_writes_tap_outside_the_checkout_by_default(self):
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "a.bats").write_text("@test x { true; }\n")
+        env = {"TESTS_DIR": "tests", "RUNNER_TEMP": str(self.root / "tmp"),
+               "BATS_VERSION": "v1.14.0", "SUPPORT_VERSION": "v0.3.0", "ASSERT_VERSION": "v2.2.4", "FILE_VERSION": "v0.4.0"}
+        run = subprocess.CompletedProcess([], 0, stdout=TAP, stderr="")
+        with mock.patch.object(bats.subprocess, "run", return_value=run), redirect_stdout(io.StringIO()):
+            bats.main(env)
+        self.assertEqual((self.root / "tmp" / "bats-report.tap").read_text(), TAP)
+        self.assertFalse(Path("bats-report.tap").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
