@@ -1,0 +1,73 @@
+name: python-package-build
+description: >
+  Builds the wheel and the sdist of a Python project with `python -m build` (an isolated PEP 517
+  build, the same on every runner) and uploads them as an artifact. Fails early on a shallow
+  checkout when the backend reads the version from git (hatch-vcs, setuptools-scm), and can check
+  that the built files carry the version that was expected.
+
+inputs:
+  python-version:
+    description: Python version for actions/setup-python
+    required: false
+    default: '3.13'
+  working-directory:
+    description: Folder of the Python project (where pyproject.toml lives)
+    required: false
+    default: '.'
+  fetch-check:
+    description: "'true' to fail with a clear message when a git-versioned project is built from a shallow checkout or without tags"
+    required: false
+    default: 'true'
+  expected-version:
+    description: Version the built files must carry (e.g. the release version). Empty = not checked
+    required: false
+    default: ''
+  build-version:
+    description: Version of the `build` package
+    required: false
+    default: '1.6.1'
+  artifact-name:
+    description: Name of the uploaded artifact. Empty = do not upload
+    required: false
+    default: python-dist
+
+outputs:
+  dist-dir:
+    description: Absolute path of the folder with the built files
+    value: ${{ steps.build.outputs.dist-dir }}
+  version:
+    description: Version carried by the built files
+    value: ${{ steps.build.outputs.version }}
+  files:
+    description: JSON list with the names of the built files
+    value: ${{ steps.build.outputs.files }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install build
+      run: python -m pip install "build==$BUILD_VERSION"
+      shell: bash
+      env:
+        BUILD_VERSION: ${{ inputs.build-version }}
+
+    - id: build
+      name: Build package
+      run: python "${{ github.action_path }}"/python_package_build.py
+      shell: bash
+      env:
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        FETCH_CHECK: ${{ inputs.fetch-check }}
+        EXPECTED_VERSION: ${{ inputs.expected-version }}
+
+    - name: Upload dist
+      if: inputs.artifact-name != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.build.outputs.dist-dir }}/*
+        if-no-files-found: error

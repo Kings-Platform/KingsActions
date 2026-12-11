@@ -23,6 +23,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
+- [Python modules](#python-modules)
 - [Script repositories](#script-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
@@ -240,6 +241,14 @@ consumer, never directly in a production repo.
     <td>Checks the branch and the version and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code>. Outputs <code>changed</code> and <code>version</code>.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/python-module-ci.yml">python-module-ci</a></td>
+    <td>Checks a Python module on a matrix of Python versions and runners: <code>python-check</code>, optional ruff, <code>python-unit-test</code> (Qt optional) and an optional package-build smoke test. See <a href="#python-modules">Python modules</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/python-module-release.yml">python-module-release</a></td>
+    <td>Reads the release type, tags and publishes the GitHub Release, builds the package from that tag, checks its version, attaches the files to the release and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#python-modules">Python modules</a>).</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
     <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>bats-run</code>, <code>python-check</code> and <code>node-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
   </tr>
@@ -390,11 +399,27 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/bats-run/action.yml">bats-run</a></td>
-    <td>Installs bats-core, bats-support, bats-assert and bats-file at pinned tags (<code>BATS_LIB_PATH</code> exported) and runs a folder of <code>.bats</code> tests, with a TAP file and a pass/fail job summary.</td>
+    <td><b>Alias of shell-unit-test, to be removed at the next major.</b> Installs bats-core, bats-support, bats-assert and bats-file at pinned tags (<code>BATS_LIB_PATH</code> exported) and runs a folder of <code>.bats</code> tests, with a TAP file and a pass/fail job summary.</td>
   </tr>
   <tr>
     <td><a href="actions/node-test/action.yml">node-test</a></td>
-    <td>Sets up Node, runs <code>npm ci</code> where a lockfile exists, <code>node --check</code> on given folders and <code>node --test</code> on a tests folder.</td>
+    <td><b>Alias of node-unit-test, to be removed at the next major.</b> Sets up Node, runs <code>npm ci</code> where a lockfile exists, <code>node --check</code> on given folders and <code>node --test</code> on a tests folder.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-unit-test/action.yml">python-unit-test</a></td>
+    <td>Sets up Python, installs the project (<code>.[test]</code> by default), runs pytest or unittest (auto-detected), writes a passed/failed/skipped table to the job summary and uploads files (e.g. image diffs) when the tests fail. <code>qt: true</code> installs the Qt runtime libraries on Linux and sets <code>QT_QPA_PLATFORM=offscreen</code>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-package-build/action.yml">python-package-build</a></td>
+    <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or missing tags when the backend reads the version from git (hatch-vcs, setuptools-scm) and can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/shell-unit-test/action.yml">shell-unit-test</a></td>
+    <td>New name of <code>bats-run</code>: identical inputs and outputs, same script. <code>bats-run</code> is an alias kept until the next major.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/node-unit-test/action.yml">node-unit-test</a></td>
+    <td>New name of <code>node-test</code>: identical inputs, same script. <code>node-test</code> is an alias kept until the next major.</td>
   </tr>
   <tr>
     <td><a href="actions/text-guard/action.yml">text-guard</a></td>
@@ -597,6 +622,105 @@ jobs:
 </br>
 
 ---
+
+## Python modules
+
+Two reusable workflows cover a Python package that is released to GitHub (and PyPI) by tag: nothing
+in them is specific to one project, and Qt is optional (`qt: true` for PyQt6/PySide6 tests).
+
+### CI
+
+```yaml
+# <consumer>/.github/workflows/ci.yml
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-ci.yml@v2
+    with:
+      python-versions: '["3.13"]'
+      os: '["ubuntu-latest", "macos-latest"]'
+      ruff: true
+      qt: true                          # Qt runtime libs on Linux + QT_QPA_PLATFORM=offscreen
+      artifacts: tests/**/diff_*.png    # uploaded only when the tests fail
+      build-check: true                 # builds the package once, without publishing
+```
+
+`install` (default `.[test]`) is the `pip install` target, so test dependencies live in an extra of
+`pyproject.toml`. The runner is pytest when it is importable after the install or a pytest config
+exists, otherwise `unittest`. The checkout has the full history because a version read from git
+tags needs it.
+
+### Release
+
+The type comes from the squash-merge subject (`[MINOR] Title`, as in [Versioning](#versioning)) or
+from `release-type` on a manual run. The workflow tags the commit (`tag-prefix` empty gives
+`1.0.0`), creates the GitHub Release with the PR body as notes, builds the package **from that tag**
+(a git-versioned backend such as hatch-vcs needs the tag to exist) and fails when the built files
+do not carry the release version. The wheel and sdist are attached to the release and uploaded as
+the artifact `python-dist`. A re-run reuses the tag and the release.
+
+Publishing to PyPI is the caller's job: PyPI trusted publishing does not work from a reusable
+workflow ([PyPI troubleshooting](https://docs.pypi.org/trusted-publishers/troubleshooting/):
+"Reusable workflows cannot currently be used as the workflow in a Trusted Publisher";
+[pypa/gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish#trusted-publishing):
+"Trusted publishing cannot be used from within a reusable workflow at this time"). So the caller
+adds one job, which reads the outputs of the release job:
+
+```yaml
+# <consumer>/.github/workflows/release.yml
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-release.yml@v2
+    permissions:
+      contents: write
+      pull-requests: read
+    # with:
+    #   tag-prefix: v          # default: tags without prefix (1.0.0)
+    #   working-directory: .
+    #   release-type: minor    # manual run only
+
+  publish:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi            # TestPyPI: another environment and repository-url below
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          skip-existing: true     # a re-run must not fail on a version already on PyPI
+          # repository-url: https://test.pypi.org/legacy/
+```
+
+Pin the pypa action by its commit SHA like any third-party action and keep it up to date.
+
+PyPI trusted publisher (project settings, Publishing, GitHub), the values are the **caller's**:
+
+| Field | Value |
+|---|---|
+| Owner | the owner of the consumer repository |
+| Repository name | the consumer repository |
+| Workflow name | the caller file that contains the `publish` job, e.g. `release.yml` |
+| Environment name | `pypi` (the `environment:` of the job; create it in the repo settings, optionally with required reviewers) |
+
+For a new project, create it as a *pending publisher* on PyPI, so the first release creates the project.
 
 ## Script repositories
 
