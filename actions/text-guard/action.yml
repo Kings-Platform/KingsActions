@@ -1,0 +1,31 @@
+name: text-guard
+description: >
+  Fails when any of the given private names appears in a tracked text file, case-insensitive. The
+  names are masked and never printed: the log shows only file and line.
+
+inputs:
+  private-names:
+    description: Names (one per line or comma-separated). Pass them from a secret. Empty = skip
+    required: false
+    default: ''
+  paths:
+    description: Directories, files or globs to scan, one per line
+    required: false
+    default: '.'
+  exclude:
+    description: Path parts or globs to skip, one per line
+    required: false
+    default: |
+      node_modules
+      .git
+
+runs:
+  using: composite
+  steps:
+    - name: Scan for private names
+      run: python3 "${{ github.action_path }}"/text_guard.py
+      shell: bash
+      env:
+        PRIVATE_NAMES: ${{ inputs.private-names }}
+        PATHS: ${{ inputs.paths }}
+        EXCLUDE: ${{ inputs.exclude }}

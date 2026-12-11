@@ -23,6 +23,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
+- [Script repositories](#script-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
 
@@ -239,6 +240,10 @@ consumer, never directly in a production repo.
     <td>Checks the branch and the version and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code>. Outputs <code>changed</code> and <code>version</code>.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
+    <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>bats-run</code>, <code>python-check</code> and <code>node-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/workflow-audit.yml">workflow-audit</a></td>
     <td>Audits the repo's workflows and actions with zizmor and fails on findings at or above a severity. Severity, config, path and zizmor version are inputs.</td>
   </tr>
@@ -374,6 +379,26 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
     <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow. Section, properties, status, escape label, base branch and workflow are inputs; <code>notion-sync</code> adds the optional step that fills the PR on the evidence.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/shell-lint/action.yml">shell-lint</a></td>
+    <td>Lints shell scripts (found by extension or shebang): <code>bash -n</code> (plus <code>/bin/bash</code> 3.2 on macOS), shellcheck, forbidden regexes with a bash 3.2 preset, a required shebang, and merge conflict markers in every tracked text file.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-check/action.yml">python-check</a></td>
+    <td>Sets up Python, optionally installs a requirements file, compiles every <code>.py</code> (annotated syntax errors) and runs <code>unittest discover</code> on a folder.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/bats-run/action.yml">bats-run</a></td>
+    <td>Installs bats-core, bats-support, bats-assert and bats-file at pinned tags (<code>BATS_LIB_PATH</code> exported) and runs a folder of <code>.bats</code> tests, with a TAP file and a pass/fail job summary.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/node-test/action.yml">node-test</a></td>
+    <td>Sets up Node, runs <code>npm ci</code> where a lockfile exists, <code>node --check</code> on given folders and <code>node --test</code> on a tests folder.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/text-guard/action.yml">text-guard</a></td>
+    <td>Fails when a private name (from a secret) appears in a tracked text file; reports file and line only, never the name.</td>
   </tr>
 </table>
 
@@ -572,6 +597,75 @@ jobs:
 </br>
 
 ---
+
+## Script repositories
+
+[`scripts-ci`](.github/workflows/scripts-ci.yml) runs one job per runner of `os` (default
+`["ubuntu-latest", "macos-latest"]`, so BSD tools and the macOS `/bin/bash` 3.2 are covered). Every
+part has defaults and skips itself when there is nothing to check: a repo passes only what it needs.
+
+A bash-heavy repo that must run on macOS bash 3.2, with bats tests and a repo check of its own:
+
+```yaml
+# <consumer>/.github/workflows/ci.yml
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scripts:
+    uses: Kings-Platform/KingsActions/.github/workflows/scripts-ci.yml@v2
+    with:
+      bash32-portable: true
+      forbid-echo-e: true
+      shebang: '^#!/bin/bash$'
+      bats-tests-dir: tests
+      node: true
+      node-check-paths: Scripts
+      extra-script: scripts/ci-checks.sh
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+```
+
+A Python repo with a few shell helpers, on Linux only:
+
+```yaml
+jobs:
+  scripts:
+    uses: Kings-Platform/KingsActions/.github/workflows/scripts-ci.yml@v2
+    with:
+      os: '["ubuntu-latest"]'
+      bats: false
+      python-tests-dir: tests
+      python-requirements: requirements.txt
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `os` | `["ubuntu-latest", "macos-latest"]` | JSON list of runners, one job each |
+| `paths` / `exclude` | `.` / `node_modules`, `.git`, `venv`, `.venv` | What `shell-lint`, `text-guard` and `python-check` scan (dirs, files or globs, one per line) |
+| `shell-lint` | `true` | Turns `shell-lint` on |
+| `shell` | `bash` | Shell for `-n` and shellcheck |
+| `syntax-check` | `true` | `<shell> -n` on each script; on macOS also `/bin/bash` (3.2) |
+| `shellcheck-severity` | `warning` | Minimum shellcheck severity; empty = skip. Installed when missing |
+| `forbidden` | `''` | Regexes forbidden in script lines (comments ignored) |
+| `bash32-portable` | `false` | Adds `declare -A`, `mapfile`, `readarray`, `${x,,}`, `${x^^}`, `local -n` and `&>>` to `forbidden` |
+| `forbid-echo-e` | `false` | Adds `echo -e` |
+| `shebang` | `''` | Regex the first line of every script must match |
+| `conflict-markers` | `true` | Fails on `<<<<<<<` / `>>>>>>>` (and `=======` between them) in any tracked text file |
+| `bats` / `bats-tests-dir` / `bats-filter` / `bats-jobs` | `true` / `tests` / `''` / `1` | bats tests; no `.bats` file = skipped. Tests use `bats_load_library bats-assert` |
+| `python` / `python-version` | `true` / `3.13` | Compiles every `.py` |
+| `python-tests-dir` / `python-pattern` / `python-requirements` | `''` / `test*.py` / `''` | `unittest discover` and a requirements file to install first |
+| `node` / `node-version` | `false` / `lts/*` | Turns `node-test` on |
+| `node-install` / `node-check-paths` / `node-tests-dir` | `''` / `''` / `tests` | `npm ci` folder, `node --check` folders, `node --test` folder |
+| `extra-script` / `extra-script-shell` | `''` / `bash` | A repo script run last |
+| secret `private-names` | none | `text-guard` names; skipped when unset |
+
+Shell files are the `.sh`/`.bash` files plus extensionless files with a `sh`/`bash`/`dash`/`ksh`
+shebang. Only tracked files are scanned. Every action can also be used on its own.
 
 ## Claude Code plugins
 

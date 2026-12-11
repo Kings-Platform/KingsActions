@@ -1,0 +1,62 @@
+name: python-check
+description: >
+  Sets up Python, optionally installs a requirements file, compiles every Python file of the repo
+  (syntax errors become `::error` annotations) and runs a unittest folder.
+
+inputs:
+  paths:
+    description: Directories, files or globs to compile, one per line
+    required: false
+    default: '.'
+  exclude:
+    description: Path parts or globs to skip, one per line
+    required: false
+    default: |
+      node_modules
+      .git
+      venv
+      .venv
+  python-version:
+    description: Python version for actions/setup-python
+    required: false
+    default: '3.13'
+  compile:
+    description: Compile every .py file
+    required: false
+    default: 'true'
+  tests-dir:
+    description: Folder for `unittest discover`. Empty = skip
+    required: false
+    default: ''
+  pattern:
+    description: unittest discover file pattern
+    required: false
+    default: 'test*.py'
+  requirements:
+    description: Requirements file to pip install first. Empty = none
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install requirements
+      if: inputs.requirements != ''
+      run: python -m pip install -r "$REQUIREMENTS"
+      shell: bash
+      env:
+        REQUIREMENTS: ${{ inputs.requirements }}
+
+    - name: Check Python
+      run: python "${{ github.action_path }}"/python_check.py
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        EXCLUDE: ${{ inputs.exclude }}
+        COMPILE: ${{ inputs.compile }}
+        TESTS_DIR: ${{ inputs.tests-dir }}
+        PATTERN: ${{ inputs.pattern }}

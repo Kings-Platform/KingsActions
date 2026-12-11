@@ -1,0 +1,176 @@
+name: scripts-ci
+
+# Checks a repo of scripts on each OS of the matrix: shell-lint, text-guard, bats-run, python-check
+# and node-test, each one switched by an input, then an optional repo script of its own.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: "JSON list of runners"
+        type: string
+        default: '["ubuntu-latest", "macos-latest"]'
+      paths:
+        description: "Directories, files or globs to scan, one per line"
+        type: string
+        default: '.'
+      exclude:
+        description: "Path parts or globs to skip, one per line"
+        type: string
+        default: "node_modules\n.git\nvenv\n.venv"
+      shell-lint:
+        type: boolean
+        default: true
+      shell:
+        type: string
+        default: 'bash'
+      syntax-check:
+        type: boolean
+        default: true
+      shellcheck-severity:
+        description: "error | warning | info | style; empty = skip"
+        type: string
+        default: 'warning'
+      forbidden:
+        description: "Regexes forbidden in scripts, one per line"
+        type: string
+        default: ''
+      bash32-portable:
+        type: boolean
+        default: false
+      forbid-echo-e:
+        type: boolean
+        default: false
+      shebang:
+        description: "Regex every script's first line must match; empty = not enforced"
+        type: string
+        default: ''
+      conflict-markers:
+        type: boolean
+        default: true
+      bats:
+        type: boolean
+        default: true
+      bats-tests-dir:
+        type: string
+        default: 'tests'
+      bats-filter:
+        type: string
+        default: ''
+      bats-jobs:
+        type: string
+        default: '1'
+      python:
+        type: boolean
+        default: true
+      python-version:
+        type: string
+        default: '3.13'
+      python-tests-dir:
+        description: "unittest discover folder; empty = compile only"
+        type: string
+        default: ''
+      python-pattern:
+        type: string
+        default: 'test*.py'
+      python-requirements:
+        type: string
+        default: ''
+      node:
+        type: boolean
+        default: false
+      node-version:
+        type: string
+        default: 'lts/*'
+      node-install:
+        type: string
+        default: ''
+      node-check-paths:
+        type: string
+        default: ''
+      node-tests-dir:
+        type: string
+        default: 'tests'
+      extra-script:
+        description: "Repo script run last, e.g. repo-specific checks; empty = none"
+        type: string
+        default: ''
+      extra-script-shell:
+        type: string
+        default: 'bash'
+    secrets:
+      private-names:
+        description: "Names that must not appear in tracked text files (text-guard)"
+        required: false
+
+concurrency:
+  group: scripts-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scripts-ci:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - if: inputs.shell-lint
+        uses: Kings-Platform/KingsActions/actions/shell-lint@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+          shell: ${{ inputs.shell }}
+          syntax-check: ${{ inputs.syntax-check }}
+          shellcheck-severity: ${{ inputs.shellcheck-severity }}
+          forbidden: ${{ inputs.forbidden }}
+          bash32-portable: ${{ inputs.bash32-portable }}
+          forbid-echo-e: ${{ inputs.forbid-echo-e }}
+          shebang: ${{ inputs.shebang }}
+          conflict-markers: ${{ inputs.conflict-markers }}
+
+      - uses: Kings-Platform/KingsActions/actions/text-guard@v2
+        with:
+          private-names: ${{ secrets.private-names }}
+          paths: ${{ inputs.paths }}
+
+      - if: inputs.bats
+        uses: Kings-Platform/KingsActions/actions/bats-run@v2
+        with:
+          tests-dir: ${{ inputs.bats-tests-dir }}
+          filter: ${{ inputs.bats-filter }}
+          jobs: ${{ inputs.bats-jobs }}
+
+      - if: inputs.python
+        uses: Kings-Platform/KingsActions/actions/python-check@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+          python-version: ${{ inputs.python-version }}
+          tests-dir: ${{ inputs.python-tests-dir }}
+          pattern: ${{ inputs.python-pattern }}
+          requirements: ${{ inputs.python-requirements }}
+
+      - if: inputs.node
+        uses: Kings-Platform/KingsActions/actions/node-test@v2
+        with:
+          node-version: ${{ inputs.node-version }}
+          install: ${{ inputs.node-install }}
+          check-paths: ${{ inputs.node-check-paths }}
+          tests-dir: ${{ inputs.node-tests-dir }}
+
+      - name: Extra script
+        if: inputs.extra-script != ''
+        run: '"$EXTRA_SHELL" "$EXTRA_SCRIPT"'
+        env:
+          EXTRA_SHELL: ${{ inputs.extra-script-shell }}
+          EXTRA_SCRIPT: ${{ inputs.extra-script }}
