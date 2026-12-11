@@ -108,9 +108,17 @@ jobs:
             ~/.claude/projects
           since: ${{ steps.start.outputs.epoch }}
 
+      # One artifact per plugin, so a caller running several plugins in a matrix gets no name clash.
+      - name: Report name
+        id: report
+        if: always()
+        run: echo "name=plugin-eval-report-$(tr -c 'A-Za-z0-9._-' '-' <<< "${PLUGIN#./}" | sed 's/-*$//; s/^\.\{0,1\}$/root/')" >> "$GITHUB_OUTPUT"
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: plugin-eval-report
+          name: ${{ steps.report.outputs.name }}
           path: ${{ runner.temp }}/plugin-eval-report
           if-no-files-found: ignore
