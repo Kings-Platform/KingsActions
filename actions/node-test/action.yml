@@ -1,0 +1,43 @@
+name: node-test
+description: >
+  Sets up Node, runs `npm ci` where a lockfile exists, checks the syntax of the JavaScript files
+  under the given paths and runs `node --test` on a tests folder. Each part is skipped when empty.
+
+inputs:
+  node-version:
+    description: Node version for actions/setup-node
+    required: false
+    default: 'lts/*'
+  install:
+    description: Folder where `npm ci` runs when it holds a package-lock.json. Empty = no install
+    required: false
+    default: ''
+  check-paths:
+    description: Directories to `node --check` (.js, .mjs, .cjs), one per line. Empty = skip
+    required: false
+    default: ''
+  tests-dir:
+    description: Folder whose Node test files (test.js, *.test.js, *-test.js, *_test.js, test-*.js, test/**) run with `node --test`. Empty = skip
+    required: false
+    default: 'tests'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install dependencies
+      if: inputs.install != '' && hashFiles(format('{0}/package-lock.json', inputs.install)) != ''
+      run: npm ci --prefix "$INSTALL_DIR"
+      shell: bash
+      env:
+        INSTALL_DIR: ${{ inputs.install }}
+
+    - name: Test JavaScript
+      run: python3 "${{ github.action_path }}"/node_test.py
+      shell: bash
+      env:
+        CHECK_PATHS: ${{ inputs.check-paths }}
+        TESTS_DIR: ${{ inputs.tests-dir }}

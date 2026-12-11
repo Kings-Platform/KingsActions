@@ -1,0 +1,67 @@
+name: bats-run
+description: >
+  Installs bats-core with bats-support, bats-assert and bats-file at pinned tags and runs a folder of
+  .bats tests. Writes the TAP output to a file and a pass/fail summary (with the failing tests) to the
+  job summary. Tests load the helpers with `bats_load_library bats-assert`. No .bats file = skipped.
+
+inputs:
+  tests-dir:
+    description: Folder with the .bats files (searched recursively)
+    required: false
+    default: 'tests'
+  bats-version:
+    description: bats-core tag
+    required: false
+    default: 'v1.14.0'
+  support-version:
+    description: bats-support tag
+    required: false
+    default: 'v0.3.0'
+  assert-version:
+    description: bats-assert tag
+    required: false
+    default: 'v2.2.4'
+  file-version:
+    description: bats-file tag
+    required: false
+    default: 'v0.4.0'
+  filter:
+    description: Run only tests whose name matches this regex. Empty = all
+    required: false
+    default: ''
+  jobs:
+    description: Parallel jobs (needs GNU parallel on the runner; falls back to 1 without it)
+    required: false
+    default: '1'
+  tap-file:
+    description: Where to write the TAP output
+    required: false
+    default: 'bats-report.tap'
+
+outputs:
+  passed:
+    description: Number of passed tests
+    value: ${{ steps.run.outputs.passed }}
+  failed:
+    description: Number of failed tests
+    value: ${{ steps.run.outputs.failed }}
+  tap-file:
+    description: Path of the TAP output
+    value: ${{ steps.run.outputs.tap-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run bats
+      id: run
+      run: python3 "${{ github.action_path }}"/bats_run.py
+      shell: bash
+      env:
+        TESTS_DIR: ${{ inputs.tests-dir }}
+        BATS_VERSION: ${{ inputs.bats-version }}
+        SUPPORT_VERSION: ${{ inputs.support-version }}
+        ASSERT_VERSION: ${{ inputs.assert-version }}
+        FILE_VERSION: ${{ inputs.file-version }}
+        FILTER: ${{ inputs.filter }}
+        JOBS: ${{ inputs.jobs }}
+        TAP_FILE: ${{ inputs.tap-file }}

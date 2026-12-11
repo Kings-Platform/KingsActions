@@ -1,0 +1,75 @@
+name: shell-lint
+description: >
+  Lints the shell scripts of a repo (by .sh/.bash extension or a sh/bash shebang): syntax check
+  (on macOS also with /bin/bash 3.2), shellcheck, forbidden constructs (with a bash 3.2 preset),
+  required shebang, and merge conflict markers in every tracked text file. Reports `::error`
+  annotations and fails on any.
+
+inputs:
+  paths:
+    description: Directories, files or globs to scan, one per line
+    required: false
+    default: '.'
+  exclude:
+    description: Path parts or globs to skip, one per line
+    required: false
+    default: |
+      node_modules
+      .git
+      venv
+      .venv
+  shell:
+    description: Shell used for the syntax check and passed to shellcheck
+    required: false
+    default: 'bash'
+  syntax-check:
+    description: Run `<shell> -n` on every script (plus /bin/bash on macOS runners)
+    required: false
+    default: 'true'
+  shellcheck-severity:
+    description: "shellcheck minimum severity: error | warning | info | style. Empty = skip"
+    required: false
+    default: 'warning'
+  forbidden:
+    description: Regexes that must not appear in a script line (comments ignored), one per line
+    required: false
+    default: ''
+  bash32-portable:
+    description: Also forbid bash 4+ constructs (declare -A, mapfile, readarray, ${x,,}, ${x^^}, local -n, &>>)
+    required: false
+    default: 'false'
+  forbid-echo-e:
+    description: Also forbid `echo -e` (use printf)
+    required: false
+    default: 'false'
+  shebang:
+    description: Regex the first line of every script must match, e.g. ^#!/bin/bash$. Empty = not enforced
+    required: false
+    default: ''
+  conflict-markers:
+    description: Fail on merge conflict markers in any tracked text file under paths
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Install shellcheck
+      if: inputs.shellcheck-severity != ''
+      run: command -v shellcheck >/dev/null || brew install shellcheck || sudo apt-get install -y shellcheck
+      shell: bash
+
+    - name: Lint shell scripts
+      run: python3 "${{ github.action_path }}"/shell_lint.py
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        EXCLUDE: ${{ inputs.exclude }}
+        SHELL_NAME: ${{ inputs.shell }}
+        SYNTAX_CHECK: ${{ inputs.syntax-check }}
+        SHELLCHECK_SEVERITY: ${{ inputs.shellcheck-severity }}
+        FORBIDDEN: ${{ inputs.forbidden }}
+        BASH32_PORTABLE: ${{ inputs.bash32-portable }}
+        FORBID_ECHO_E: ${{ inputs.forbid-echo-e }}
+        SHEBANG: ${{ inputs.shebang }}
+        CONFLICT_MARKERS: ${{ inputs.conflict-markers }}
