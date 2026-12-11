@@ -1,5 +1,11 @@
 name: main
 
+# Delivery graph: ci -> release -> deploy.
+#   ci       the repo's own checks (validate.yml) on the pushed commit.
+#   release  reads the type from the squash subject first and ends green with released=false when
+#            there is nothing to release; otherwise tags the commit and creates the GitHub Release.
+#   deploy   moves the major tag to the new release.
+
 on:
   push:
     branches: [main]
@@ -10,14 +16,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
+  ci:
     permissions:
       contents: read
+    uses: ./.github/workflows/validate.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
       pull-requests: read
     outputs:
-      type: ${{ steps.title.outputs.type }}
+      released: ${{ steps.version.outputs.version != '' }}
+      version: ${{ steps.version.outputs.version }}
     steps:
+      # The checkout comes first: the actions below are this repo's own, read from the working tree.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -31,28 +45,19 @@ jobs:
           sha: ${{ github.sha }}
           required: 'false'
 
-  release:
-    needs: plan
-    if: contains(fromJSON('["major", "minor", "patch"]'), needs.plan.outputs.type)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: read
-    steps:
-      # Pushes later with the persisted checkout credentials: the major-tag-move step.
-      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
-
       - id: version
         name: version-bump
+        if: contains(fromJSON('["major", "minor", "patch"]'), steps.title.outputs.type)
         uses: ./actions/version-bump
         with:
-          bump: ${{ needs.plan.outputs.type }}
+          bump: ${{ steps.title.outputs.type }}
           tag-prefix: v
           sha: ${{ github.sha }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: release-publish
+        if: steps.version.outcome == 'success'
         uses: ./actions/git/release-publish
         with:
           version: ${{ steps.version.outputs.version }}
@@ -61,7 +66,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  deploy:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # major-tag-move pushes with the persisted checkout credentials.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+
       - name: major-tag-move
         uses: ./actions/git/major-tag-move
         with:
-          version: ${{ steps.version.outputs.version }}
+          version: ${{ needs.release.outputs.version }}

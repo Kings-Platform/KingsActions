@@ -226,7 +226,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-release.yml">plugin-release</a></td>
-    <td>Releases each Claude Code plugin changed by a push with its own tag sequence (<code>x.y.z-&lt;suffix&gt;</code>): one bot commit with every <code>plugin.json</code> version and the <code>RELEASES.md</code> rows, then one release per plugin on that commit. Type from the squash subject, or <code>release-type</code> on a manual run.</td>
+    <td>Runs <code>plugin-ci</code>, then releases each Claude Code plugin changed by a push with its own tag sequence (<code>x.y.z-&lt;suffix&gt;</code>): one bot commit with every <code>plugin.json</code> version and the <code>RELEASES.md</code> rows, then one release per plugin on that commit. Type from the squash subject, or <code>release-type</code> on a manual run.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
@@ -246,7 +246,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/python-module-release.yml">python-module-release</a></td>
-    <td>Reads the release type, tags and publishes the GitHub Release, builds the package from that tag, checks its version, attaches the files to the release and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#python-modules">Python modules</a>).</td>
+    <td>Runs <code>python-module-ci</code>, then reads the release type, tags and publishes the GitHub Release, builds the package from that tag, checks its version, attaches the files to the release and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#python-modules">Python modules</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
@@ -623,6 +623,39 @@ jobs:
 
 ---
 
+## Delivery graph standard
+
+Every workflow that delivers on a push to `main` shows the same boxes, in this order:
+`ci` → `release` → `deploy`.
+
+| Box | What it does | Permissions |
+|---|---|---|
+| `ci` | Lint, tests and build check of that commit. `release` has `needs: ci`, so a failing check never releases | `contents: read` |
+| `release` | Its **first step** reads the release type from the PR title or label (`pr-title-check`, `required: 'false'`). Every later step has an `if:` on `major`, `minor` or `patch`, so with `none` (or no type) the job ends **green** at that step with `released: 'false'`. Otherwise it computes the version and creates the tag and the GitHub Release (plugins: also the single bot commit with `plugin.json` and `RELEASES.md`). Outputs `released`, `version` and `tag` | `contents: write` |
+| `deploy` | `needs: release` and `if: needs.release.outputs.released == 'true'`. Takes the release to where it is consumed: per-plugin GitHub Releases, the package on PyPI, the moved major tag | what the target needs |
+
+A repo with nothing to deploy stops at `ci` → `release`. There is no separate `plan` job, and no
+job mixes testing with version, tag, release or publish.
+
+PyPI is the exception to "reusable workflows own the boxes": trusted publishing cannot run in a
+reusable workflow, so [`python-module-release`](#release) has only `ci` and `release`, and the
+**caller** adds the `deploy` job (example below).
+
+| Workflow | Graph |
+|---|---|
+| `main` (this repo) | `ci` ([`validate`](.github/workflows/validate.yml)) → `release` → `deploy` (`major-tag-move`) |
+| `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
+| `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
+| `publish-release`, `app-distribution`, `app-snapshot`, `pr-release` | Not on the standard yet: they are the app flow (check, build and publish in one job, or a release branch), a separate decision |
+
+The nested `ci` call runs on the same commit and counts toward the caller's check names
+(`release / ci / ...`). GitHub allows up to ten levels of nested reusable workflows, and a nested
+workflow's token permissions can only be the same or narrower than the caller's.
+
+</br>
+
+---
+
 ## Python modules
 
 Two reusable workflows cover a Python package that is released to GitHub (and PyPI) by tag: nothing
@@ -657,7 +690,8 @@ tags needs it.
 
 ### Release
 
-The type comes from the squash-merge subject (`[MINOR] Title`, as in [Versioning](#versioning)) or
+The workflow runs `ci` (the [CI](#ci) workflow, with the same inputs: `python-versions`, `os`, `ruff`,
+`install`, `qt`, `build-check`, ...) and then `release`, which reads the type first. The type comes from the squash-merge subject (`[MINOR] Title`, as in [Versioning](#versioning)) or
 from `release-type` on a manual run. The workflow tags the commit (`tag-prefix` empty gives
 `1.0.0`), creates the GitHub Release with the PR body as notes, builds the package **from that tag**
 (a git-versioned backend such as hatch-vcs needs the tag to exist) and fails when the built files
@@ -669,7 +703,7 @@ workflow ([PyPI troubleshooting](https://docs.pypi.org/trusted-publishers/troubl
 "Reusable workflows cannot currently be used as the workflow in a Trusted Publisher";
 [pypa/gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish#trusted-publishing):
 "Trusted publishing cannot be used from within a reusable workflow at this time"). So the caller
-adds one job, which reads the outputs of the release job:
+adds the `deploy` job, which reads the outputs of the release job:
 
 ```yaml
 # <consumer>/.github/workflows/release.yml
@@ -691,7 +725,7 @@ jobs:
     #   working-directory: .
     #   release-type: minor    # manual run only
 
-  publish:
+  deploy:
     needs: release
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
@@ -717,7 +751,7 @@ PyPI trusted publisher (project settings, Publishing, GitHub), the values are th
 |---|---|
 | Owner | the owner of the consumer repository |
 | Repository name | the consumer repository |
-| Workflow name | the caller file that contains the `publish` job, e.g. `release.yml` |
+| Workflow name | the caller file that contains the `deploy` job, e.g. `release.yml` |
 | Environment name | `pypi` (the `environment:` of the job; create it in the repo settings, optionally with required reviewers) |
 
 For a new project, create it as a *pending publisher* on PyPI, so the first release creates the project.
@@ -845,7 +879,7 @@ jobs:
 ```
 
 > [!NOTE]
-> The release pushes one bot commit (`[skip ci]`) to `main` with the new `plugin.json` versions and `RELEASES.md`, and tags that commit. Branch protection must let the Actions token push to `main`. A plugin changed by the push without a suffix fails the run.
+> `ci` runs `plugin-ci` first, so `strict`, `python-tests` and the optional `private-names` secret are also inputs of the release (same defaults). The `release` job pushes one bot commit (`[skip ci]`) to `main` with the new `plugin.json` versions and `RELEASES.md`, and tags that commit. Branch protection must let the Actions token push to `main`. A plugin changed by the push without a suffix fails the run.
 
 ```yaml
 # <consumer>/.github/workflows/eval.yml
