@@ -1,0 +1,121 @@
+name: python-module-ci
+
+# Checks a Python module on a matrix of Python versions and runners: compile, optional ruff, the unit
+# tests and, optionally, a package build that catches packaging errors before a release.
+
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: "JSON list of Python versions"
+        type: string
+        default: '["3.13"]'
+      os:
+        description: "JSON list of runners"
+        type: string
+        default: '["ubuntu-latest"]'
+      working-directory:
+        description: "Folder of the Python project (where pyproject.toml lives)"
+        type: string
+        default: '.'
+      ruff:
+        description: "Run `ruff check` and `ruff format --check`"
+        type: boolean
+        default: false
+      ruff-version:
+        type: string
+        default: '0.17.7'
+      install:
+        description: "pip install target of the project; empty = skip"
+        type: string
+        default: '.[test]'
+      requirements:
+        type: string
+        default: ''
+      runner:
+        description: "auto | pytest | unittest"
+        type: string
+        default: auto
+      tests-dir:
+        type: string
+        default: tests
+      pattern:
+        type: string
+        default: 'test*.py'
+      pytest-args:
+        type: string
+        default: ''
+      qt:
+        description: "Qt tests: Qt runtime libraries on Linux and the offscreen platform"
+        type: boolean
+        default: false
+      artifacts:
+        description: "Glob of files uploaded when the tests fail (e.g. image diffs)"
+        type: string
+        default: ''
+      build-check:
+        description: "Build the package once (no publish) to catch packaging errors"
+        type: boolean
+        default: false
+
+concurrency:
+  group: python-module-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python-module-ci:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+        python-version: ${{ fromJSON(inputs.python-versions) }}
+    steps:
+      # Full history: the tests may build or import a package whose version comes from git tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: Kings-Platform/KingsActions/actions/python-check@v2
+        with:
+          paths: ${{ inputs.working-directory }}
+          python-version: ${{ matrix.python-version }}
+
+      - name: ruff
+        if: inputs.ruff
+        run: python -m pip install "ruff==$RUFF_VERSION" && ruff check . && ruff format --check .
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RUFF_VERSION: ${{ inputs.ruff-version }}
+
+      - uses: Kings-Platform/KingsActions/actions/python-unit-test@v2
+        with:
+          python-version: ${{ matrix.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          install: ${{ inputs.install }}
+          requirements: ${{ inputs.requirements }}
+          runner: ${{ inputs.runner }}
+          tests-dir: ${{ inputs.tests-dir }}
+          pattern: ${{ inputs.pattern }}
+          pytest-args: ${{ inputs.pytest-args }}
+          qt: ${{ inputs.qt }}
+          artifacts: ${{ inputs.artifacts }}
+
+      # One leg is enough: the build does not depend on the matrix.
+      - name: python-package-build
+        if: >-
+          inputs.build-check &&
+          matrix.os == fromJSON(inputs.os)[0] &&
+          matrix.python-version == fromJSON(inputs.python-versions)[0]
+        uses: Kings-Platform/KingsActions/actions/python-package-build@v2
+        with:
+          python-version: ${{ matrix.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          artifact-name: ''

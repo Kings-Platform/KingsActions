@@ -1,0 +1,91 @@
+name: python-unit-test
+description: >
+  Sets up Python, installs the project (and an optional requirements file), runs the tests with
+  pytest or unittest and writes a passed/failed/skipped table to the job summary. `qt: true` makes
+  PyQt6/PySide6 tests run headless. When the tests fail, files matching `artifacts` (e.g. image
+  diffs) are uploaded.
+
+inputs:
+  python-version:
+    description: Python version for actions/setup-python
+    required: false
+    default: '3.13'
+  working-directory:
+    description: Folder of the Python project (where pyproject.toml lives)
+    required: false
+    default: '.'
+  install:
+    description: "`pip install` target, e.g. '.[test]'. Empty = skip"
+    required: false
+    default: '.[test]'
+  requirements:
+    description: Requirements file to pip install before `install`. Empty = none
+    required: false
+    default: ''
+  runner:
+    description: "auto | pytest | unittest. auto = pytest when it is importable after the install or a pytest config exists, else unittest"
+    required: false
+    default: auto
+  tests-dir:
+    description: Folder with the tests, relative to working-directory
+    required: false
+    default: tests
+  pattern:
+    description: unittest discover file pattern
+    required: false
+    default: 'test*.py'
+  pytest-args:
+    description: Extra pytest arguments, e.g. '-x -q'
+    required: false
+    default: ''
+  qt:
+    description: "'true' for Qt tests: installs the Qt runtime libraries on Linux and sets QT_QPA_PLATFORM=offscreen"
+    required: false
+    default: 'false'
+  artifacts:
+    description: Glob of files (relative to the workspace root) to upload when the tests fail, one per line. Empty = none
+    required: false
+    default: ''
+
+outputs:
+  runner:
+    description: The runner that was used (pytest or unittest)
+    value: ${{ steps.run.outputs.runner }}
+  failed:
+    description: Number of failed tests
+    value: ${{ steps.run.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Qt runtime libraries
+      if: inputs.qt == 'true' && runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      shell: bash
+
+    - id: run
+      name: Run tests
+      run: python "${{ github.action_path }}"/python_unit_test.py
+      shell: bash
+      env:
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INSTALL: ${{ inputs.install }}
+        REQUIREMENTS: ${{ inputs.requirements }}
+        RUNNER: ${{ inputs.runner }}
+        TESTS_DIR: ${{ inputs.tests-dir }}
+        PATTERN: ${{ inputs.pattern }}
+        PYTEST_ARGS: ${{ inputs.pytest-args }}
+        QT: ${{ inputs.qt }}
+
+    # Unique per matrix leg: artifact names are immutable within a run.
+    - name: Upload failure artifacts
+      if: failure() && inputs.artifacts != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: python-test-failures-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-py${{ inputs.python-version }}-${{ github.run_attempt }}
+        path: ${{ inputs.artifacts }}
+        if-no-files-found: ignore
