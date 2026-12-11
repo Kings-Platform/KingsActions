@@ -34,9 +34,9 @@ inputs:
     required: false
     default: '1'
   tap-file:
-    description: Where to write the TAP output
+    description: Where to write the TAP output. Empty = bats-report.tap in the runner's temp folder, outside the checkout, so a later "git status is clean" check still passes
     required: false
-    default: 'bats-report.tap'
+    default: ''
 
 outputs:
   passed:
