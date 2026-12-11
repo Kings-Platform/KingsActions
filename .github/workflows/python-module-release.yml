@@ -1,11 +1,13 @@
 name: python-module-release
 
-# Releases a Python module: the release type comes from the squash-merge subject (or `release-type`),
-# the version tag and the GitHub Release are created on the merged commit, the package is built from
-# that tag and its files are attached to the release and uploaded as the `python-dist` artifact.
+# Delivery graph: ci -> release (the caller adds deploy).
+#   ci       python-module-ci on the pushed commit; a failing check never releases.
+#   release  reads the type first and ends green with released=false when there is nothing to
+#            release; otherwise tags the merged commit, creates the GitHub Release, builds the
+#            package from that tag, attaches its files and uploads the `python-dist` artifact.
 #
-# It does not publish to PyPI: PyPI trusted publishing does not work from a reusable workflow, so
-# the caller adds the publish job (see the README) and downloads `python-dist`.
+# There is no deploy job here: PyPI trusted publishing does not work from a reusable workflow, so
+# the caller adds it (see the README) and downloads `python-dist`.
 
 on:
   workflow_call:
@@ -25,6 +27,53 @@ on:
         description: "major, minor or patch for a manual run. Empty = read the type from the head commit"
         type: string
         default: ''
+      python-versions:
+        description: "ci: JSON list of Python versions"
+        type: string
+        default: '["3.13"]'
+      os:
+        description: "ci: JSON list of runners"
+        type: string
+        default: '["ubuntu-latest"]'
+      ruff:
+        description: "ci: run `ruff check` and `ruff format --check`"
+        type: boolean
+        default: false
+      ruff-version:
+        type: string
+        default: '0.17.7'
+      install:
+        description: "ci: pip install target of the project; empty = skip"
+        type: string
+        default: '.[test]'
+      requirements:
+        type: string
+        default: ''
+      runner:
+        description: "ci: auto | pytest | unittest"
+        type: string
+        default: auto
+      tests-dir:
+        type: string
+        default: tests
+      pattern:
+        type: string
+        default: 'test*.py'
+      pytest-args:
+        type: string
+        default: ''
+      qt:
+        description: "ci: Qt tests: Qt runtime libraries on Linux and the offscreen platform"
+        type: boolean
+        default: false
+      artifacts:
+        description: "ci: glob of files uploaded when the tests fail"
+        type: string
+        default: ''
+      build-check:
+        description: "ci: build the package once (no publish) to catch packaging errors"
+        type: boolean
+        default: false
     outputs:
       released:
         description: "'true' when a release was made (or reused) and the package was built"
@@ -37,27 +86,28 @@ on:
         value: ${{ jobs.release.outputs.tag }}
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
+  ci:
     permissions:
       contents: read
-      pull-requests: read
-    outputs:
-      type: ${{ inputs.release-type || steps.title.outputs.type }}
-    steps:
-      # The squash commit subject is the PR title, so the release type travels with the merge.
-      - id: title
-        name: pr-title-check
-        if: inputs.release-type == ''
-        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
-        with:
-          title: ${{ github.event.head_commit.message }}
-          sha: ${{ github.sha }}
-          required: 'false'
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-ci.yml@v2
+    with:
+      python-versions: ${{ inputs.python-versions }}
+      os: ${{ inputs.os }}
+      working-directory: ${{ inputs.working-directory }}
+      ruff: ${{ inputs.ruff }}
+      ruff-version: ${{ inputs.ruff-version }}
+      install: ${{ inputs.install }}
+      requirements: ${{ inputs.requirements }}
+      runner: ${{ inputs.runner }}
+      tests-dir: ${{ inputs.tests-dir }}
+      pattern: ${{ inputs.pattern }}
+      pytest-args: ${{ inputs.pytest-args }}
+      qt: ${{ inputs.qt }}
+      artifacts: ${{ inputs.artifacts }}
+      build-check: ${{ inputs.build-check }}
 
   release:
-    needs: plan
-    if: contains(fromJSON('["major", "minor", "patch"]'), needs.plan.outputs.type)
+    needs: ci
     runs-on: ubuntu-latest
     # Two merges in a row would otherwise compute the next version from the same latest release.
     concurrency:
@@ -69,22 +119,35 @@ jobs:
     outputs:
       released: ${{ steps.dist.outcome == 'success' }}
       version: ${{ steps.version.outputs.version }}
-      tag: ${{ inputs.tag-prefix }}${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.version && format('{0}{1}', inputs.tag-prefix, steps.version.outputs.version) || '' }}
     steps:
+      # The squash commit subject is the PR title, so the release type travels with the merge.
+      - id: title
+        name: pr-title-check
+        if: inputs.release-type == ''
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.head_commit.message }}
+          sha: ${{ github.sha }}
+          required: 'false'
+
       # version-bump lists the remote tags with the persisted checkout credentials.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
 
       - id: version
         name: version-bump
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
         uses: Kings-Platform/KingsActions/actions/version-bump@v2
         with:
-          bump: ${{ needs.plan.outputs.type }}
+          bump: ${{ inputs.release-type || steps.title.outputs.type }}
           tag-prefix: ${{ inputs.tag-prefix }}
           sha: ${{ github.sha }}
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: release-publish
+        if: steps.version.outcome == 'success'
         uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
         with:
           version: ${{ steps.version.outputs.version }}
@@ -95,6 +158,7 @@ jobs:
 
       # The tag must exist before the build: a git-versioned backend reads the version from it.
       - uses: actions/checkout@v7
+        if: steps.version.outcome == 'success'
         with:
           ref: refs/tags/${{ inputs.tag-prefix }}${{ steps.version.outputs.version }}
           fetch-depth: 0
@@ -102,6 +166,7 @@ jobs:
 
       - id: dist
         name: python-package-build
+        if: steps.version.outcome == 'success'
         uses: Kings-Platform/KingsActions/actions/python-package-build@v2
         with:
           python-version: ${{ inputs.python-version }}
@@ -109,6 +174,7 @@ jobs:
           expected-version: ${{ steps.version.outputs.version }}
 
       - name: Attach to the release
+        if: steps.version.outcome == 'success'
         run: gh release upload "$TAG" "$DIST_DIR"/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}

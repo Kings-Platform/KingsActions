@@ -3,11 +3,15 @@ name: plugin-release
 # Releases the Claude Code plugins changed by a push, each with its own tag sequence (x.y.z-<suffix>).
 # The type comes from the squash-merge subject (pr-title-check) or, on a manual run, `release-type`.
 #
-# One commit per run: a single job computes every version, writes all plugin.json versions and the
-# RELEASES.md rows, and pushes ONE bot commit; the tags are then created on that commit, so each tag
-# points at the plugin.json that carries its version. A matrix only publishes the releases, which
-# never commits. A re-run finds that bot commit on top of the merge and reuses its versions instead
-# of bumping again; release-publish reuses releases that already exist.
+# Delivery graph: ci -> release -> deploy.
+#   ci       plugin-ci on the pushed commit; a failing check never releases.
+#   release  reads the type first and ends green with released=false when there is nothing to
+#            release; otherwise computes every version, writes all plugin.json versions and the
+#            RELEASES.md rows and pushes ONE bot commit, so each tag points at the plugin.json that
+#            carries its version.
+#   deploy   a matrix that creates each plugin's tag and GitHub Release on that commit; it never
+#            commits. A re-run finds the bot commit on top of the merge and reuses its versions
+#            instead of bumping again; release-publish reuses releases that already exist.
 
 on:
   workflow_call:
@@ -31,9 +35,38 @@ on:
         required: false
         type: string
         default: RELEASES.md
+      strict:
+        description: "ci: fail validation on warnings too (--strict)"
+        required: false
+        type: boolean
+        default: true
+      python-tests:
+        description: "ci: folder of Python unittest tests, run when it exists"
+        required: false
+        type: string
+        default: 'tests'
+    secrets:
+      private-names:
+        description: "ci: names that must not appear in the plugins (one per line or comma-separated)"
+        required: false
+    outputs:
+      released:
+        description: "'true' when at least one plugin was released"
+        value: ${{ jobs.release.outputs.released }}
 
 jobs:
-  prepare:
+  ci:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-ci.yml@v2
+    with:
+      strict: ${{ inputs.strict }}
+      python-tests: ${{ inputs.python-tests }}
+    secrets:
+      private-names: ${{ secrets.private-names }}
+
+  release:
+    needs: ci
     runs-on: ubuntu-latest
     # Two merges in a row would otherwise compute versions from the same latest releases.
     concurrency:
@@ -43,14 +76,10 @@ jobs:
       contents: write
       pull-requests: read
     outputs:
+      released: ${{ steps.prepare.outputs.matrix != '' && steps.prepare.outputs.matrix != '[]' }}
       matrix: ${{ steps.prepare.outputs.matrix }}
       sha: ${{ steps.prepare.outputs.release-sha || steps.head.outputs.sha }}
     steps:
-      # Pushes the release commit with the persisted checkout credentials (commit-bot).
-      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
-        with:
-          fetch-depth: 0
-
       - id: title
         name: pr-title-check
         if: inputs.release-type == ''
@@ -60,7 +89,14 @@ jobs:
           sha: ${{ github.sha }}
           required: 'false'
 
+      # Pushes the release commit with the persisted checkout credentials (commit-bot).
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
+        with:
+          fetch-depth: 0
+
       - id: plan
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
         uses: Kings-Platform/KingsActions/actions/plugin-release-plan@v2
         with:
           suffixes: ${{ inputs.suffixes }}
@@ -90,16 +126,16 @@ jobs:
         name: Release commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  publish:
-    needs: prepare
-    if: needs.prepare.outputs.matrix != '' && needs.prepare.outputs.matrix != '[]'
+  deploy:
+    needs: release
+    if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: read
     strategy:
       matrix:
-        plugin: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+        plugin: ${{ fromJSON(needs.release.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,6 +146,6 @@ jobs:
         with:
           version: ${{ matrix.plugin.version }}
           tag-suffix: -${{ matrix.plugin.suffix }}
-          target: ${{ needs.prepare.outputs.sha }}
+          target: ${{ needs.release.outputs.sha }}
         env:
           GH_TOKEN: ${{ github.token }}
