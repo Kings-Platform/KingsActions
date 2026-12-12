@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 
@@ -15,8 +16,8 @@ def main() -> None:
     version = sys.argv[1].lstrip("v")
     tag = f"v{version.split('.')[0]}"
 
-    git("config", "user.name", "github-actions[bot]")
-    git("config", "user.email", "github-actions[bot]@users.noreply.github.com")
+    git("config", "user.name", os.environ["AUTHOR_NAME"])
+    git("config", "user.email", os.environ["AUTHOR_EMAIL"])
 
     # A single forced push swaps the ref atomically; delete + recreate would leave a window
     # where consumers pinned to the major tag break.

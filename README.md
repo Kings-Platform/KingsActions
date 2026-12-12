@@ -372,7 +372,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
-    <td>Moves the major tag (<code>v2</code>) to the published version with a single forced push, with the checkout's credentials.</td>
+    <td>Moves the major tag (<code>v2</code>) to the published version with a single forced push, with the checkout's credentials. Tagger is the Kings Actions Bot (<code>name</code>/<code>email</code> inputs).</td>
   </tr>
   <tr>
     <td><a href="actions/build/action.yml">build</a></td>
@@ -416,7 +416,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/tag-create/action.yml">git/tag-create</a></td>
-    <td>Creates a tag on the current commit, moving it with a forced push when it already exists.</td>
+    <td>Creates a tag on the current commit, moving it with a forced push when it already exists. Tagger is the Kings Actions Bot (<code>name</code>/<code>email</code> inputs).</td>
   </tr>
   <tr>
     <td><a href="actions/git/tag-delete/action.yml">git/tag-delete</a></td>
