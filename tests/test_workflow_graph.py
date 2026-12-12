@@ -24,6 +24,7 @@ class DeliveryGraphTests(unittest.TestCase):
             "main": ["ci", "release", "deploy"],
             "plugin-release": ["ci", "release", "deploy"],
             "python-module-release": ["ci", "release"],
+            "python-module-dev-release": ["ci", "dev-release"],
         }
         for name, jobs in expected.items():
             with self.subTest(workflow=name):

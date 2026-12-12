@@ -6,17 +6,17 @@ from unittest import mock
 
 from loader import load
 
-snapshot_version = load("snapshot-version/snapshot_version.py")
+dev_version = load("dev-version/dev_version.py")
 
 
 def completed(stdout="", returncode=0, stderr=""):
     return mock.Mock(stdout=stdout, returncode=returncode, stderr=stderr)
 
 
-class SnapshotVersionsTests(unittest.TestCase):
+class DevVersionsTests(unittest.TestCase):
     def test_all_forms_from_the_next_version(self):
         self.assertEqual(
-            snapshot_version.snapshot_versions((5, 2, 0), "17"),
+            dev_version.dev_versions((5, 2, 0), "17"),
             {
                 "version": "5.2.0",
                 "next": "5.2.1",
@@ -27,18 +27,18 @@ class SnapshotVersionsTests(unittest.TestCase):
         )
 
     def test_no_release_starts_at_0_0_1(self):
-        self.assertEqual(snapshot_version.snapshot_versions((0, 0, 0), "1")["tag"], "0.0.1-dev.1")
+        self.assertEqual(dev_version.dev_versions((0, 0, 0), "1")["tag"], "0.0.1-dev.1")
 
     def test_dev_build_sorts_between_last_release_and_next(self):
         # SemVer: a pre-release is lower than its own release and higher than the previous one.
         self.assertTrue((1, 2, 3) < (1, 2, 4))
-        self.assertEqual(snapshot_version.snapshot_versions((1, 2, 3), "9")["next"], "1.2.4")
+        self.assertEqual(dev_version.dev_versions((1, 2, 3), "9")["next"], "1.2.4")
 
 
 class LatestTaggedVersionTests(unittest.TestCase):
     def latest(self, *tags, prefix=""):
-        with mock.patch.object(snapshot_version.subprocess, "run", return_value=completed("\n".join(tags))):
-            return snapshot_version.latest_tagged_version(prefix)
+        with mock.patch.object(dev_version.subprocess, "run", return_value=completed("\n".join(tags))):
+            return dev_version.latest_tagged_version(prefix)
 
     def test_picks_highest_numerically(self):
         self.assertEqual(self.latest("1.2.0", "1.10.0", "1.9.9"), (1, 10, 0))
@@ -58,16 +58,16 @@ class LatestTaggedVersionTests(unittest.TestCase):
             completed(""),
             completed("aaa\trefs/tags/1.4.0\nbbb\trefs/tags/1.4.0^{}\nccc\trefs/tags/1.5.0-dev.3\n"),
         ]
-        with mock.patch.object(snapshot_version.subprocess, "run", side_effect=results):
-            self.assertEqual(snapshot_version.latest_tagged_version(""), (1, 4, 0))
+        with mock.patch.object(dev_version.subprocess, "run", side_effect=results):
+            self.assertEqual(dev_version.latest_tagged_version(""), (1, 4, 0))
 
     def test_git_failure_exits_instead_of_assuming_no_release(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             self.latest_failing()
 
     def latest_failing(self):
-        with mock.patch.object(snapshot_version.subprocess, "run", return_value=completed(returncode=1)):
-            snapshot_version.latest_tagged_version("")
+        with mock.patch.object(dev_version.subprocess, "run", return_value=completed(returncode=1)):
+            dev_version.latest_tagged_version("")
 
 
 class MainTests(unittest.TestCase):
@@ -76,13 +76,13 @@ class MainTests(unittest.TestCase):
             if pyproject is not None:
                 (Path(tmp) / "pyproject.toml").write_text(pyproject, encoding="utf-8")
             output = Path(tmp) / "output"
-            env = {"GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": "9", "SNAPSHOT_SOURCE": source}
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": "9", "DEV_VERSION_SOURCE": source}
             cwd = os.getcwd()
             os.chdir(tmp)
             try:
                 with mock.patch.dict(os.environ, env), \
-                        mock.patch.object(snapshot_version.subprocess, "run", return_value=completed("\n".join(tags))):
-                    snapshot_version.main()
+                        mock.patch.object(dev_version.subprocess, "run", return_value=completed("\n".join(tags))):
+                    dev_version.main()
             finally:
                 os.chdir(cwd)
             lines = output.read_text(encoding="utf-8").splitlines()

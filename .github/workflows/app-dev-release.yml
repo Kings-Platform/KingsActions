@@ -1,0 +1,151 @@
+name: app-dev-release
+
+on:
+  workflow_call:
+    inputs:
+      tag-prefix:
+        description: "Prefix of the dev release tag and release name (e.g. 'v'). Empty = no prefix"
+        required: false
+        type: string
+        default: ''
+      build-args:
+        description: "Argument passed to the repo build script (e.g. a pyproject.toml extras group). Empty = none"
+        required: false
+        type: string
+        default: ''
+      plugins:
+        description: "Space-separated Nuitka plugins to enable (e.g. 'pyqt6'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      console-mode:
+        description: "Value of --windows-console-mode: disable, attach, force or hide"
+        required: false
+        type: string
+        default: disable
+      include-data-dir:
+        description: "Space-separated <source>=<target> data directories to embed; {entry} stands for the entry module name. Empty = none"
+        required: false
+        type: string
+        default: ''
+      include-package-data:
+        description: "Space-separated packages whose data files to embed (e.g. 'tzdata'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      extra-args:
+        description: "Extra shell-quoted Nuitka arguments. Empty = none"
+        required: false
+        type: string
+        default: ''
+      clear-cache:
+        description: "true to clear the Nuitka cache before building (clean rebuild)"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
+
+permissions: {}
+
+jobs:
+  dev-version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.dev.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: dev
+        name: dev-version
+        uses: Kings-Platform/KingsActions/actions/dev-version@v2
+
+  app-build:
+    needs: dev-version
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      exe-path: ${{ steps.build.outputs.exe-path }}
+      app-name: ${{ steps.build.outputs.app-name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: build
+        name: app-build
+        uses: Kings-Platform/KingsActions/actions/app-build@v2
+        with:
+          clear-cache: ${{ inputs.clear-cache }}
+          build-args: ${{ inputs.build-args }}
+          plugins: ${{ inputs.plugins }}
+          console-mode: ${{ inputs.console-mode }}
+          include-data-dir: ${{ inputs.include-data-dir }}
+          include-package-data: ${{ inputs.include-package-data }}
+          extra-args: ${{ inputs.extra-args }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: ${{ steps.build.outputs.exe-path }}
+
+  release-publish:
+    needs: [dev-version, app-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: exe
+          path: dist
+
+      - id: zip
+        name: to-zip
+        uses: Kings-Platform/KingsActions/actions/to-zip@v2
+        with:
+          path: dist/${{ needs.app-build.outputs.app-name }}.exe
+
+      # A published pre-release (not a draft) so whoever validates can download it. The tag is
+      # created on the commit that produced the build, not on the default branch tip.
+      - name: release-publish
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
+        with:
+          version: ${{ needs.dev-version.outputs.tag }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          asset-path: ${{ steps.zip.outputs.zip-path }}
+          prerelease: 'true'
+          target: ${{ github.sha }}
+          notes: |
+            Validation dev release, not a release.
+
+            - Branch: `${{ github.ref_name }}`
+            - Commit: `${{ github.sha }}`
+            - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+
+      - name: Summary
+        uses: Kings-Platform/KingsActions/actions/git/actions-notice@v2
+        with:
+          title: Dev release
+          message: "Pre-release ${{ inputs.tag-prefix }}${{ needs.dev-version.outputs.tag }} published: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag-prefix }}${{ needs.dev-version.outputs.tag }}"

@@ -1,0 +1,49 @@
+name: dev-version
+description: >
+  Builds the pre-release version of a dev build, `X.Y.Z-dev.N`, where X.Y.Z is the NEXT version
+  (the base plus one patch) and N is the run number. A SemVer pre-release is valid for npm, SPM,
+  Cargo and Go, and PEP 440 normalizes it to `X.Y.Z.devN`, so a dev build always sorts after the
+  last release and before the next one. The base is the static project.version of pyproject.toml
+  (`pyproject`) or the highest release tag x.y.z (`tags`); `auto` uses pyproject when it has a
+  static version and the tags otherwise. With no release at all the base is 0.0.0. The tag is never
+  mistaken for a release by check-version, which only recognizes x.y.z. Also gives the PEP 440 form
+  and the all-numeric form X.Y.Z.N for places that only accept numbers (Windows file version,
+  CFBundleVersion).
+
+inputs:
+  source:
+    description: "Where the base version comes from: auto | pyproject | tags"
+    required: false
+    default: auto
+  tag-prefix:
+    description: "Prefix of the release tags read by source tags (e.g. 'v'). Empty = tags like 1.2.3. Needs the tags fetched (fetch-depth 0) or a checkout that can reach the remote"
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: Base version, the latest release (x.y.z)
+    value: ${{ steps.run.outputs.version }}
+  next:
+    description: Next version, the base plus one patch (x.y.z)
+    value: ${{ steps.run.outputs.next }}
+  tag:
+    description: Pre-release version, SemVer (<next>-dev.<run_number>), without prefix
+    value: ${{ steps.run.outputs.tag }}
+  python:
+    description: Same pre-release in PEP 440 (<next>.dev<run_number>)
+    value: ${{ steps.run.outputs.python }}
+  numeric:
+    description: All-numeric form (<next>.<run_number>)
+    value: ${{ steps.run.outputs.numeric }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Build pre-release version
+      run: python3 "${{ github.action_path }}"/dev_version.py
+      shell: bash
+      env:
+        DEV_VERSION_SOURCE: ${{ inputs.source }}
+        DEV_VERSION_TAG_PREFIX: ${{ inputs.tag-prefix }}

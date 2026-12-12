@@ -3,7 +3,7 @@ description: >
   Builds the app .exe on a Windows runner: sets up Python, restores the Nuitka cache (clearing it
   first when asked), runs the repo's build script and runs Nuitka. Expects the repo checkout to
   be done by the caller. Shared by every workflow that builds the executable (release and
-  snapshot) so the build is always the same. The caller needs `actions: write` only when
+  dev release) so the build is always the same. The caller needs `actions: write` only when
   clear-cache is 'true'.
 
 inputs:
