@@ -1,0 +1,48 @@
+name: wiki-merge
+description: >
+  Merges the wiki branch of a pull request (`pr-<number>` by default) into the default branch of the
+  repository's wiki and deletes it. The wiki is a separate git repository without pull requests and
+  only its default branch is rendered, so a wiki change for PR #N is prepared on `pr-N` and lands
+  here when the PR is merged. Does nothing (a notice) when the branch does not exist. The merge is a
+  merge commit by the given author; on a conflict it fails with an error and pushes nothing. The
+  token needs `contents: write` (mint it with `git/bot-token`). Run it without a checkout: it
+  clones the wiki on its own and uses the `python3` of the runner (standard library only).
+
+inputs:
+  pr-number:
+    description: Number of the merged pull request
+    required: true
+  token:
+    description: Token that can push to the wiki (the `git/bot-token` token). Never printed
+    required: true
+  repository:
+    description: Repository whose wiki is merged, as owner/name
+    required: false
+    default: ${{ github.repository }}
+  branch-prefix:
+    description: Prefix of the wiki branch; the branch is the prefix followed by the PR number
+    required: false
+    default: 'pr-'
+  git-user-name:
+    description: Author and committer name of the merge commit
+    required: false
+    default: kings-actions-bot[bot]
+  git-user-email:
+    description: Author and committer email of the merge commit
+    required: false
+    default: 368077650+kings-actions-bot[bot]@users.noreply.github.com
+
+runs:
+  using: composite
+  steps:
+    - name: Merge wiki branch
+      run: python3 "${{ github.action_path }}"/wiki_merge.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        WIKI_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ inputs.repository }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        GIT_USER_NAME: ${{ inputs.git-user-name }}
+        GIT_USER_EMAIL: ${{ inputs.git-user-email }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
