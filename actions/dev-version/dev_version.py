@@ -7,6 +7,7 @@ from pathlib import Path
 
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 SOURCES = ("auto", "pyproject", "tags")
+BUMPS = ("patch", "minor", "major")
 
 
 def fail(message: str) -> None:
@@ -14,8 +15,12 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
-def next_patch(base: tuple[int, int, int]) -> str:
+def next_version(base: tuple[int, int, int], bump: str = "patch") -> str:
     major, minor, patch = base
+    if bump == "major":
+        return f"{major + 1}.0.0"
+    if bump == "minor":
+        return f"{major}.{minor + 1}.0"
     return f"{major}.{minor}.{patch + 1}"
 
 
@@ -70,10 +75,10 @@ def base_version(source: str, prefix: str) -> tuple[int, int, int]:
     return latest_tagged_version(prefix)
 
 
-def dev_versions(base: tuple[int, int, int], run_number: str) -> dict[str, str]:
+def dev_versions(base: tuple[int, int, int], run_number: str, bump: str = "patch") -> dict[str, str]:
     # run_number grows per workflow, so the latest dev build is the highest N. X.Y.Z is the next
     # version, so a dev build sorts after the last release and before the next one.
-    nxt = next_patch(base)
+    nxt = next_version(base, bump)
     return {
         "version": ".".join(map(str, base)),
         "next": nxt,
@@ -89,9 +94,12 @@ def main() -> None:
     source = os.environ.get("DEV_VERSION_SOURCE", "auto") or "auto"
     if source not in SOURCES:
         fail(f"source must be one of {', '.join(SOURCES)}, got '{source}'")
+    bump = os.environ.get("DEV_VERSION_BUMP", "patch") or "patch"
+    if bump not in BUMPS:
+        fail(f"bump must be one of {', '.join(BUMPS)}, got '{bump}'")
     prefix = os.environ.get("DEV_VERSION_TAG_PREFIX", "")
 
-    outputs = dev_versions(base_version(source, prefix), os.environ["GITHUB_RUN_NUMBER"])
+    outputs = dev_versions(base_version(source, prefix), os.environ["GITHUB_RUN_NUMBER"], bump)
     print(f"Dev version: {outputs['tag']} (python {outputs['python']}, numeric {outputs['numeric']})")
 
     github_output = os.environ.get("GITHUB_OUTPUT")

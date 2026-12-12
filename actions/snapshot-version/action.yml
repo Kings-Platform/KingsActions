@@ -9,6 +9,10 @@ inputs:
     description: "Where the base version comes from: auto | pyproject | tags"
     required: false
     default: auto
+  bump:
+    description: "How the next version is derived from the base: patch (X.Y.Z+1), minor (X.Y+1.0) or major (X+1.0.0). Use major for a dev release of a branch that will become a major, e.g. an epic"
+    required: false
+    default: patch
   tag-prefix:
     description: "Prefix of the release tags read by source tags (e.g. 'v'). Empty = tags like 1.2.3. Needs the tags fetched (fetch-depth 0) or a checkout that can reach the remote"
     required: false
@@ -19,7 +23,7 @@ outputs:
     description: Base version, the latest release (x.y.z)
     value: ${{ steps.run.outputs.version }}
   next:
-    description: Next version, the base plus one patch (x.y.z)
+    description: Next version, the base bumped by `bump` (x.y.z)
     value: ${{ steps.run.outputs.next }}
   tag:
     description: Pre-release version, SemVer (<next>-dev.<run_number>), without prefix
@@ -40,4 +44,5 @@ runs:
       shell: bash
       env:
         DEV_VERSION_SOURCE: ${{ inputs.source }}
+        DEV_VERSION_BUMP: ${{ inputs.bump }}
         DEV_VERSION_TAG_PREFIX: ${{ inputs.tag-prefix }}

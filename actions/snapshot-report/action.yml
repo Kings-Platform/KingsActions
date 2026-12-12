@@ -79,6 +79,9 @@ outputs:
   branch:
     description: "guard: head branch of the PR"
     value: ${{ steps.run.outputs.branch }}
+  pr-number:
+    description: "guard: number of the pull request the event belongs to (the comment's issue number on issue_comment)"
+    value: ${{ steps.run.outputs.pr-number }}
 
 runs:
   using: composite

@@ -3,6 +3,11 @@ name: app-dev-release
 on:
   workflow_call:
     inputs:
+      bump:
+        description: "How the next version is derived from the latest release: patch, minor or major. A dev release of a branch that will become a major (an epic) uses major"
+        required: false
+        type: string
+        default: patch
       tag-prefix:
         description: "Prefix of the dev release tag and release name (e.g. 'v'). Empty = no prefix"
         required: false
@@ -65,6 +70,8 @@ jobs:
       - id: dev
         name: dev-version
         uses: Kings-Platform/KingsActions/actions/dev-version@v2
+        with:
+          bump: ${{ inputs.bump }}
 
   app-build:
     needs: dev-version

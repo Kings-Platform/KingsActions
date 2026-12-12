@@ -3,7 +3,7 @@ name: python-module-dev-release
 # Delivery graph: ci -> dev-release (the caller adds deploy). Run it by hand (workflow_dispatch) on any
 # branch to get a dev build of the module.
 #   ci           python-module-ci on the dispatched commit; a failing check never builds.
-#   dev-release  computes X.Y.Z-dev.N (X.Y.Z = latest release tag plus one patch, N = run number),
+#   dev-release  computes X.Y.Z-dev.N (X.Y.Z = latest release tag bumped by `bump`, one patch by default, N = run number),
 #                tags the commit and creates a GitHub pre-release with it, builds the package from
 #                that tag (the PEP 440 form X.Y.Z.devN must match the built files), attaches the
 #                files to the pre-release and uploads the `python-dist` artifact.
@@ -18,6 +18,10 @@ on:
         description: "Prefix of the release tags and of the pre-release tag (e.g. 'v'). Empty = tags like 1.0.0"
         type: string
         default: ''
+      bump:
+        description: "How the next version is derived from the latest release: patch, minor or major. A dev release of a branch that will become a major (an epic) uses major"
+        type: string
+        default: patch
       python-version:
         type: string
         default: '3.13'
@@ -126,6 +130,7 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/dev-version@v2
         with:
           source: tags
+          bump: ${{ inputs.bump }}
           tag-prefix: ${{ inputs.tag-prefix }}
 
       - id: bot
@@ -159,9 +164,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The dev tag sits one commit after the last release, so a module that ignores pre-release tags
+      # (see the README) would derive 1.2.4.dev1+g<sha> here; the pretend version pins the exact build.
       - id: dist
         name: python-package-build
         uses: Kings-Platform/KingsActions/actions/python-package-build@v2
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ steps.version.outputs.python }}
         with:
           python-version: ${{ inputs.python-version }}
           working-directory: ${{ inputs.working-directory }}

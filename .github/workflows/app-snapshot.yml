@@ -5,6 +5,11 @@ name: app-snapshot
 on:
   workflow_call:
     inputs:
+      bump:
+        description: "How the next version is derived from the latest release: patch, minor or major. A dev release of a branch that will become a major (an epic) uses major"
+        required: false
+        type: string
+        default: patch
       tag-prefix:
         description: "Prefix of the dev release tag and release name (e.g. 'v'). Empty = no prefix"
         required: false
@@ -59,6 +64,7 @@ jobs:
       actions: write
     uses: Kings-Platform/KingsActions/.github/workflows/app-dev-release.yml@v2
     with:
+      bump: ${{ inputs.bump }}
       tag-prefix: ${{ inputs.tag-prefix }}
       build-args: ${{ inputs.build-args }}
       plugins: ${{ inputs.plugins }}
