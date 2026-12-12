@@ -2,9 +2,10 @@ name: commit-bot
 description: >
   Sets the bot identity, commits everything that changed (if anything) and pushes the current
   branch. Does nothing when there is nothing to commit. The checkout must be on a branch (not a
-  detached merge ref) with persisted credentials, and the job needs `contents: write`. A push made
-  with the default token does not trigger other workflows, so a workflow that must react to the
-  commit has to be started by another trigger.
+  detached merge ref) with persisted credentials, and the job needs `contents: write`. The push
+  uses whatever token the checkout persisted: to pass a ruleset that requires status checks and to
+  start the workflows that react to the commit, mint the token with `git/bot-token` and give it to
+  the checkout (`token:`). A push made with the default token does neither.
 
 inputs:
   message:

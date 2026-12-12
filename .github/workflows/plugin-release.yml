@@ -54,6 +54,9 @@ on:
       private-names:
         description: "ci: names that must not appear in the plugins (one per line or comma-separated)"
         required: false
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; the release commit and the releases are made as the bot, which may bypass the branch rulesets. Empty = the default token"
+        required: false
     outputs:
       released:
         description: "'true' when at least one plugin was released"
@@ -96,11 +99,21 @@ jobs:
           sha: ${{ github.sha }}
           required: 'false'
 
+      - id: bot
+        name: bot-token
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: read
+
       # Pushes the release commit with the persisted checkout credentials (commit-bot).
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
         if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
         with:
           fetch-depth: 0
+          token: ${{ steps.bot.outputs.token }}
 
       - id: plan
         if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
@@ -152,6 +165,14 @@ jobs:
       matrix:
         plugin: ${{ fromJSON(needs.release.outputs.matrix) }}
     steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: read
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -163,4 +184,4 @@ jobs:
           tag-suffix: -${{ matrix.plugin.suffix }}
           target: ${{ needs.release.outputs.sha }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}

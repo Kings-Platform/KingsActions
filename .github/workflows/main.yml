@@ -49,6 +49,16 @@ jobs:
           sha: ${{ github.sha }}
           required: 'false'
 
+      # Minted straight from the action: the local actions only exist after the checkout.
+      - id: bot
+        if: contains(fromJSON('["major", "minor", "patch"]'), steps.title.outputs.type)
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+
       - id: version
         name: version-bump
         if: contains(fromJSON('["major", "minor", "patch"]'), steps.title.outputs.type)
@@ -68,7 +78,7 @@ jobs:
           tag-prefix: v
           target: ${{ github.sha }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
 
   deploy:
     needs: release
@@ -80,8 +90,17 @@ jobs:
       name: release
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.release.outputs.version }}
     steps:
+      - id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
       # major-tag-move pushes with the persisted checkout credentials.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        with:
+          token: ${{ steps.bot.outputs.token }}
 
       - name: major-tag-move
         uses: ./actions/git/major-tag-move

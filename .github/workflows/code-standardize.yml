@@ -8,6 +8,10 @@ on:
         required: false
         default: '.'
         type: string
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
 
 permissions: {}
 
@@ -17,8 +21,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+
       # Pushes later with the persisted checkout credentials: the commit-bot step.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        with:
+          token: ${{ steps.bot.outputs.token }}
 
       - uses: actions/setup-python@v7
         with:

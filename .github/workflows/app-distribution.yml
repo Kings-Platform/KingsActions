@@ -48,6 +48,10 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
 
 permissions: {}
 
@@ -113,6 +117,14 @@ jobs:
       contents: write
       pull-requests: read
     steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: read
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -136,7 +148,7 @@ jobs:
           target: ${{ github.sha }}
           asset-path: ${{ steps.zip.outputs.zip-path }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
 
       - name: delete-test-tag
         uses: Kings-Platform/KingsActions/actions/git/tag-delete@v2
@@ -144,4 +156,4 @@ jobs:
           version: ${{ needs.validation.outputs.version }}
           test-tag-pattern: ${{ inputs.test-tag-pattern }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}

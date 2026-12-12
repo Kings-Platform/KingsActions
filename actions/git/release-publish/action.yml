@@ -1,7 +1,8 @@
 name: release-publish
 description: >
   Creates (or reuses) the release named <tag-prefix><version><tag-suffix>, fills its notes (given notes or the
-  merged PR body) and uploads an optional asset. Needs GH_TOKEN in the caller's environment.
+  merged PR body) and uploads an optional asset. Needs GH_TOKEN in the caller's environment: the
+  token of `git/bot-token` when a tag ruleset restricts who may create the tag or the release.
 
 inputs:
   version:
