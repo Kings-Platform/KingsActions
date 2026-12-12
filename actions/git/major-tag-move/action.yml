@@ -3,12 +3,20 @@ description: >
   Moves the major tag (version 2.2.0 -> v2) to the current commit (checkout done by the caller).
   The move is a single forced push, so the tag never stops existing on the remote. On a new major
   the tag is created and the previous one stays on its last release. Works the same whatever
-  prefix the exact tag has: the major tag is always vN.
+  prefix the exact tag has: the major tag is always vN. The tagger is the Kings Actions Bot by default.
 
 inputs:
   version:
     description: "Version that was just published, without prefix (e.g. 2.2.0)"
     required: true
+  name:
+    description: Tagger name
+    required: false
+    default: kings-actions-bot[bot]
+  email:
+    description: Tagger email
+    required: false
+    default: 368077650+kings-actions-bot[bot]@users.noreply.github.com
 
 runs:
   using: composite
@@ -18,3 +26,5 @@ runs:
       shell: bash
       env:
         INPUTS_VERSION: ${{ inputs.version }}
+        AUTHOR_NAME: ${{ inputs.name }}
+        AUTHOR_EMAIL: ${{ inputs.email }}

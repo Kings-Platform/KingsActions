@@ -2,7 +2,8 @@ name: tag-create
 description: >
   Creates a tag pointing at the current commit (checkout done by the caller). When the tag
   already exists it is moved with a single forced push, so the tag never stops existing. Needs
-  the `contents: write` permission, and a checkout that keeps the credentials.
+  the `contents: write` permission, and a checkout that keeps the credentials. The tagger is the
+  Kings Actions Bot by default.
 
 inputs:
   tag:
@@ -12,6 +13,14 @@ inputs:
     description: Annotated tag message (empty = "Tag <name>")
     required: false
     default: ''
+  name:
+    description: Tagger name
+    required: false
+    default: kings-actions-bot[bot]
+  email:
+    description: Tagger email
+    required: false
+    default: 368077650+kings-actions-bot[bot]@users.noreply.github.com
 
 runs:
   using: composite
@@ -22,3 +31,5 @@ runs:
       env:
         TAG_NAME: ${{ inputs.tag }}
         TAG_MESSAGE: ${{ inputs.message }}
+        AUTHOR_NAME: ${{ inputs.name }}
+        AUTHOR_EMAIL: ${{ inputs.email }}
