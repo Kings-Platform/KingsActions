@@ -1,0 +1,73 @@
+name: docs-ci
+
+# Checks a repo of Markdown docs without code or network: local links and heading anchors (lychee,
+# offline) and structure (markdownlint-cli2), each job switched by an input.
+
+on:
+  workflow_call:
+    inputs:
+      links:
+        description: "Run the offline link and anchor check"
+        type: boolean
+        default: true
+      lint:
+        description: "Run markdownlint"
+        type: boolean
+        default: true
+      paths:
+        description: "Markdown globs to check, one per line"
+        type: string
+        default: '**/*.md'
+      exclude:
+        description: "Globs to skip, one per line"
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  links:
+    if: inputs.links
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: config
+        uses: Kings-Platform/KingsActions/actions/docs-ci-config@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+
+      # Offline: external URLs are neither requested nor reported, so the job cannot flake on a site.
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: ${{ steps.config.outputs.lychee-args }}
+          failIfEmpty: false
+          jobSummary: false
+          token: ''
+
+  markdownlint:
+    if: inputs.lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Empty config when the repo has its own: markdownlint-cli2 then finds it by itself.
+      - id: config
+        uses: Kings-Platform/KingsActions/actions/docs-ci-config@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0
+        with:
+          config: ${{ steps.config.outputs.markdownlint-config }}
+          globs: ${{ steps.config.outputs.globs }}

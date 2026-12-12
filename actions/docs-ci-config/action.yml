@@ -1,0 +1,39 @@
+name: docs-ci-config
+description: >
+  Resolves the settings of the docs checks from the inputs: the lychee arguments for an offline
+  link check (local links and heading anchors only), the markdownlint globs, and the markdownlint
+  config. The caller's own markdownlint config wins; the default shipped here is used only when
+  the caller has none.
+
+inputs:
+  paths:
+    description: Markdown globs to check, one per line
+    required: false
+    default: '**/*.md'
+  exclude:
+    description: Globs to skip, one per line. Empty = none
+    required: false
+    default: ''
+
+outputs:
+  lychee-args:
+    description: Arguments for lychee, shell-quoted
+    value: ${{ steps.config.outputs.lychee-args }}
+  globs:
+    description: markdownlint globs, one per line, exclusions negated with `!`
+    value: ${{ steps.config.outputs.globs }}
+  markdownlint-config:
+    description: Path of the default markdownlint config; empty when the caller has its own
+    value: ${{ steps.config.outputs.markdownlint-config }}
+
+runs:
+  using: composite
+  steps:
+    - id: config
+      name: Resolve docs check settings
+      run: python3 "${{ github.action_path }}"/docs_ci_config.py
+      shell: bash
+      env:
+        INPUTS_PATHS: ${{ inputs.paths }}
+        INPUTS_EXCLUDE: ${{ inputs.exclude }}
+        DEFAULT_MARKDOWNLINT_CONFIG: ${{ github.action_path }}/markdownlint.jsonc
