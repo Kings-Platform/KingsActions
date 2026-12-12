@@ -1,0 +1,147 @@
+name: ui-snapshot-accept
+
+# Accepts the UI snapshot changes a PR comment lists: regenerates those baselines, proves them with a
+# second run and commits them. Runs only for someone with write access, on a branch of the same repo
+# that is not main, develop or epic/**. The caller triggers it (see README, "UI snapshot tests").
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner label; pin the image the baselines were rendered on (e.g. windows-2025)"
+        required: true
+        type: string
+      setup-command:
+        description: "Shell commands run before the tests (install dependencies, check fonts). Empty = skip"
+        required: false
+        default: ''
+        type: string
+      test-command:
+        description: "Runs the snapshot tests and writes the report; it restricts itself to the ids in $SNAPSHOT_IDS when set"
+        required: true
+        type: string
+      generate-command:
+        description: "Regenerates the baselines; reads $SNAPSHOT_IDS (comma-separated) and $SNAPSHOT_MODE (ids or all)"
+        required: true
+        type: string
+      baselines:
+        description: "Folder of the baseline images; the only path that is ever committed"
+        required: false
+        default: tests/snapshots
+        type: string
+      report:
+        description: "Path of the JSON report the test command writes"
+        required: false
+        default: snapshot-report.json
+        type: string
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; the baselines and the comment are written as the bot, and its push starts CI again. Empty = the default token"
+        required: false
+
+# A queued accept must run: dropping it would lose the user's click.
+concurrency:
+  group: ui-snapshot-accept-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      allowed: ${{ steps.guard.outputs.allowed }}
+      mode: ${{ steps.guard.outputs.mode }}
+      ids: ${{ steps.guard.outputs.ids }}
+      branch: ${{ steps.guard.outputs.branch }}
+      pr-number: ${{ steps.guard.outputs.pr-number }}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - id: guard
+        name: Check who and what is accepting
+        uses: Kings-Platform/KingsActions/actions/snapshot-report@v2
+        with:
+          mode: guard
+
+  accept:
+    needs: guard
+    if: needs.guard.outputs.allowed == 'true'
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: write
+
+      # Pushes later with the persisted checkout credentials: the snapshot-commit step.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        with:
+          token: ${{ steps.bot.outputs.token }}
+          ref: ${{ needs.guard.outputs.branch }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Setup
+        if: inputs.setup-command != ''
+        run: eval "$SETUP_COMMAND"
+        shell: bash
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+
+      - name: Generate the accepted baselines
+        run: eval "$GENERATE_COMMAND"
+        shell: bash
+        env:
+          GENERATE_COMMAND: ${{ inputs.generate-command }}
+          SNAPSHOT_IDS: ${{ needs.guard.outputs.ids }}
+          SNAPSHOT_MODE: ${{ needs.guard.outputs.mode }}
+
+      # The accepted baselines are only kept when a second run matches them.
+      - name: Prove the baselines are stable
+        run: eval "$TEST_COMMAND"
+        shell: bash
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+          SNAPSHOT_IDS: ${{ needs.guard.outputs.ids }}
+          SNAPSHOT_MODE: ${{ needs.guard.outputs.mode }}
+
+      - name: Check the second run
+        uses: Kings-Platform/KingsActions/actions/snapshot-report@v2
+        with:
+          mode: verify
+          report: ${{ inputs.report }}
+          expected-ids: ${{ needs.guard.outputs.ids }}
+
+      - id: commit
+        name: Commit the baselines
+        uses: Kings-Platform/KingsActions/actions/snapshot-commit@v2
+        with:
+          baselines: ${{ inputs.baselines }}
+          message: "chore: accept UI snapshot changes"
+
+      - name: Close the comment
+        uses: Kings-Platform/KingsActions/actions/snapshot-report@v2
+        with:
+          mode: accepted
+          github-token: ${{ steps.bot.outputs.token }}
+          pr-number: ${{ needs.guard.outputs.pr-number }}
+          accepted-ids: ${{ needs.guard.outputs.ids }}
+          commit-sha: ${{ steps.commit.outputs.sha }}
+          commit-changed: ${{ steps.commit.outputs.changed }}
+          accept-label: ${{ github.event.label.name }}
