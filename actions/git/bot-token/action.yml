@@ -1,0 +1,48 @@
+name: bot-token
+description: >
+  Mints an installation token for the Kings Actions Bot GitHub App and returns it as `token`. A
+  push or a release made with it passes the branch rulesets the bot may bypass, and a push made
+  with it starts the required checks (a push made with the default token never does). When no
+  private key is given it returns `fallback-token` instead, so a caller that has not set the bot
+  up yet keeps working with the default token. Mint it before the checkout that pushes and pass
+  it as the checkout `token`, or as `GH_TOKEN` for `gh` and the release actions. The token is
+  revoked when the job ends.
+
+inputs:
+  app-id:
+    description: Client ID of the GitHub App (an organization variable). Empty = use the fallback token
+    required: false
+    default: ''
+  private-key:
+    description: Private key of the GitHub App. Empty = use the fallback token
+    required: false
+    default: ''
+  fallback-token:
+    description: Token returned when the App is not configured
+    required: false
+    default: ${{ github.token }}
+  contents:
+    description: "Permission on repository contents the token asks for: read or write. Narrower than the App's own grant"
+    required: false
+    default: write
+  pull-requests:
+    description: "Permission on pull requests the token asks for: read or write. Empty = none"
+    required: false
+    default: ''
+
+outputs:
+  token:
+    description: The App installation token, or the fallback token
+    value: ${{ steps.app.outputs.token || inputs.fallback-token }}
+
+runs:
+  using: composite
+  steps:
+    - id: app
+      if: inputs.private-key != '' && inputs.app-id != ''
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-contents: ${{ inputs.contents }}
+        permission-pull-requests: ${{ inputs.pull-requests }}

@@ -74,6 +74,10 @@ on:
         description: "ci: build the package once (no publish) to catch packaging errors"
         type: boolean
         default: false
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
     outputs:
       released:
         description: "'true' when a release was made (or reused) and the package was built"
@@ -133,6 +137,15 @@ jobs:
           sha: ${{ github.sha }}
           required: 'false'
 
+      - id: bot
+        name: bot-token
+        if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          app-id: ${{ vars.KINGS_ACTIONS_BOT_APP_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: read
+
       # version-bump lists the remote tags with the persisted checkout credentials.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
         if: contains(fromJSON('["major", "minor", "patch"]'), inputs.release-type || steps.title.outputs.type)
@@ -156,7 +169,7 @@ jobs:
           tag-prefix: ${{ inputs.tag-prefix }}
           target: ${{ github.sha }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
 
       # The tag must exist before the build: a git-versioned backend reads the version from it.
       - uses: actions/checkout@v7
@@ -179,6 +192,6 @@ jobs:
         if: steps.version.outcome == 'success'
         run: gh release upload "$TAG" "$DIST_DIR"/* --clobber
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           TAG: ${{ inputs.tag-prefix }}${{ steps.version.outputs.version }}
           DIST_DIR: ${{ steps.dist.outputs.dist-dir }}

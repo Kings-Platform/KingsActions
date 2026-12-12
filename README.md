@@ -73,10 +73,43 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/publish-release.yml@v2
     with:
       tag-prefix: v
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 ```
 
 Permissions propagate from the caller to the reusable workflow, never the other way around: a
 reusable workflow can only use what the caller's workflow granted.
+
+### Writing as the Kings Actions Bot
+
+Branches such as `main`, `develop` and `epic/**` are protected by rulesets that require status
+checks, and only the **Kings Actions Bot** GitHub App may bypass them. Every workflow here that
+writes to the repo (pushes a commit, creates a tag or a release, opens a PR) does it with a token
+minted from that App by [`git/bot-token`](actions/git/bot-token/action.yml), for two reasons:
+
+- A push made with the default `GITHUB_TOKEN` is rejected by those rulesets.
+- A push or a PR made with `GITHUB_TOKEN` never starts other workflows, so the required checks of
+  a bot commit would stay pending forever. An App token starts them.
+
+The App id is the organization variable `KINGS_ACTIONS_BOT_APP_ID` (variables resolve from the
+caller). A reusable workflow does not see the caller's secrets, so the caller passes the private key
+as the optional secret `actions-bot-private-key`:
+
+```yaml
+# <consumer>/.github/workflows/release.yml
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-release.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+The secret is optional on `app-distribution`, `app-snapshot`, `code-standardize`, `plugin-release`,
+`pr-release`, `publish-release` and `python-module-release`. Without it they fall back to the
+default token and behave as before, so existing callers keep working but hit the rulesets. The
+token is minted only in the jobs that write, with the narrowest permissions they need, and is
+revoked when the job ends. This repo's own `main.yml` uses `secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY`
+directly.
 
 ## Versioning
 
@@ -315,15 +348,19 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/commit-bot/action.yml">git/commit-bot</a></td>
-    <td>Sets the bot identity, commits what changed and pushes.</td>
+    <td>Sets the bot identity, commits what changed and pushes with the checkout's credentials (the checkout must carry the <a href="actions/git/bot-token/action.yml">git/bot-token</a> token).</td>
+  </tr>
+  <tr>
+    <td><a href="actions/git/bot-token/action.yml">git/bot-token</a></td>
+    <td>Mints a Kings Actions Bot installation token (default token when no private key is given). See <a href="#writing-as-the-kings-actions-bot">Writing as the Kings Actions Bot</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
-    <td>Creates or reuses a release, fills its notes and uploads an optional asset.</td>
+    <td>Creates or reuses a release, fills its notes and uploads an optional asset. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
-    <td>Moves the major tag (<code>v2</code>) to the published version with a single forced push.</td>
+    <td>Moves the major tag (<code>v2</code>) to the published version with a single forced push, with the checkout's credentials.</td>
   </tr>
   <tr>
     <td><a href="actions/build/action.yml">build</a></td>
@@ -572,9 +609,12 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
 | `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
-`pr-release` opens a PR with `GITHUB_TOKEN`: the repo setting **Settings → Actions → General →
-Allow GitHub Actions to create and approve pull requests** must be on. Commits pushed by
-`commit-bot` with the default token do not trigger other workflows.
+All three take the optional secret `actions-bot-private-key` (see [Writing as the Kings Actions
+Bot](#writing-as-the-kings-actions-bot)). With it, `pr-release` opens the PR as the bot, so the PR's
+checks run and the repo setting **Allow GitHub Actions to create and approve pull requests** is not
+needed (and the caller grants `pull-requests: write` only for the fallback). Without it the workflow
+uses `GITHUB_TOKEN`: that setting must be on, and commits and PRs it creates do not trigger other
+workflows (a `[skip ci]` commit by `code-standardize` never does).
 
 ### Example: build and release a Windows app
 
@@ -605,6 +645,8 @@ jobs:
       include-data-dir: '{entry}/assets={entry}/assets'
       include-package-data: tzdata
       extra-args: '--include-module=my_plugin'
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 ```
 
 | Input | Default | What it does |
@@ -731,6 +773,8 @@ jobs:
     #   tag-prefix: v          # default: tags without prefix (1.0.0)
     #   working-directory: .
     #   release-type: minor    # manual run only
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
   deploy:
     needs: release
@@ -888,10 +932,12 @@ jobs:
         kings-swift=swift
       release-type: ${{ inputs.release-type }}
       plugins: ${{ inputs.plugins }}
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 ```
 
 > [!NOTE]
-> `ci` runs `plugin-ci` first, so `strict`, `python-tests` and the optional `private-names` secret are also inputs of the release (same defaults). The `release` job pushes one bot commit (`[skip ci]`) to `main` with the new `plugin.json` versions and `RELEASES.md`, and tags that commit. Branch protection must let the Actions token push to `main`. A plugin changed by the push without a suffix fails the run.
+> `ci` runs `plugin-ci` first, so `strict`, `python-tests` and the optional `private-names` secret are also inputs of the release (same defaults). The `release` job pushes one bot commit (`[skip ci]`) to `main` with the new `plugin.json` versions and `RELEASES.md`, and tags that commit. The push is made as the Kings Actions Bot (pass `actions-bot-private-key`, see [Writing as the Kings Actions Bot](#writing-as-the-kings-actions-bot)); without it the default token is used, and a ruleset that requires status checks on `main` rejects it. A plugin changed by the push without a suffix fails the run.
 
 ```yaml
 # <consumer>/.github/workflows/eval.yml
