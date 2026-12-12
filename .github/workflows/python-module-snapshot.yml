@@ -1,0 +1,175 @@
+name: python-module-snapshot
+
+# Delivery graph: ci -> snapshot (the caller adds deploy). Run it by hand (workflow_dispatch) on any
+# branch to get a dev build of the module.
+#   ci        python-module-ci on the dispatched commit; a failing check never builds.
+#   snapshot  computes X.Y.Z-dev.N (X.Y.Z = latest release tag plus one patch, N = run number),
+#             tags the commit and creates a GitHub pre-release with it, builds the package from that
+#             tag (the PEP 440 form X.Y.Z.devN must match the built files), attaches the files to the
+#             pre-release and uploads the `python-dist` artifact.
+#
+# There is no deploy job here: PyPI trusted publishing does not work from a reusable workflow, so
+# the caller adds it (see the README) and downloads `python-dist`.
+
+on:
+  workflow_call:
+    inputs:
+      tag-prefix:
+        description: "Prefix of the release tags and of the pre-release tag (e.g. 'v'). Empty = tags like 1.0.0"
+        type: string
+        default: ''
+      python-version:
+        type: string
+        default: '3.13'
+      working-directory:
+        description: "Folder of the Python project (where pyproject.toml lives)"
+        type: string
+        default: '.'
+      python-versions:
+        description: "ci: JSON list of Python versions"
+        type: string
+        default: '["3.13"]'
+      os:
+        description: "ci: JSON list of runners"
+        type: string
+        default: '["ubuntu-latest"]'
+      ruff:
+        description: "ci: run `ruff check` and `ruff format --check`"
+        type: boolean
+        default: false
+      ruff-version:
+        type: string
+        default: '0.17.7'
+      install:
+        description: "ci: pip install target of the project; empty = skip"
+        type: string
+        default: '.[test]'
+      requirements:
+        type: string
+        default: ''
+      runner:
+        description: "ci: auto | pytest | unittest"
+        type: string
+        default: auto
+      tests-dir:
+        type: string
+        default: tests
+      pattern:
+        type: string
+        default: 'test*.py'
+      pytest-args:
+        type: string
+        default: ''
+      qt:
+        description: "ci: Qt tests: Qt runtime libraries on Linux and the offscreen platform"
+        type: boolean
+        default: false
+      artifacts:
+        description: "ci: glob of files uploaded when the tests fail"
+        type: string
+        default: ''
+      build-check:
+        description: "ci: build the package once (no publish) to catch packaging errors"
+        type: boolean
+        default: false
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; the tag and the pre-release are made as the bot, which may bypass the tag rulesets. Empty = the default token"
+        required: false
+    outputs:
+      version:
+        description: Pre-release version, SemVer (X.Y.Z-dev.N)
+        value: ${{ jobs.snapshot.outputs.version }}
+      tag:
+        description: Pre-release tag, with the prefix
+        value: ${{ jobs.snapshot.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-ci.yml@v2
+    with:
+      python-versions: ${{ inputs.python-versions }}
+      os: ${{ inputs.os }}
+      working-directory: ${{ inputs.working-directory }}
+      ruff: ${{ inputs.ruff }}
+      ruff-version: ${{ inputs.ruff-version }}
+      install: ${{ inputs.install }}
+      requirements: ${{ inputs.requirements }}
+      runner: ${{ inputs.runner }}
+      tests-dir: ${{ inputs.tests-dir }}
+      pattern: ${{ inputs.pattern }}
+      pytest-args: ${{ inputs.pytest-args }}
+      qt: ${{ inputs.qt }}
+      artifacts: ${{ inputs.artifacts }}
+      build-check: ${{ inputs.build-check }}
+
+  snapshot:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.tag }}
+      tag: ${{ format('{0}{1}', inputs.tag-prefix, steps.version.outputs.tag) }}
+    steps:
+      # snapshot-version lists the tags: all of them locally, or the remote's when there are none.
+      - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
+        with:
+          fetch-depth: 0
+
+      - id: version
+        name: snapshot-version
+        uses: Kings-Platform/KingsActions/actions/snapshot-version@v2
+        with:
+          source: tags
+          tag-prefix: ${{ inputs.tag-prefix }}
+
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+
+      # Creates the tag on the dispatched commit (not on the default branch tip) and the release.
+      - name: release-publish
+        uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
+        with:
+          version: ${{ steps.version.outputs.tag }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          prerelease: 'true'
+          target: ${{ github.sha }}
+          notes: |
+            Dev build, not a release.
+
+            - Branch: `${{ github.ref_name }}`
+            - Commit: `${{ github.sha }}`
+            - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+
+      # The tag must exist before the build: a git-versioned backend reads the version from it.
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag-prefix }}${{ steps.version.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: dist
+        name: python-package-build
+        uses: Kings-Platform/KingsActions/actions/python-package-build@v2
+        with:
+          python-version: ${{ inputs.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          expected-version: ${{ steps.version.outputs.python }}
+
+      - name: Attach to the pre-release
+        run: gh release upload "$TAG" "$DIST_DIR"/* --clobber
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          TAG: ${{ inputs.tag-prefix }}${{ steps.version.outputs.tag }}
+          DIST_DIR: ${{ steps.dist.outputs.dist-dir }}

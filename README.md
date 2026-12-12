@@ -20,6 +20,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Standards](#standards)
 - [How to consume](#how-to-consume)
 - [Versioning](#versioning)
+  - [Pre-release versions](#pre-release-versions)
 - [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
@@ -184,6 +185,28 @@ jobs:
     #   pattern: '^(?P<type>MAJOR|MINOR|PATCH|NO-VER): \S'  # needs the named group `type`
 ```
 
+### Pre-release versions
+
+A dev build (a branch snapshot, a manual run) is versioned `X.Y.Z-dev.N`:
+
+| Part | Meaning |
+|---|---|
+| `X.Y.Z` | The **next** version: the latest release plus one patch (`0.0.1` when nothing was released). Never the current one |
+| `N` | `GITHUB_RUN_NUMBER`, which only grows per workflow, so the highest `N` is the latest build |
+
+It is a SemVer pre-release, which is why it is the standard: npm, SPM, Cargo and Go read it as is,
+and PEP 440 normalizes it to `X.Y.Z.devN` (what the Python tools and PyPI show). It always sorts
+after the last release and before the next one (`1.2.3` < `1.2.4-dev.5` < `1.2.4`), and
+[`check-version`](actions/check-version/action.yml), [`version-bump`](actions/version-bump/action.yml)
+and the release workflows ignore it, because they recognize `x.y.z` only. Where only numbers are
+accepted (the Windows file version, the Apple `CFBundleVersion`) use the numeric form `X.Y.Z.N`.
+
+[`snapshot-version`](actions/snapshot-version/action.yml) builds all of them: `tag` (`X.Y.Z-dev.N`),
+`python` (`X.Y.Z.devN`), `numeric` (`X.Y.Z.N`), `next` and `version` (the latest release). Its input
+`source` picks the base: `pyproject` (the static `project.version`), `tags` (the highest release
+tag, ignoring pre-release and suffixed tags) or `auto` (pyproject when it has a static version, the
+tags otherwise).
+
 ## Migrating from v1
 
 Breaking changes for consumers that move from `@v1` to `@v2`:
@@ -252,7 +275,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
-    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>x.y.z.&lt;run&gt;-SNAPSHOT</code>, to validate a branch without releasing.</td>
+    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
@@ -293,6 +316,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href=".github/workflows/python-module-release.yml">python-module-release</a></td>
     <td>Runs <code>python-module-ci</code>, then reads the release type, tags and publishes the GitHub Release, builds the package from that tag, checks its version, attaches the files to the release and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#python-modules">Python modules</a>).</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/python-module-snapshot.yml">python-module-snapshot</a></td>
+    <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. Never published to PyPI: consumers install it from the pre-release (see <a href="#snapshot">Python modules</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
@@ -409,7 +436,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/snapshot-version/action.yml">snapshot-version</a></td>
-    <td>Builds the snapshot tag <code>x.y.z.&lt;run&gt;-SNAPSHOT</code> from the pyproject.toml version.</td>
+    <td>Builds the pre-release version <code>X.Y.Z-dev.&lt;run&gt;</code> (X.Y.Z = the next version) from the pyproject.toml version or the release tags, plus its PEP 440 and all-numeric forms. See <a href="#pre-release-versions">Pre-release versions</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/to-zip/action.yml">to-zip</a></td>
@@ -656,7 +683,7 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 
 | Workflow | Caller permissions | Inputs |
 |---|---|---|
-| `app-snapshot` | `contents: write`, `actions: write` | Same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `x.y.z.<run>-SNAPSHOT` on the triggering commit |
+| `app-snapshot` | `contents: write`, `actions: write` | Same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
 | `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
@@ -736,6 +763,7 @@ cancels a release in flight; where the group sits differs:
 | `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
+| `python-module-snapshot` | none: a manual run, and the run number keeps each pre-release unique | n/a |
 
 GitHub also accepts `queue: max` there (consecutive runs wait in order instead of a pending one
 being replaced), but actionlint 1.7.12 rejects the key, so it is not used yet. Every `deploy`
@@ -755,6 +783,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `main` (this repo) | `ci` ([`validate`](.github/workflows/validate.yml)) → `release` → `deploy` (`major-tag-move`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
+| `python-module-snapshot` | `ci` → `snapshot` (tag, pre-release, package); no PyPI deploy |
 | `publish-release`, `app-distribution`, `app-snapshot`, `pr-release` | Not on the standard yet: they are the app flow (check, build and publish in one job, or a release branch), a separate decision |
 
 The nested `ci` call runs on the same commit and counts toward the caller's check names
@@ -888,7 +917,7 @@ the bot token: that is why only people with write access can start it.
 
 ## Python modules
 
-Two reusable workflows cover a Python package that is released to GitHub (and PyPI) by tag: nothing
+Three reusable workflows cover a Python package that is released to GitHub (and PyPI) by tag: nothing
 in them is specific to one project, and Qt is optional (`qt: true` for PyQt6/PySide6 tests).
 
 ### CI
@@ -991,6 +1020,44 @@ PyPI trusted publisher (project settings, Publishing, GitHub), the values are th
 | Environment name | `pypi` (the `environment:` of the job; create it in the repo settings, optionally with required reviewers) |
 
 For a new project, create it as a *pending publisher* on PyPI, so the first release creates the project.
+
+### Snapshot
+
+`python-module-snapshot` delivers a dev build of any branch: `ci` → `snapshot`, plus the caller's
+`deploy`. The caller triggers it with `workflow_dispatch`; it takes the same inputs as the release
+(minus `release-type`). The `snapshot` job reads the highest release tag, adds one patch and the
+run number (`1.2.3` released gives `1.2.4-dev.17`, see [Pre-release versions](#pre-release-versions)),
+creates that tag on the dispatched commit and a GitHub **pre-release**, builds the package **from
+the tag**, fails when the built files do not carry `1.2.4.dev17` (the PEP 440 form), attaches them to
+the pre-release and uploads them as `python-dist`. The package version must therefore come from the
+git tag (hatch-vcs, setuptools-scm); a static `version` in `pyproject.toml` fails the check. Outputs:
+`version` (`1.2.4-dev.17`) and `tag` (with the prefix).
+
+```yaml
+# <consumer>/.github/workflows/snapshot.yml
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  snapshot:
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-snapshot.yml@v2
+    permissions:
+      contents: write
+    # with: the same as python-module-release (tag-prefix, working-directory, ruff, qt, ...)
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+
+```
+
+Snapshots are not published to PyPI: the PyPI index stays with real releases. A consumer installs a
+snapshot straight from the GitHub pre-release, either the attached wheel or the tag:
+
+```bash
+pip install "<package> @ https://github.com/<owner>/<repo>/releases/download/1.2.4-dev.17/<package>-1.2.4.dev17-py3-none-any.whl"
+pip install "<package> @ git+https://github.com/<owner>/<repo>@1.2.4-dev.17"
+```
 
 ## Script repositories
 

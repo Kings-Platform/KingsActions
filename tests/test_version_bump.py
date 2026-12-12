@@ -35,8 +35,8 @@ class LatestReleasedVersionTests(unittest.TestCase):
     def test_empty_prefix_accepts_bare_versions(self):
         self.assertEqual(self.latest(releases("3.1.4", "1.0.0"), prefix=""), (3, 1, 4))
 
-    def test_ignores_major_tags_and_snapshots(self):
-        result = releases("v9", "v1", "v5.0.0-SNAPSHOT", "v1.0.0-rc1", "v1.2.3")
+    def test_ignores_major_tags_and_dev_pre_releases(self):
+        result = releases("v9", "v1", "v5.0.1-dev.12", "v1.0.0-rc1", "v1.2.3")
         self.assertEqual(self.latest(result), (1, 2, 3))
 
     def test_gh_failure_exits(self):
@@ -66,7 +66,7 @@ LS_REMOTE = "\n".join([
     "ddd444\trefs/tags/v2",
     "ccc333\trefs/tags/v1^{}",
     "eee555\trefs/tags/v2.0.0",
-    "eee555\trefs/tags/v2.0.0-SNAPSHOT",
+    "eee555\trefs/tags/v2.0.1-dev.7",
 ])
 
 
