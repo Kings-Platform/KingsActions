@@ -29,9 +29,13 @@
 - Mover a major com um único `git tag -fa vN` + `git push -f origin vN`. **Nunca** apagar e recriar: abre uma janela em que os consumidores quebram.
 - A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
   `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O check
-  `pr-title-check` barra título sem tipo. O merge é **squash** (o assunto do commit é o título); o
-  `main.yml` lê o tipo, calcula a versão a partir da última release publicada, cria `vX.Y.Z` no commit
-  do merge e move a major.
+  `pr-title-check` barra título sem tipo. O merge é **squash** (o assunto do commit é o título).
+- O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` (padrão em "Delivery graph standard" do README):
+  - `ci`: o `validate.yml` no commit do merge; `release` tem `needs: ci`.
+  - `release`: lê o tipo do assunto do commit (`pr-title-check` com `required: 'false'`); com `none` ou sem tipo termina verde com `released: false`. Senão calcula a versão a partir da última release publicada e cria `vX.Y.Z` + a GitHub Release no commit do merge.
+  - `deploy` (só se `released`): move a major (`git/major-tag-move`), no environment `release`.
+  - O workflow inteiro usa o grupo de `concurrency` `release` (`cancel-in-progress: false`), pra dois merges seguidos não calcularem a mesma versão.
+- O que escreve no repo (tag, release, push) usa o token do **Kings Actions Bot** (GitHub App, `actions/create-github-app-token` aqui, `git/bot-token` nos reusable workflows; chave em `KINGS_ACTIONS_BOT_PRIVATE_KEY`, client id na variável `KINGS_ACTIONS_BOT_CLIENT_ID`): o `GITHUB_TOKEN` não passa os rulesets de branch nem dispara os checks do commit.
 - A versão **não** está no `pyproject.toml` (`dynamic`): a fonte da verdade é a última tag de release.
 
 ## Git
@@ -45,5 +49,6 @@
 
 - `freeze-exact-version-tags`: `v*.*.*` não pode ser apagada nem movida — nem por admin.
 - `no-delete-major-tags`: `v*` não pode ser apagada; mover a major continua livre pro workflow de release.
-- Travar também o movimento da major exige um ator com bypass (deploy key ou GitHub App próprio): o
-  GitHub não aceita o app do Actions como bypass em repo de org.
+- Travar também o movimento da major exige um ator com bypass: o app padrão do Actions não pode ser
+  bypass em repo de org, então só o Kings Actions Bot (token do `deploy`) poderia ser. Hoje a major
+  fica livre pra mover.
