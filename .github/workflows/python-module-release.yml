@@ -119,6 +119,7 @@ jobs:
     concurrency:
       group: python-module-release-${{ github.repository }}
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
       pull-requests: read

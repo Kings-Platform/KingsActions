@@ -11,11 +11,11 @@ on:
     branches: [main]
 
 # Two merges in a row would otherwise compute the next version from the same latest release.
-# `queue: max` (runs wait in order instead of a pending one being replaced) is valid on GitHub but
-# actionlint 1.7.12 rejects it, so only one pending run is kept for now.
+# `queue: max` makes runs wait in order instead of a pending one being replaced.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 

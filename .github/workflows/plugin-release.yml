@@ -82,6 +82,7 @@ jobs:
     concurrency:
       group: plugin-release-${{ github.repository }}
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
       pull-requests: read
@@ -157,10 +158,10 @@ jobs:
       name: ${{ inputs.environment }}
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ matrix.plugin.version }}-${{ matrix.plugin.suffix }}
     # One group per plugin: a matrix shares the job, and a single group would keep only one pending plugin.
-    # `queue: max` is valid on GitHub but actionlint 1.7.12 rejects it, so one pending run is kept.
     concurrency:
       group: plugin-deploy-${{ github.repository }}-${{ matrix.plugin.suffix }}
       cancel-in-progress: false
+      queue: max
     strategy:
       matrix:
         plugin: ${{ fromJSON(needs.release.outputs.matrix) }}
