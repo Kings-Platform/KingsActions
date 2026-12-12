@@ -151,7 +151,6 @@ jobs:
 
       - name: Fail on pending changes
         if: steps.report.outputs.outcome == 'changed' || (steps.report.outputs.outcome == 'new' && env.SAME_REPO != 'true')
-        run: |
-          echo "::error::UI snapshots differ from the baselines. See the job summary and the PR comment; tick the accept checkbox (or add the snapshots:accept label) to accept them."
-          exit 1
-        shell: bash
+        uses: Kings-Platform/KingsActions/actions/snapshot-report@v2
+        with:
+          mode: pending

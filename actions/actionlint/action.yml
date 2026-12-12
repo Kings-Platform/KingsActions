@@ -1,0 +1,17 @@
+name: actionlint
+description: Downloads actionlint (pinned) and lints the workflows of the repository. Expects a checkout.
+
+inputs:
+  version:
+    description: actionlint version to install
+    required: false
+    default: '1.7.12'
+
+runs:
+  using: composite
+  steps:
+    - name: Run actionlint
+      run: bash "$GITHUB_ACTION_PATH/run_actionlint.sh"
+      shell: bash
+      env:
+        ACTIONLINT_VERSION: ${{ inputs.version }}
