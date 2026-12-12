@@ -1,0 +1,76 @@
+name: docs-eval
+description: >
+  Answers the eval cases of a docs repository with the Claude Code CLI, reading only the repo's files,
+  and judges each answer against the points it must state. Writes a Markdown table to the job summary
+  and a JSON result to `output-dir`. Spends API credit: needs ANTHROPIC_API_KEY or
+  CLAUDE_CODE_OAUTH_TOKEN in the caller's environment, the Claude Code CLI on PATH and PyYAML.
+
+inputs:
+  cases-dir:
+    description: Directory with the case files (`*.yaml`), relative to the repo root
+    required: false
+    default: evals
+  model:
+    description: Model that answers the questions
+    required: false
+    default: haiku
+  judge-model:
+    description: Model that judges the answers
+    required: false
+    default: haiku
+  runs:
+    description: Answer-and-judge runs per case
+    required: false
+    default: '3'
+  min-pass:
+    description: Passing runs a case needs
+    required: false
+    default: '2'
+  parallel:
+    description: Cases evaluated at the same time
+    required: false
+    default: '4'
+  changed-only:
+    description: "'true' runs only the cases whose sources or case file changed since `base-sha`"
+    required: false
+    default: 'true'
+  base-sha:
+    description: "Commit to diff against for `changed-only` (the PR base). Empty = run every case"
+    required: false
+    default: ''
+  max-cost-usd:
+    description: Hard cost ceiling in USD
+    required: false
+    default: '2'
+  fail-on-error:
+    description: "'true' makes a failed case or the cost ceiling fail the step; otherwise they are only reported"
+    required: false
+    default: 'false'
+  timeout-seconds:
+    description: Timeout of each Claude call
+    required: false
+    default: '300'
+  output-dir:
+    description: Where the JSON result is written
+    required: false
+    default: docs-eval-report
+
+runs:
+  using: composite
+  steps:
+    - name: Run docs eval
+      run: python3 "${{ github.action_path }}"/docs_eval.py
+      shell: bash
+      env:
+        EVAL_CASES_DIR: ${{ inputs.cases-dir }}
+        EVAL_MODEL: ${{ inputs.model }}
+        EVAL_JUDGE_MODEL: ${{ inputs.judge-model }}
+        EVAL_RUNS: ${{ inputs.runs }}
+        EVAL_MIN_PASS: ${{ inputs.min-pass }}
+        EVAL_PARALLEL: ${{ inputs.parallel }}
+        EVAL_CHANGED_ONLY: ${{ inputs.changed-only }}
+        EVAL_BASE_SHA: ${{ inputs.base-sha }}
+        EVAL_MAX_COST: ${{ inputs.max-cost-usd }}
+        EVAL_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        EVAL_TIMEOUT: ${{ inputs.timeout-seconds }}
+        EVAL_OUTPUT_DIR: ${{ inputs.output-dir }}

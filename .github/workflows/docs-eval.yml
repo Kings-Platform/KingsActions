@@ -1,0 +1,113 @@
+name: docs-eval
+
+# Has Claude answer the eval cases of a docs repository from its own files and judges the answers,
+# which spends API credit. Nothing here triggers it: the caller decides, typically a pull_request.
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: Model that answers the questions ('sonnet' is the stronger, costlier option)
+        required: false
+        type: string
+        default: haiku
+      judge-model:
+        description: Model that judges the answers
+        required: false
+        type: string
+        default: haiku
+      runs:
+        description: Answer-and-judge runs per case
+        required: false
+        type: string
+        default: '3'
+      min-pass:
+        description: Passing runs a case needs
+        required: false
+        type: string
+        default: '2'
+      parallel:
+        description: Cases evaluated at the same time
+        required: false
+        type: string
+        default: '4'
+      cases-dir:
+        description: Directory with the case files (`*.yaml`), relative to the repo root
+        required: false
+        type: string
+        default: evals
+      changed-only:
+        description: On a pull request, run only the cases whose sources or case file changed
+        required: false
+        type: boolean
+        default: true
+      max-cost-usd:
+        description: Hard cost ceiling in USD
+        required: false
+        type: string
+        default: '2'
+      fail-on-error:
+        description: Fail the job when a case fails or the cost ceiling is reached (otherwise only report)
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      anthropic-api-key:
+        description: Anthropic API key (this or claude-code-oauth-token)
+        required: false
+      claude-code-oauth-token:
+        description: Claude Code OAuth token (this or anthropic-api-key)
+        required: false
+
+permissions: {}
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Full history: changed-only diffs against the PR base commit.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      # The CLI is the tool under use, not a project dependency, so there is no lockfile to pin it in.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code  # zizmor: ignore[adhoc-packages]
+
+      - uses: Kings-Platform/KingsActions/actions/docs-eval@v2
+        with:
+          cases-dir: ${{ inputs.cases-dir }}
+          model: ${{ inputs.model }}
+          judge-model: ${{ inputs.judge-model }}
+          runs: ${{ inputs.runs }}
+          min-pass: ${{ inputs.min-pass }}
+          parallel: ${{ inputs.parallel }}
+          changed-only: ${{ inputs.changed-only }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          max-cost-usd: ${{ inputs.max-cost-usd }}
+          fail-on-error: ${{ inputs.fail-on-error }}
+          output-dir: ${{ runner.temp }}/docs-eval-report
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: docs-eval-report
+          path: ${{ runner.temp }}/docs-eval-report
+          if-no-files-found: ignore
