@@ -1,0 +1,101 @@
+name: snapshot-report
+description: >
+  Works on the JSON report a UI snapshot test run writes (version 1: baselines folder and a list of
+  stories, each `same`, `new`, `changed` or `error`, with expected, obtained and diff image paths).
+  `classify` reads it, writes the outputs and the step summary; `verify` fails unless every story is
+  `same`; `publish` uploads the images to the orphan branch `snapshots-preview` and creates or
+  updates the sticky PR comment (marked `<!-- ui-snapshot -->`) and, optionally, adds a label;
+  `guard` decides whether the accept flow may run for the triggering event; `accepted` rewrites the
+  sticky comment after the baselines were committed and removes the accept label. It does not know
+  the test framework. Run Python first with actions/setup-python (the step calls `python`).
+
+inputs:
+  mode:
+    description: classify, verify, publish, guard or accepted
+    required: true
+  report:
+    description: Path of the report JSON, relative to the repo root
+    required: false
+    default: snapshot-report.json
+  github-token:
+    description: Token that writes the comment, label and preview branch (pull-requests:write, contents:write); guard needs read access
+    required: false
+    default: ${{ github.token }}
+  pr-number:
+    description: Pull request number
+    required: false
+    default: ${{ github.event.pull_request.number || github.event.issue.number }}
+  test-outcome:
+    description: "Outcome of the test step, quoted in the error when the report is missing"
+    required: false
+    default: ''
+  expected-ids:
+    description: "verify: comma-separated ids the report must contain"
+    required: false
+    default: ''
+  new-label:
+    description: "publish: label added when only new stories were found. Empty = none"
+    required: false
+    default: ''
+  accepted-ids:
+    description: "accepted: comma-separated ids that were accepted. Empty = all"
+    required: false
+    default: ''
+  commit-sha:
+    description: "accepted: commit that holds the new baselines"
+    required: false
+    default: ''
+  commit-changed:
+    description: "accepted: 'true' when the commit changed anything"
+    required: false
+    default: 'true'
+  accept-label:
+    description: "accepted: label to remove from the PR. Empty = none"
+    required: false
+    default: ''
+
+outputs:
+  outcome:
+    description: "classify: same, new or changed"
+    value: ${{ steps.run.outputs.outcome }}
+  new-ids:
+    description: "classify: comma-separated ids of the new stories"
+    value: ${{ steps.run.outputs.new-ids }}
+  changed-ids:
+    description: "classify: comma-separated ids of the changed and error stories"
+    value: ${{ steps.run.outputs.changed-ids }}
+  artifact-paths:
+    description: "classify: the report and the images of the stories that are not `same`, one path per line"
+    value: ${{ steps.run.outputs.artifact-paths }}
+  allowed:
+    description: "guard: 'true' when the accept flow may run"
+    value: ${{ steps.run.outputs.allowed }}
+  mode:
+    description: "guard: ids or all"
+    value: ${{ steps.run.outputs.mode }}
+  ids:
+    description: "guard: comma-separated ids to regenerate (empty with mode all)"
+    value: ${{ steps.run.outputs.ids }}
+  branch:
+    description: "guard: head branch of the PR"
+    value: ${{ steps.run.outputs.branch }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Snapshot report (${{ inputs.mode }})
+      run: python "${{ github.action_path }}"/snapshot_report.py "$MODE"
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        REPORT: ${{ inputs.report }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        TEST_OUTCOME: ${{ inputs.test-outcome }}
+        EXPECTED_IDS: ${{ inputs.expected-ids }}
+        NEW_LABEL: ${{ inputs.new-label }}
+        ACCEPTED_IDS: ${{ inputs.accepted-ids }}
+        COMMIT_SHA: ${{ inputs.commit-sha }}
+        COMMIT_CHANGED: ${{ inputs.commit-changed }}
+        ACCEPT_LABEL: ${{ inputs.accept-label }}

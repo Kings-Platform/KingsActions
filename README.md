@@ -24,6 +24,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Migrating from v1](#migrating-from-v1)
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
+- [UI snapshot tests](#ui-snapshot-tests)
 - [Python modules](#python-modules)
 - [Script repositories](#script-repositories)
 - [Claude Code plugins](#claude-code-plugins)
@@ -325,6 +326,14 @@ consumer, never directly in a production repo.
     <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>shell-unit-test</code>, <code>python-check</code> and <code>node-unit-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/ui-snapshot.yml">ui-snapshot</a></td>
+    <td>Runs the UI snapshot tests of a PR and reads their JSON report: new images become baselines automatically (proved by a second run), changed ones fail the job and wait for an accept checkbox in a sticky PR comment. See <a href="#ui-snapshot-tests">UI snapshot tests</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/ui-snapshot-accept.yml">ui-snapshot-accept</a></td>
+    <td>Accepts the changes listed in the sticky comment (or every image, with the <code>snapshots:all</code> label): checks who asks and which branch, regenerates the baselines, proves them with a second run and commits them as the bot.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/workflow-audit.yml">workflow-audit</a></td>
     <td>Audits the repo's workflows and actions with zizmor and fails on findings at or above a severity. Severity, config, path and zizmor version are inputs.</td>
   </tr>
@@ -416,6 +425,14 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/nuitka/action.yml">nuitka</a></td>
     <td>Builds the <code>.exe</code> with Nuitka from the entry module metadata (<code>__app_name__</code>, <code>__version__</code>, ...). Plugins, console mode, data and extra arguments are inputs.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
+    <td>Works on the UI snapshot report: <code>classify</code> (outputs and step summary), <code>verify</code> (every story is <code>same</code>), <code>publish</code> (images to the orphan branch <code>snapshots-preview</code> and the sticky PR comment, optional label), <code>guard</code> (may the accept flow run?) and <code>accepted</code> (closes the comment). See <a href="#ui-snapshot-tests">UI snapshot tests</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/snapshot-commit/action.yml">snapshot-commit</a></td>
+    <td>Commits and pushes only the files under the <code>baselines</code> folder, as the Kings Actions Bot. No-op when nothing changed. Outputs <code>changed</code> and <code>sha</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/snapshot-version/action.yml">snapshot-version</a></td>
@@ -776,6 +793,127 @@ workflow's token permissions can only be the same or narrower than the caller's.
 </br>
 
 ---
+
+## UI snapshot tests
+
+Two reusable workflows compare the images a UI test run renders against the baselines committed in
+the repo. They know nothing about the toolkit or the language: the caller passes the commands, and
+the test run reports through a JSON file.
+
+### Report contract
+
+The `test-command` writes the report (default `snapshot-report.json`); paths are relative to the repo root.
+
+```json
+{
+  "version": 1,
+  "baselines": "tests/snapshots",
+  "stories": [
+    {"id": "ds_button/primary-hover", "status": "changed",
+     "expected": "tests/snapshots/ds_button/primary-hover.png",
+     "obtained": "out/ds_button/primary-hover.png",
+     "diff": "out/ds_button/primary-hover.diff.png"}
+  ]
+}
+```
+
+`status` is `same`, `new` (no baseline yet), `changed` or `error`. An `id` uses letters, digits and
+`_ . - /` only. The test command may exit non-zero when images changed: the workflow reads the report
+anyway. When `SNAPSHOT_IDS` (comma-separated) is set, it must test only those ids.
+
+### Flow
+
+| Report | `ui-snapshot` does |
+|---|---|
+| all `same` | Passes. A stale sticky comment that still asks for acceptance is reset |
+| only `new` | Runs `generate-command` for the new ids, re-runs `test-command` for them (all must be `same`), commits only the `baselines` folder as the bot (the push runs CI again), adds the label `new-components` and comments the new images |
+| any `changed` or `error` | Generates nothing, fails the job, and upserts one sticky comment (marker `<!-- ui-snapshot -->`) with before, after and diff images, the new ones and the checkbox `- [ ] Aceitar as alterações acima` that carries the ids in a hidden `<!-- snapshot-ids: ... -->` |
+
+It always writes the job summary, and uploads the images of anything not `same` as the artifact
+`ui-snapshot` (7 days). The comment images are committed to the orphan branch `snapshots-preview`
+under `<pr>/<run>/<id>/`, read through `raw.githubusercontent.com` (private repos do not render
+them). PRs from forks are only compared and reported: nothing is pushed or commented.
+
+`ui-snapshot-accept` runs when someone ticks the checkbox or adds a label: `snapshots:accept`
+accepts the ids of the sticky comment, `snapshots:all` regenerates every image. It checks that the
+actor has write, maintain or admin permission, that the edited comment is the bot's sticky comment
+and was just ticked, and that the PR head is in the same repo and not `main`, `develop` or
+`epic/**`. Then it regenerates, proves the result with a second run, commits the baselines as the
+bot, rewrites the comment as "aceitas no commit <sha>" and removes the label.
+
+### Inputs
+
+Both workflows take the same inputs and the optional secret `actions-bot-private-key` (see [Writing
+as the Kings Actions Bot](#writing-as-the-kings-actions-bot)); the caller grants `contents: write`,
+`pull-requests: write` and `issues: write`.
+
+| Input | Default | |
+|---|---|---|
+| `runs-on` | required | Runner label. Pin the image (e.g. `windows-2025`): baselines depend on the OS and fonts |
+| `setup-command` | `''` | Shell run before the tests (dependencies, font check). Empty = skip |
+| `test-command` | required | Runs the tests and writes the report; honours `SNAPSHOT_IDS` |
+| `generate-command` | required | Regenerates baselines from `SNAPSHOT_IDS` (comma-separated) and `SNAPSHOT_MODE` (`ids` or `all`) |
+| `baselines` | `tests/snapshots` | The only folder that is ever committed |
+| `report` | `snapshot-report.json` | Report path |
+
+The commands run with `bash -e` through `eval` (Git Bash on Windows runners); for PowerShell, call
+it from the command (`pwsh -File ...`). Python 3.13 is set up first, so `python` works in all of them.
+
+### Callers
+
+```yaml
+# <consumer>/.github/workflows/ui-snapshot.yml
+name: ui-snapshot
+on:
+  pull_request:
+jobs:
+  snapshot:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: Kings-Platform/KingsActions/.github/workflows/ui-snapshot.yml@v2
+    with:
+      runs-on: windows-2025
+      setup-command: |
+        python -m pip install -e .[test]
+      test-command: python -m pytest tests/ui
+      generate-command: python tools/generate_snapshots.py
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+```yaml
+# <consumer>/.github/workflows/ui-snapshot-accept.yml
+name: ui-snapshot-accept
+on:
+  issue_comment:
+    types: [edited]
+  pull_request:
+    types: [labeled]
+jobs:
+  accept:
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
+      (github.event_name == 'pull_request' && startsWith(github.event.label.name, 'snapshots:'))
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: Kings-Platform/KingsActions/.github/workflows/ui-snapshot-accept.yml@v2
+    with:
+      runs-on: windows-2025
+      setup-command: |
+        python -m pip install -e .[test]
+      test-command: python -m pytest tests/ui
+      generate-command: python tools/generate_snapshots.py
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+An `issue_comment` run always uses the workflow file of the default branch, so the accept caller
+must be merged there before the checkbox works. The accept job runs the PR branch's test code with
+the bot token: that is why only people with write access can start it.
 
 ## Python modules
 
