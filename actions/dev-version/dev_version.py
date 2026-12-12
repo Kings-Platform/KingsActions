@@ -10,7 +10,7 @@ SOURCES = ("auto", "pyproject", "tags")
 
 
 def fail(message: str) -> None:
-    print(f"::error title=snapshot-version::{message}", file=sys.stderr)
+    print(f"::error title=dev-version::{message}", file=sys.stderr)
     sys.exit(1)
 
 
@@ -70,7 +70,7 @@ def base_version(source: str, prefix: str) -> tuple[int, int, int]:
     return latest_tagged_version(prefix)
 
 
-def snapshot_versions(base: tuple[int, int, int], run_number: str) -> dict[str, str]:
+def dev_versions(base: tuple[int, int, int], run_number: str) -> dict[str, str]:
     # run_number grows per workflow, so the latest dev build is the highest N. X.Y.Z is the next
     # version, so a dev build sorts after the last release and before the next one.
     nxt = next_patch(base)
@@ -86,13 +86,13 @@ def snapshot_versions(base: tuple[int, int, int], run_number: str) -> dict[str, 
 
 
 def main() -> None:
-    source = os.environ.get("SNAPSHOT_SOURCE", "auto") or "auto"
+    source = os.environ.get("DEV_VERSION_SOURCE", "auto") or "auto"
     if source not in SOURCES:
         fail(f"source must be one of {', '.join(SOURCES)}, got '{source}'")
-    prefix = os.environ.get("SNAPSHOT_TAG_PREFIX", "")
+    prefix = os.environ.get("DEV_VERSION_TAG_PREFIX", "")
 
-    outputs = snapshot_versions(base_version(source, prefix), os.environ["GITHUB_RUN_NUMBER"])
-    print(f"Snapshot: {outputs['tag']} (python {outputs['python']}, numeric {outputs['numeric']})")
+    outputs = dev_versions(base_version(source, prefix), os.environ["GITHUB_RUN_NUMBER"])
+    print(f"Dev version: {outputs['tag']} (python {outputs['python']}, numeric {outputs['numeric']})")
 
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:

@@ -1,12 +1,12 @@
-name: python-module-snapshot
+name: python-module-dev-release
 
-# Delivery graph: ci -> snapshot (the caller adds deploy). Run it by hand (workflow_dispatch) on any
+# Delivery graph: ci -> dev-release (the caller adds deploy). Run it by hand (workflow_dispatch) on any
 # branch to get a dev build of the module.
-#   ci        python-module-ci on the dispatched commit; a failing check never builds.
-#   snapshot  computes X.Y.Z-dev.N (X.Y.Z = latest release tag plus one patch, N = run number),
-#             tags the commit and creates a GitHub pre-release with it, builds the package from that
-#             tag (the PEP 440 form X.Y.Z.devN must match the built files), attaches the files to the
-#             pre-release and uploads the `python-dist` artifact.
+#   ci           python-module-ci on the dispatched commit; a failing check never builds.
+#   dev-release  computes X.Y.Z-dev.N (X.Y.Z = latest release tag plus one patch, N = run number),
+#                tags the commit and creates a GitHub pre-release with it, builds the package from
+#                that tag (the PEP 440 form X.Y.Z.devN must match the built files), attaches the
+#                files to the pre-release and uploads the `python-dist` artifact.
 #
 # There is no deploy job here: PyPI trusted publishing does not work from a reusable workflow, so
 # the caller adds it (see the README) and downloads `python-dist`.
@@ -79,10 +79,10 @@ on:
     outputs:
       version:
         description: Pre-release version, SemVer (X.Y.Z-dev.N)
-        value: ${{ jobs.snapshot.outputs.version }}
+        value: ${{ jobs.dev-release.outputs.version }}
       tag:
         description: Pre-release tag, with the prefix
-        value: ${{ jobs.snapshot.outputs.tag }}
+        value: ${{ jobs.dev-release.outputs.tag }}
 
 permissions: {}
 
@@ -107,7 +107,7 @@ jobs:
       artifacts: ${{ inputs.artifacts }}
       build-check: ${{ inputs.build-check }}
 
-  snapshot:
+  dev-release:
     needs: ci
     runs-on: ubuntu-latest
     permissions:
@@ -116,14 +116,14 @@ jobs:
       version: ${{ steps.version.outputs.tag }}
       tag: ${{ format('{0}{1}', inputs.tag-prefix, steps.version.outputs.tag) }}
     steps:
-      # snapshot-version lists the tags: all of them locally, or the remote's when there are none.
+      # dev-version lists the tags: all of them locally, or the remote's when there are none.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
 
       - id: version
-        name: snapshot-version
-        uses: Kings-Platform/KingsActions/actions/snapshot-version@v2
+        name: dev-version
+        uses: Kings-Platform/KingsActions/actions/dev-version@v2
         with:
           source: tags
           tag-prefix: ${{ inputs.tag-prefix }}
