@@ -311,6 +311,10 @@ consumer, never directly in a production repo.
     <th>Description</th>
   </tr>
   <tr>
+    <td><a href="actions/assets-check/action.yml">assets-check</a></td>
+    <td>Checks the tracked files of asset folders under a <code>root</code>: SVGs well-formed with no script, event handler, entity or external reference, file names matching a pattern (license and readme files allowed), a size limit and no merge conflict markers. See <a href="#example-assets-check">Example: assets check</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/check-version/action.yml">check-version</a></td>
     <td>Compares the pyproject.toml version with the latest published release (drafts and pre-releases do not count); fails when the release list cannot be read.</td>
   </tr>
@@ -475,6 +479,24 @@ consumer, never directly in a production repo.
     <td>Fails when a private name (from a secret) appears in a tracked text file; reports file and line only, never the name.</td>
   </tr>
 </table>
+
+### Example: assets check
+
+[`assets-check`](actions/assets-check/action.yml) is read-only and runs from any job after a checkout
+(it uses the runner's `python3`, nothing to set up). For each folder it checks the tracked files:
+SVGs well-formed with no script, event handler, entity or external reference; file names matching
+`name-pattern` (lowercase kebab-case by default; `LICENSE*`, `OFL*` and `README*` files, such as a
+font's `OFL.txt`, are always allowed); `max-size-mb`; and merge conflict markers. `root` (default `.`)
+is the folder that holds the asset folders, and `folders` (default `auto`: every top-level folder of
+`root`) limits them.
+
+```yaml
+- uses: actions/checkout@v7
+  with: {persist-credentials: false}
+- uses: Kings-Platform/KingsActions/actions/assets-check@v2
+  with:
+    root: resources
+```
 
 ### Example: workflow audit (zizmor)
 
