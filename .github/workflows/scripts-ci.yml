@@ -1,7 +1,7 @@
 name: scripts-ci
 
-# Checks a repo of scripts on each OS of the matrix: shell-lint, text-guard, bats-run, python-check
-# and node-test, each one switched by an input, then an optional repo script of its own.
+# Checks a repo of scripts on each OS of the matrix: shell-lint, text-guard, shell-unit-test, python-check
+# and node-unit-test, each one switched by an input, then an optional repo script of its own.
 
 on:
   workflow_call:
@@ -144,7 +144,7 @@ jobs:
           paths: ${{ inputs.paths }}
 
       - if: inputs.bats
-        uses: Kings-Platform/KingsActions/actions/bats-run@v2
+        uses: Kings-Platform/KingsActions/actions/shell-unit-test@v2
         with:
           tests-dir: ${{ inputs.bats-tests-dir }}
           filter: ${{ inputs.bats-filter }}
@@ -161,7 +161,7 @@ jobs:
           requirements: ${{ inputs.python-requirements }}
 
       - if: inputs.node
-        uses: Kings-Platform/KingsActions/actions/node-test@v2
+        uses: Kings-Platform/KingsActions/actions/node-unit-test@v2
         with:
           node-version: ${{ inputs.node-version }}
           install: ${{ inputs.node-install }}
