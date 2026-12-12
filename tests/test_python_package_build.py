@@ -73,11 +73,18 @@ class PythonPackageBuildTests(unittest.TestCase):
 
     def test_missing_tags_fail(self):
         self.pyproject('requires = ["hatch-vcs"]\n')
-        answers = [git_result(stdout="false\n"), git_result(returncode=128)]
+        answers = [git_result(stdout="false\n"), git_result(returncode=128), git_result(stdout="1.0.0\n")]
         with mock.patch.object(pkg, "git", side_effect=answers), \
                 redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             pkg.check_history(self.root)
         self.assertIn("no git tag", err.getvalue())
+
+    def test_repository_without_any_tag_passes_with_warning(self):
+        self.pyproject('requires = ["hatch-vcs"]\n')
+        answers = [git_result(stdout="false\n"), git_result(returncode=128), git_result(stdout="")]
+        with mock.patch.object(pkg, "git", side_effect=answers), redirect_stdout(io.StringIO()) as out:
+            pkg.check_history(self.root)
+        self.assertIn("before the first release", out.getvalue())
 
     def test_full_history_with_tags_passes(self):
         self.pyproject('requires = ["hatch-vcs"]\n')
