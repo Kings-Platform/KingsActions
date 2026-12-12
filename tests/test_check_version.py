@@ -41,7 +41,7 @@ class LatestReleasedVersionTests(unittest.TestCase):
         self.assertEqual(self.latest(gh_result("1.3.0", "v1.4.0")), (1, 4, 0))
 
     def test_ignores_non_version_tags(self):
-        self.assertEqual(self.latest(gh_result("v1", "v2.0.0-SNAPSHOT", "v1.0.1")), (1, 0, 1))
+        self.assertEqual(self.latest(gh_result("v1", "v2.0.1-dev.7", "v1.0.1")), (1, 0, 1))
 
     def test_none_without_releases(self):
         self.assertIsNone(self.latest(gh_result()))
