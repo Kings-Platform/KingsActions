@@ -319,7 +319,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/python-module-snapshot.yml">python-module-snapshot</a></td>
-    <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#snapshot">Python modules</a>).</td>
+    <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. Never published to PyPI: consumers install it from the pre-release (see <a href="#snapshot">Python modules</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
@@ -783,7 +783,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `main` (this repo) | `ci` ([`validate`](.github/workflows/validate.yml)) → `release` → `deploy` (`major-tag-move`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
-| `python-module-snapshot` | `ci` → `snapshot` (tag, pre-release, package); the caller adds `deploy` (PyPI) |
+| `python-module-snapshot` | `ci` → `snapshot` (tag, pre-release, package); no PyPI deploy |
 | `publish-release`, `app-distribution`, `app-snapshot`, `pr-release` | Not on the standard yet: they are the app flow (check, build and publish in one job, or a release branch), a separate decision |
 
 The nested `ci` call runs on the same commit and counts toward the caller's check names
@@ -1049,28 +1049,15 @@ jobs:
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
-  deploy:
-    needs: snapshot
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi-dev             # no branch restriction: the run can be on any branch
-      url: https://pypi.org/project/<package>/
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: python-dist
-          path: dist
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
-        with:
-          skip-existing: true
 ```
 
-PyPI needs a trusted publisher for this workflow file too: same owner and repository, **Workflow
-name** `snapshot.yml` and **Environment name** `pypi-dev` (the release's publisher, `release.yml` with
-`pypi`, does not cover it). A pre-release is not installed by a plain `pip install <package>`: use
-`pip install <package>==1.2.4.dev17` or `pip install --pre <package>`.
+Snapshots are not published to PyPI: the PyPI index stays with real releases. A consumer installs a
+snapshot straight from the GitHub pre-release, either the attached wheel or the tag:
+
+```bash
+pip install "<package> @ https://github.com/<owner>/<repo>/releases/download/1.2.4-dev.17/<package>-1.2.4.dev17-py3-none-any.whl"
+pip install "<package> @ git+https://github.com/<owner>/<repo>@1.2.4-dev.17"
+```
 
 ## Script repositories
 
