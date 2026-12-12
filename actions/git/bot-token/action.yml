@@ -9,7 +9,7 @@ description: >
   revoked when the job ends.
 
 inputs:
-  app-id:
+  client-id:
     description: Client ID of the GitHub App (an organization variable). Empty = use the fallback token
     required: false
     default: ''
@@ -39,10 +39,10 @@ runs:
   using: composite
   steps:
     - id: app
-      if: inputs.private-key != '' && inputs.app-id != ''
+      if: inputs.private-key != '' && inputs.client-id != ''
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
       with:
-        client-id: ${{ inputs.app-id }}
+        client-id: ${{ inputs.client-id }}
         private-key: ${{ inputs.private-key }}
         permission-contents: ${{ inputs.contents }}
         permission-pull-requests: ${{ inputs.pull-requests }}

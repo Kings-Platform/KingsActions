@@ -61,7 +61,7 @@ jobs:
         name: bot-token
         uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
         with:
-          app-id: ${{ vars.KINGS_ACTIONS_BOT_APP_ID }}
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
           private-key: ${{ secrets.actions-bot-private-key }}
           pull-requests: read
 

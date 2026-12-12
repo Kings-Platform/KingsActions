@@ -91,7 +91,7 @@ minted from that App by [`git/bot-token`](actions/git/bot-token/action.yml), for
 - A push or a PR made with `GITHUB_TOKEN` never starts other workflows, so the required checks of
   a bot commit would stay pending forever. An App token starts them.
 
-The App id is the organization variable `KINGS_ACTIONS_BOT_APP_ID` (variables resolve from the
+The App id is the organization variable `KINGS_ACTIONS_BOT_CLIENT_ID` (variables resolve from the
 caller). A reusable workflow does not see the caller's secrets, so the caller passes the private key
 as the optional secret `actions-bot-private-key`:
 

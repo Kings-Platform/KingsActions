@@ -54,7 +54,7 @@ jobs:
         if: contains(fromJSON('["major", "minor", "patch"]'), steps.title.outputs.type)
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
-          client-id: ${{ vars.KINGS_ACTIONS_BOT_APP_ID }}
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
           private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: read
@@ -93,7 +93,7 @@ jobs:
       - id: bot
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
-          client-id: ${{ vars.KINGS_ACTIONS_BOT_APP_ID }}
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
           private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
           permission-contents: write
 
