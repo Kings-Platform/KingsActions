@@ -1,0 +1,34 @@
+name: wiki-sync
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Number of the merged pull request whose wiki branch (pr-<number>) is merged
+        required: true
+        type: string
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App; the wiki is pushed as the bot. Empty = the default token"
+        required: false
+
+permissions: {}
+
+jobs:
+  wiki-sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - id: bot
+        name: bot-token
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+
+      - name: wiki-merge
+        uses: Kings-Platform/KingsActions/actions/wiki-merge@v2
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          token: ${{ steps.bot.outputs.token }}

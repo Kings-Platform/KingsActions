@@ -25,6 +25,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Validation](#validation)
 - [Workflows and actions](#workflows-and-actions)
 - [UI snapshot tests](#ui-snapshot-tests)
+- [Wiki sync](#wiki-sync)
 - [Python modules](#python-modules)
 - [PyQt apps](#pyqt-apps)
 - [Script repositories](#script-repositories)
@@ -356,6 +357,10 @@ consumer, never directly in a production repo.
     <td>Accepts the changes listed in the sticky comment (or every image, with the <code>snapshots:all</code> label): checks who asks and which branch, regenerates the baselines, proves them with a second run and commits them as the bot.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/wiki-sync.yml">wiki-sync</a></td>
+    <td>Merges the wiki branch <code>pr-&lt;number&gt;</code> of a merged PR into the wiki default branch as the bot and deletes it; does nothing when the branch does not exist. See <a href="#wiki-sync">Wiki sync</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/workflow-audit.yml">workflow-audit</a></td>
     <td>Audits the repo's workflows and actions with zizmor and fails on findings at or above a severity. Severity, config, path and zizmor version are inputs.</td>
   </tr>
@@ -431,6 +436,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/git/bot-token/action.yml">git/bot-token</a></td>
     <td>Mints a Kings Actions Bot installation token (default token when no private key is given). See <a href="#writing-as-the-kings-actions-bot">Writing as the Kings Actions Bot</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/wiki-merge/action.yml">wiki-merge</a></td>
+    <td>Merges the wiki branch of a PR (<code>pr-&lt;number&gt;</code>, prefix is an input) into the wiki default branch with a merge commit and deletes it. A notice and no change when the branch is missing; a conflict fails and pushes nothing. The token goes to git through the environment, never in a URL or argument. See <a href="#wiki-sync">Wiki sync</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
@@ -958,6 +967,38 @@ jobs:
 An `issue_comment` run always uses the workflow file of the default branch, so the accept caller
 must be merged there before the checkbox works. The accept job runs the PR branch's test code with
 the bot token: that is why only people with write access can start it.
+
+## Wiki sync
+
+A GitHub wiki is a separate git repository (`<repo>.wiki.git`) with no pull requests, and only its
+default branch is rendered. So a wiki change for PR `#N` is prepared on a wiki branch named `pr-N`
+(the prefix is the `branch-prefix` input of `wiki-merge`). When PR `#N` is merged, `wiki-sync` merges
+that branch into the wiki default branch with a merge commit (`Merge wiki for #N`), pushes it and
+deletes the branch. With no `pr-N` branch it does nothing. On a conflict it fails and pushes nothing.
+
+```yaml
+# <consumer>/.github/workflows/wiki-sync.yml
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  wiki-sync:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+    uses: Kings-Platform/KingsActions/.github/workflows/wiki-sync.yml@v2
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+The workflow checks out nothing, so no PR code runs. The wiki must be enabled and have at least one
+page. The bot token comes from [`git/bot-token`](actions/git/bot-token/action.yml).
 
 ## Python modules
 

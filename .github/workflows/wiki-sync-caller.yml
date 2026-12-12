@@ -1,0 +1,20 @@
+name: wiki-sync-caller
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  wiki-sync:
+    # Runs trusted code from the base branch and never checks out the PR: it only forwards the number.
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+    uses: ./.github/workflows/wiki-sync.yml
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
