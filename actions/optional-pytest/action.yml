@@ -1,0 +1,44 @@
+name: optional-pytest
+description: >
+  Runs pytest on a folder when it exists and holds tests; otherwise skips with a notice and
+  succeeds, so a project can wire the step before it has any tests. A test run that fails, or hits
+  the timeout, fails the step.
+
+inputs:
+  path:
+    description: Folder or file to run, relative to working-directory
+    required: true
+  ignore:
+    description: Paths to leave out of the run (`--ignore`), one per line
+    required: false
+    default: ''
+  timeout:
+    description: Seconds before the run is killed and fails. 0 = none
+    required: false
+    default: '600'
+  args:
+    description: Extra pytest arguments, e.g. '-x -q'
+    required: false
+    default: ''
+  qt-platform:
+    description: "Value for QT_QPA_PLATFORM (e.g. `offscreen`). Empty = the variable is removed, so Qt uses the real platform"
+    required: false
+    default: ''
+  working-directory:
+    description: Folder the paths are relative to
+    required: false
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: Run pytest when there are tests
+      run: python "${{ github.action_path }}"/optional_pytest.py
+      shell: bash
+      env:
+        TEST_PATH: ${{ inputs.path }}
+        IGNORE: ${{ inputs.ignore }}
+        TIMEOUT: ${{ inputs.timeout }}
+        PYTEST_ARGS: ${{ inputs.args }}
+        QT_PLATFORM: ${{ inputs.qt-platform }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}

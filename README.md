@@ -26,6 +26,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Workflows and actions](#workflows-and-actions)
 - [UI snapshot tests](#ui-snapshot-tests)
 - [Python modules](#python-modules)
+- [PyQt apps](#pyqt-apps)
 - [Script repositories](#script-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
@@ -322,6 +323,10 @@ consumer, never directly in a production repo.
     <td>Checks a Python module on a matrix of Python versions and runners: <code>python-check</code>, optional ruff, <code>python-unit-test</code> (Qt optional) and an optional package-build smoke test. See <a href="#python-modules">Python modules</a>.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/pyqt-app-ci.yml">pyqt-app-ci</a></td>
+    <td>Fast checks for a PyQt desktop app on one pinned runner: install, compile, <code>import-all</code>, smoke tests, ruff and unit tests. The smoke and unit-test steps skip with a notice while their folder does not exist. See <a href="#pyqt-apps">PyQt apps</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/python-module-release.yml">python-module-release</a></td>
     <td>Runs <code>python-module-ci</code>, then reads the release type, tags and publishes the GitHub Release, builds the package from that tag, checks its version, attaches the files to the release and uploads them as the <code>python-dist</code> artifact. Does not publish to PyPI (the caller does, see <a href="#python-modules">Python modules</a>).</td>
   </tr>
@@ -517,6 +522,14 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/python-unit-test/action.yml">python-unit-test</a></td>
     <td>Sets up Python, installs the project (<code>.[test]</code> by default), runs pytest or unittest (auto-detected), writes a passed/failed/skipped table to the job summary and uploads files (e.g. image diffs) when the tests fail. <code>qt: true</code> installs the Qt runtime libraries on Linux and sets <code>QT_QPA_PLATFORM=offscreen</code>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/import-all/action.yml">import-all</a></td>
+    <td>Imports every module of a Python package in-process and fails if any import raises, printing each traceback. <code>exclude</code> skips module globs; <code>__main__</code> modules are always skipped; <code>QT_QPA_PLATFORM</code> is only set when <code>qt-platform</code> says so.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/optional-pytest/action.yml">optional-pytest</a></td>
+    <td>Runs pytest on a folder when it exists and has tests; otherwise skips with a <code>::notice::</code> and succeeds. Supports <code>ignore</code> paths, a kill <code>timeout</code> and a real (unset) or chosen <code>QT_QPA_PLATFORM</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/python-package-build/action.yml">python-package-build</a></td>
@@ -1094,6 +1107,48 @@ dev release straight from the GitHub pre-release, either the attached wheel or t
 pip install "<package> @ https://github.com/<owner>/<repo>/releases/download/1.2.4-dev.17/<package>-1.2.4.dev17-py3-none-any.whl"
 pip install "<package> @ git+https://github.com/<owner>/<repo>@1.2.4-dev.17"
 ```
+
+## PyQt apps
+
+`pyqt-app-ci` is the fast pull request check of a PyQt desktop app. It runs on one runner the caller
+pins (`runs-on`, e.g. `windows-2025`, where Qt has its real platform) and stops at the first step
+that fails, cheapest first:
+
+| Step | What it catches |
+|---|---|
+| Install (`pip install -e <install>`) | Broken `pyproject.toml`, unsatisfiable or missing dependencies |
+| Compile (`python-check`) | Syntax errors in the package |
+| Import every module (`import-all`) | Missing dependency, wrong import path, an error at module level, in any module, including the ones no test touches |
+| Smoke tests (`optional-pytest`) | The app starting up on the real Qt platform (`PYTHONFAULTHANDLER=1`, `QT_QPA_PLATFORM` unset, killed after `smoke-timeout`) |
+| Lint (`ruff check <package>`, pinned version) | Lint errors; off with `ruff: false` |
+| Unit tests (`optional-pytest`) | Failing tests; the smoke folder is left out |
+
+**Bypass:** the smoke and unit-test steps skip with a `::notice::` and succeed when their folder does
+not exist (or holds no test), so the workflow can be wired before the tests are written. A folder
+that exists is never bypassed: a failing test fails the job.
+
+```yaml
+# <consumer>/.github/workflows/app-ci.yml
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pyqt-app-ci.yml@v2
+    with:
+      runs-on: windows-2025
+      package: my_app
+      install: .[test]                 # `.` when there is no test extra
+      import-exclude: |                # modules that must not be imported in CI
+        my_app.legacy.*
+```
+
+The Python version is `python-version` when set, else the file `.python-version`, else 3.13. The pip
+cache is keyed on `pyproject.toml`. The job times out after `timeout` minutes (default 15).
 
 ## Script repositories
 
