@@ -291,6 +291,10 @@ consumer, never directly in a production repo.
     <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/dev-dependency-check.yml">dev-dependency-check</a></td>
+    <td>Fails when <code>pyproject.toml</code> pins a pre-release dependency (<code>-dev</code> or <code>.devN</code> forms, plus optional <code>extra-patterns</code>). Runs only when the PR base matches <code>base-refs</code> (<code>main</code> and <code>release/*</code> by default), so call it on every PR. Runs the <a href="actions/dev-dependency-check/action.yml">dev-dependency-check</a> action.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
     <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
@@ -366,6 +370,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/check-version/action.yml">check-version</a></td>
     <td>Compares the pyproject.toml version with the latest published release (drafts and pre-releases do not count); fails when the release list cannot be read.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/dev-dependency-check/action.yml">dev-dependency-check</a></td>
+    <td>Fails (one <code>::error</code> per requirement) when a <code>[project].dependencies</code> or <code>optional-dependencies</code> entry has a version spec matching a pre-release pattern. <code>patterns</code> (regexes, one per line) default to the <code>-dev</code> and <code>.devN</code> forms and replace them when set; <code>extra-patterns</code> are added to whatever <code>patterns</code> is. Only the version spec is matched, never the package name. With <code>base-ref</code> set (the PR base) the check is skipped unless it matches <code>base-refs</code> (default <code>main</code> and <code>release/*</code>).</td>
   </tr>
   <tr>
     <td><a href="actions/version-bump/action.yml">version-bump</a></td>
@@ -790,8 +798,10 @@ cancels a release in flight; where the group sits differs:
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
 | `python-module-dev-release` | none: a manual run, and the run number keeps each pre-release unique | n/a |
 
-GitHub also accepts `queue: max` there (consecutive runs wait in order instead of a pending one
-being replaced), but actionlint 1.7.12 rejects the key, so it is not used yet. Every `deploy`
+The `release` and `deploy` groups also set `queue: max`, so consecutive runs wait in order instead of a
+pending one being replaced. actionlint 1.7.12 rejects the key, so `.github/actionlint.yaml` ignores
+that one message until a release knows it.
+Every `deploy`
 declares an `environment` with `name` and `url` (the release page or the package page), created on
 first use without protection rules; `plugin-release` takes the name as the optional `environment`
 input (default `release`).
@@ -972,6 +982,27 @@ jobs:
 exists, otherwise `unittest`. The checkout has the full history because a version read from git
 tags needs it.
 
+### Dev dependency guard
+
+`dev-dependency-check` keeps a pre-release build (`==1.2.0-dev.3`, `>=2.0.0.dev1`) out of the
+branches that ship. Call it on every PR: it reads `github.base_ref` itself and does nothing unless
+the base is in `base-refs` (default `main` and `release/*`).
+
+```yaml
+# <consumer>/.github/workflows/dev-dependency-check.yml
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dev-dependency-check:
+    uses: Kings-Platform/KingsActions/.github/workflows/dev-dependency-check.yml@v2
+    with:
+      extra-patterns: '\.charlie'     # added to the defaults; `patterns` would replace them
+```
+
 ### Release
 
 The workflow runs `ci` (the [CI](#ci) workflow, with the same inputs: `python-versions`, `os`, `ruff`,
@@ -1019,7 +1050,8 @@ jobs:
       url: https://pypi.org/project/<package>/${{ needs.release.outputs.version }}
     concurrency:
       group: pypi-deploy
-      cancel-in-progress: false  # consecutive merges publish in order; add `queue: max` where actionlint accepts it
+      cancel-in-progress: false
+      queue: max                 # consecutive merges publish in order
     permissions:
       id-token: write
     steps:

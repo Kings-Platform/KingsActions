@@ -1,0 +1,46 @@
+name: dev-dependency-check
+description: >
+  Fails when a dependency of pyproject.toml ([project].dependencies and optional-dependencies) pins
+  a pre-release version such as `==1.2.0-dev.3` or `>=2.0.0.dev1`. Only checks when the PR base
+  branch matches `base-refs`, so it can run on every PR and still guard just main and release/*.
+
+inputs:
+  pyproject:
+    description: Path of the pyproject.toml
+    required: false
+    default: pyproject.toml
+  patterns:
+    description: >
+      Regexes (one per line) searched in each requirement's version spec. Replaces the defaults,
+      which match the `-dev` and `.devN` forms
+    required: false
+    default: |
+      -dev
+      \.dev\d*
+  extra-patterns:
+    description: Regexes (one per line) added to `patterns`, e.g. `\.charlie`
+    required: false
+    default: ''
+  base-ref:
+    description: Base branch of the PR (`github.base_ref`). Empty = always check
+    required: false
+    default: ''
+  base-refs:
+    description: Base branches (globs, one per line) the check runs for; any other base is skipped
+    required: false
+    default: |
+      main
+      release/*
+
+runs:
+  using: composite
+  steps:
+    - name: Check dev dependencies
+      run: python3 "${{ github.action_path }}"/dev_dependency_check.py
+      shell: bash
+      env:
+        PYPROJECT: ${{ inputs.pyproject }}
+        PATTERNS: ${{ inputs.patterns }}
+        EXTRA_PATTERNS: ${{ inputs.extra-patterns }}
+        BASE_REF: ${{ inputs.base-ref }}
+        BASE_REFS: ${{ inputs.base-refs }}

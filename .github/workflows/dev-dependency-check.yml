@@ -1,0 +1,53 @@
+name: dev-dependency-check
+
+# Fails when pyproject.toml pins a pre-release dependency (`-dev`, `.devN`, or caller patterns).
+# Meant for PR triggers: the check runs only when the PR base is in `base-refs` (main and
+# release/* by default), so a feature branch can still depend on a dev build.
+
+on:
+  workflow_call:
+    inputs:
+      pyproject:
+        description: "Path of the pyproject.toml"
+        type: string
+        default: pyproject.toml
+      patterns:
+        description: "Regexes (one per line) replacing the default `-dev` and `.devN` ones"
+        type: string
+        default: |
+          -dev
+          \.dev\d*
+      extra-patterns:
+        description: "Regexes (one per line) added to `patterns`"
+        type: string
+        default: ''
+      base-refs:
+        description: "PR base branches (globs, one per line) the check runs for"
+        type: string
+        default: |
+          main
+          release/*
+
+permissions: {}
+
+jobs:
+  dev-dependency-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - uses: Kings-Platform/KingsActions/actions/dev-dependency-check@v2
+        with:
+          pyproject: ${{ inputs.pyproject }}
+          patterns: ${{ inputs.patterns }}
+          extra-patterns: ${{ inputs.extra-patterns }}
+          base-ref: ${{ github.base_ref }}
+          base-refs: ${{ inputs.base-refs }}
