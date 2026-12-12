@@ -28,6 +28,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Python modules](#python-modules)
 - [PyQt apps](#pyqt-apps)
 - [Script repositories](#script-repositories)
+- [Docs repositories](#docs-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
 
@@ -295,6 +296,10 @@ consumer, never directly in a production repo.
     <td>Fails when <code>pyproject.toml</code> pins a pre-release dependency (<code>-dev</code> or <code>.devN</code> forms, plus optional <code>extra-patterns</code>). Runs only when the PR base matches <code>base-refs</code> (<code>main</code> and <code>release/*</code> by default), so call it on every PR. Runs the <a href="actions/dev-dependency-check/action.yml">dev-dependency-check</a> action.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/docs-ci.yml">docs-ci</a></td>
+    <td>Checks a Markdown-only docs repo, with no network: local links and heading anchors with lychee (offline) and structure with markdownlint-cli2, each job switched by an input. A repo's own markdownlint config wins over the light default. See <a href="#docs-repositories">Docs repositories</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
     <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
@@ -506,6 +511,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/zizmor/action.yml">zizmor</a></td>
     <td>Installs a pinned zizmor and audits workflows and actions offline, with annotations; the config is the input, the caller's <code>zizmor.yml</code> or the bundled default.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/docs-ci-config/action.yml">docs-ci-config</a></td>
+    <td>Resolves the settings of the docs checks: lychee arguments for an offline link and anchor check, the markdownlint globs and the markdownlint config (the caller's own, else the light default shipped in the action folder).</td>
   </tr>
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
@@ -1250,6 +1259,44 @@ jobs:
 
 Shell files are the `.sh`/`.bash` files plus extensionless files with a `sh`/`bash`/`dash`/`ksh`
 shebang. Only tracked files are scanned. Every action can also be used on its own.
+
+## Docs repositories
+
+[`docs-ci`](.github/workflows/docs-ci.yml) checks a repo that is only Markdown (no code, no deploy). It
+makes no network call, so it cannot flake on an outside site. Two jobs, each with `contents: read` and a
+checkout without credentials:
+
+- `links`: [lychee](https://github.com/lycheeverse/lychee) with `--offline --include-fragments`. Relative
+  links to files and `#heading` anchors (in the same file or another) must resolve; `http(s)` links are
+  not requested.
+- `markdownlint`: [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2). When the repo has
+  its own config (`.markdownlint-cli2.*` or `.markdownlint.*`) it is the only one used; otherwise the
+  default of [`docs-ci-config`](actions/docs-ci-config/markdownlint.jsonc) applies: every rule on except
+  `MD013` (line length), `MD033` (inline HTML) and `MD041` (first line a heading), with `MD024` only
+  for sibling headings. Heading levels, list style, fenced code language (`MD040`), trailing spaces
+  and table shape stay enforced.
+
+```yaml
+# <consumer>/.github/workflows/docs-ci.yml
+name: docs-ci
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  docs:
+    uses: Kings-Platform/KingsActions/.github/workflows/docs-ci.yml@v2
+    with:
+      exclude: |
+        drafts/**
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `links` | `true` | Turns the offline link and anchor check on |
+| `lint` | `true` | Turns markdownlint on |
+| `paths` | `**/*.md` | Markdown globs to check, one per line |
+| `exclude` | `''` | Globs to skip, one per line (for the link check they become `--exclude-path` regexes) |
 
 ## Claude Code plugins
 

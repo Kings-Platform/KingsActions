@@ -1,0 +1,12 @@
+// Light default for prose docs: structure is enforced, style noise is not.
+{
+  "default": true,
+  // Long lines are normal in prose and tables.
+  "MD013": false,
+  // Inline HTML is used for badges, tables with rich cells and collapsible sections.
+  "MD033": false,
+  // A page may start with front matter, a badge or a comment instead of a heading.
+  "MD041": false,
+  // The same heading under different parents (e.g. "Example") is fine.
+  "MD024": { "siblings_only": true }
+}
