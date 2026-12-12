@@ -1,0 +1,34 @@
+name: import-all
+description: >
+  Imports every module of a Python package in the current interpreter and fails when any import
+  raises. Catches what compiling cannot: a missing dependency, a wrong import path, an error at
+  module level. Failures are listed with their tracebacks.
+
+inputs:
+  package:
+    description: Importable package name, e.g. `my_app`
+    required: true
+  exclude:
+    description: Module-name globs to skip, one per line (e.g. `my_app.legacy.*`). `*.__main__` is always skipped
+    required: false
+    default: ''
+  qt-platform:
+    description: "Value for QT_QPA_PLATFORM (e.g. `offscreen`). Empty = leave the variable alone"
+    required: false
+    default: ''
+  working-directory:
+    description: Folder the package lives in (added to sys.path), relative to the workspace
+    required: false
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: Import every module
+      run: python "${{ github.action_path }}"/import_all.py
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        EXCLUDE: ${{ inputs.exclude }}
+        QT_PLATFORM: ${{ inputs.qt-platform }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}

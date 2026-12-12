@@ -1,0 +1,127 @@
+name: pyqt-app-ci
+
+# Fast checks for a PyQt desktop app, cheapest first: install, compile, import every module, a
+# smoke test on the real platform, ruff and the unit tests. The smoke and unit-test steps skip with
+# a notice while their folder does not exist, so the workflow can be wired before the tests are.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner label, pinned by the caller (e.g. windows-2025)"
+        type: string
+        required: true
+      timeout:
+        description: "Job timeout in minutes"
+        type: number
+        default: 15
+      python-version:
+        description: "Python version. Empty = the one in .python-version, else 3.13"
+        type: string
+        default: ''
+      install:
+        description: "pip install target; use '.[test]' when the project has a test extra"
+        type: string
+        default: '.'
+      package:
+        description: "Importable name of the app package (e.g. my_app)"
+        type: string
+        required: true
+      import-exclude:
+        description: "Module globs the import check skips, one per line"
+        type: string
+        default: ''
+      smoke-tests:
+        description: "Smoke test folder, run on the real Qt platform. Skipped when it does not exist"
+        type: string
+        default: tests/smoke
+      smoke-timeout:
+        description: "Seconds before the smoke tests are killed and fail"
+        type: string
+        default: '300'
+      tests:
+        description: "Unit test folder (the smoke folder is left out). Skipped when it does not exist"
+        type: string
+        default: tests
+      ruff:
+        description: "Run `ruff check` on the package"
+        type: boolean
+        default: true
+      ruff-version:
+        type: string
+        default: '0.17.7'
+
+concurrency:
+  group: pyqt-app-ci-${{ github.workflow }}-${{ github.ref }}
+  # Only a PR's newer push replaces a run: on main every merge must finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  pyqt-app-ci:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # a version read from git tags needs the history
+          persist-credentials: false
+
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ inputs.python-version || (hashFiles('.python-version') == '' && '3.13' || '') }}
+          python-version-file: ${{ hashFiles('.python-version') != '' && '.python-version' || '' }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the project
+        run: python -m pip install -e "$INSTALL"
+        shell: bash
+        env:
+          INSTALL: ${{ inputs.install }}
+
+      - name: Compile the package (syntax errors)
+        uses: Kings-Platform/KingsActions/actions/python-check@v2
+        with:
+          paths: ${{ inputs.package }}
+          python-version: ${{ steps.python.outputs.python-version }}
+
+      - name: Import every module of the package
+        uses: Kings-Platform/KingsActions/actions/import-all@v2
+        with:
+          package: ${{ inputs.package }}
+          exclude: ${{ inputs.import-exclude }}
+
+      - name: Smoke tests (skipped while the folder does not exist)
+        uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
+        env:
+          PYTHONFAULTHANDLER: '1'
+        with:
+          path: ${{ inputs.smoke-tests }}
+          timeout: ${{ inputs.smoke-timeout }}
+
+      - name: Install ruff
+        if: inputs.ruff
+        run: python -m pip install "ruff==$RUFF_VERSION"
+        shell: bash
+        env:
+          RUFF_VERSION: ${{ inputs.ruff-version }}
+
+      - name: Lint with ruff
+        if: inputs.ruff
+        run: ruff check "$PACKAGE"
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+
+      - name: Unit tests (skipped while the folder does not exist)
+        uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
+        with:
+          path: ${{ inputs.tests }}
+          ignore: ${{ inputs.smoke-tests }}
