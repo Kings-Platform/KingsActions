@@ -37,14 +37,23 @@ def gh_json(path: str):
     return json.loads(result.stdout)
 
 
-def fetch_labels(repository: str, pr_number: str, sha: str) -> list[str]:
+def fetch_pull(repository: str, sha: str) -> dict | None:
+    """The pull request a commit was merged through; None for a direct push. A commit can sit in
+    several PRs, so the one whose merge commit it is wins."""
+    pulls = gh_json(f"repos/{repository}/commits/{sha}/pulls")
+    return next((pull for pull in pulls if pull.get("merge_commit_sha") == sha), pulls[0] if pulls else None)
+
+
+def fetch_labels(repository: str, pr_number: str, sha: str, pull: dict | None = None) -> list[str]:
     """Current label names of the PR (by number, else the PR that holds the commit). Read from the
     API: a re-run reuses the event payload it started with, which may predate a label change."""
     if pr_number:
         labels = gh_json(f"repos/{repository}/issues/{pr_number}/labels")
+    elif pull is not None:
+        labels = pull["labels"]
     elif sha:
-        pulls = gh_json(f"repos/{repository}/commits/{sha}/pulls")
-        labels = pulls[0]["labels"] if pulls else []
+        found = fetch_pull(repository, sha)
+        labels = found["labels"] if found else []
     else:
         labels = []
     return [label["name"] for label in labels]
@@ -55,14 +64,18 @@ def main() -> None:
     title = env.get("TITLE", "")
     required = env.get("REQUIRED", "true").lower() != "false"
     label = env.get("NO_VERSION_LABEL", "")
+    repository, pr_number, sha = env.get("REPOSITORY", ""), env.get("PR_NUMBER", ""), env.get("SHA", "")
+    # Only a merge to a branch can lose its type silently: a PR check or a manual run has a title to fix.
+    guard = env.get("REQUIRE_TYPE_ON_PUSH", "true").lower() != "false" and env.get("EVENT_NAME") == "push" and bool(sha) and not pr_number
     try:
         found = release_type(title, env.get("PATTERN", ""), env.get("NONE_KEYWORD") or "NONE")
     except (re.error, ValueError) as error:
         print(f"::error title=pr-title-check::invalid pattern: {error}", file=sys.stderr)
         sys.exit(1)
 
-    # The title wins; the label is only asked about when the title has no type.
-    if found is None and label and label in fetch_labels(env.get("REPOSITORY", ""), env.get("PR_NUMBER", ""), env.get("SHA", "")):
+    # The title wins; the PR is only asked about when the title has no type.
+    pull = fetch_pull(repository, sha) if found is None and guard and not required else None
+    if found is None and label and label in fetch_labels(repository, pr_number, sha, pull):
         found = "none"
         print(f"::notice title=pr-title-check::label '{label}': no release.")
     elif found is None:
@@ -75,7 +88,22 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        print(f"::notice title=pr-title-check::no release type in '{first_line}'; nothing to release.")
+        if guard and pull is not None:
+            # The merged subject is what was released from; the PR's current title may have been fixed
+            # afterwards, but accepting it would release a commit nobody typed.
+            print(
+                f"::error title=pr-title-check::PR #{pull['number']} was merged without a release type (commit subject: "
+                f"'{first_line}'), so nothing was released. The subject needs [MAJOR|MINOR|PATCH|NONE]"
+                + (f" or the PR needs the '{label}' label (then re-run this job)" if label else "")
+                + ". Editing the PR title now does not change the merged commit: to release it, run the workflow "
+                "manually with a release type where it takes one, or merge a follow-up PR.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if guard:
+            print(f"::warning title=pr-title-check::direct push without a release type in '{first_line}'; nothing to release.")
+        else:
+            print(f"::notice title=pr-title-check::no release type in '{first_line}'; nothing to release.")
     else:
         print(f"Release type: {found}")
 

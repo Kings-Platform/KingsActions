@@ -141,7 +141,19 @@ check reads the labels from the API, so it needs `pull-requests: read`.
 |---|---|
 | PR | [`pr-title-check`](.github/workflows/pr-title-check.yml) fails a PR with neither a valid type in the title nor the `no-version` label; it also runs when labels change |
 | Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`); a single-commit PR uses its own commit subject unless the repo's squash default is "Pull request title", so keep the two equal. [`main.yml`](.github/workflows/main.yml) reads the type from it |
-| Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or no type at all: nothing is published. Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
+| Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or a direct push with no type: nothing is published. A merge from a PR with neither a type in the subject nor the label **fails the release job** (see below). Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
+
+A merge that carries no type must not skip its release silently, so on a `push` event the release
+step fails when the commit came from a pull request whose squash subject has no type and which has no
+`no-version` label. The message names the PR and the ways out: put `[MAJOR|MINOR|PATCH|NONE]` in the
+subject, or add the label to the PR and re-run the job (labels are read live). The PR's *current*
+title is deliberately not accepted: the merged subject is what the release came from, and editing
+the title afterwards does not change the commit, so the run fails and says so; to release that merge
+anyway, run the workflow manually with a release type (`plugin-release`, `python-module-release`) or
+merge a follow-up PR. A direct push (no PR) keeps today's behavior: no release and a warning. The
+guard needs `pull-requests: read` (the release jobs have it) and is on by default; the input
+`require-type-on-push: 'false'` of [`pr-title-check`](actions/pr-title-check/action.yml) turns it
+off. Reverts and any other commit made in the GitHub UI go through a PR too, so they need a type as well.
 
 The latest release tag is the single source of truth: `pyproject.toml` has no version, and a
 re-run of the release job after a partial failure reuses the version already on the commit. Only a
@@ -340,7 +352,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/pr-title-check/action.yml">pr-title-check</a></td>
-    <td>Reads the release type (<code>major</code>, <code>minor</code>, <code>patch</code>, <code>none</code>) from a PR title or a squash commit subject and fails when it has none.</td>
+    <td>Reads the release type (<code>major</code>, <code>minor</code>, <code>patch</code>, <code>none</code>) from a PR title or a squash commit subject and fails when it has none. On a push event it also fails a merged PR whose subject has no type and which lacks the label, even with <code>required: 'false'</code> (input <code>require-type-on-push</code>).</td>
   </tr>
   <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
@@ -673,7 +685,7 @@ Every workflow that delivers on a push to `main` shows the same boxes, in this o
 | Box | What it does | Permissions |
 |---|---|---|
 | `ci` | Lint, tests and build check of that commit. `release` has `needs: ci`, so a failing check never releases | `contents: read` |
-| `release` | Its **first step** reads the release type from the PR title or label (`pr-title-check`, `required: 'false'`). Every later step has an `if:` on `major`, `minor` or `patch`, so with `none` (or no type) the job ends **green** at that step with `released: 'false'`. Otherwise it computes the version and creates the tag and the GitHub Release (plugins: also the single bot commit with `plugin.json` and `RELEASES.md`). Outputs `released`, `version` and `tag` | `contents: write` |
+| `release` | Its **first step** reads the release type from the PR title or label (`pr-title-check`, `required: 'false'`; a merged PR with no type and no label still fails it, see [Versioning](#versioning)). Every later step has an `if:` on `major`, `minor` or `patch`, so with `none` (or a direct push with no type) the job ends **green** at that step with `released: 'false'`. Otherwise it computes the version and creates the tag and the GitHub Release (plugins: also the single bot commit with `plugin.json` and `RELEASES.md`). Outputs `released`, `version` and `tag` | `contents: write` |
 | `deploy` | `needs: release` and `if: needs.release.outputs.released == 'true'`. Takes the release to where it is consumed: per-plugin GitHub Releases, the package on PyPI, the moved major tag | what the target needs |
 
 Every workflow starts with `permissions: {}` at the top; each job grants only what it needs. The
