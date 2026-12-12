@@ -34,6 +34,16 @@ class DevVersionsTests(unittest.TestCase):
         self.assertTrue((1, 2, 3) < (1, 2, 4))
         self.assertEqual(dev_version.dev_versions((1, 2, 3), "9")["next"], "1.2.4")
 
+    def test_bump_minor_resets_patch(self):
+        self.assertEqual(dev_version.dev_versions((1, 2, 3), "4", "minor")["tag"], "1.3.0-dev.4")
+
+    def test_bump_major_resets_minor_and_patch(self):
+        out = dev_version.dev_versions((1, 2, 3), "4", "major")
+        self.assertEqual((out["tag"], out["python"], out["numeric"]), ("2.0.0-dev.4", "2.0.0.dev4", "2.0.0.4"))
+
+    def test_bump_major_without_release_is_1_0_0(self):
+        self.assertEqual(dev_version.dev_versions((0, 0, 0), "1", "major")["tag"], "1.0.0-dev.1")
+
 
 class LatestTaggedVersionTests(unittest.TestCase):
     def latest(self, *tags, prefix=""):
@@ -71,12 +81,12 @@ class LatestTaggedVersionTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    def run_main(self, pyproject: str | None, *, source="auto", tags: tuple[str, ...] = ()) -> dict[str, str]:
+    def run_main(self, pyproject: str | None, *, source="auto", bump="", tags: tuple[str, ...] = ()) -> dict[str, str]:
         with tempfile.TemporaryDirectory() as tmp:
             if pyproject is not None:
                 (Path(tmp) / "pyproject.toml").write_text(pyproject, encoding="utf-8")
             output = Path(tmp) / "output"
-            env = {"GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": "9", "DEV_VERSION_SOURCE": source}
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": "9", "DEV_VERSION_SOURCE": source, "DEV_VERSION_BUMP": bump}
             cwd = os.getcwd()
             os.chdir(tmp)
             try:
@@ -125,6 +135,17 @@ class MainTests(unittest.TestCase):
             "version": "0.0.0", "next": "0.0.1", "tag": "0.0.1-dev.9",
             "python": "0.0.1.dev9", "numeric": "0.0.1.9",
         })
+
+    def test_bump_input_reaches_the_outputs(self):
+        self.assertEqual(self.run_main(None, source="tags", tags=("1.4.2",), bump="major")["tag"], "2.0.0-dev.9")
+        self.assertEqual(self.run_main(None, source="tags", tags=("1.4.2",), bump="minor")["tag"], "1.5.0-dev.9")
+
+    def test_empty_bump_is_patch(self):
+        self.assertEqual(self.run_main(None, source="tags", tags=("1.4.2",))["tag"], "1.4.3-dev.9")
+
+    def test_unknown_bump_exits(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            self.run_main(None, source="tags", bump="huge")
 
     def test_unknown_source_exits(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):

@@ -206,6 +206,10 @@ accepted (the Windows file version, the Apple `CFBundleVersion`) use the numeric
 `source` picks the base: `pyproject` (the static `project.version`), `tags` (the highest release
 tag, ignoring pre-release and suffixed tags) or `auto` (pyproject when it has a static version, the
 tags otherwise).
+Its input `bump` (`patch` by default, `minor` or `major`) picks how the next version is derived
+from the base: `1.2.3` gives `1.2.4`, `1.3.0` or `2.0.0`. `app-dev-release` (and its alias
+`app-snapshot`) and `python-module-dev-release` take the same `bump` input. A dev release of a branch
+that will become a major, e.g. an epic, uses `bump: major` → `2.0.0-dev.N`.
 
 ## Migrating from v1
 
@@ -691,7 +695,7 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 
 | Workflow | Caller permissions | Inputs |
 |---|---|---|
-| `app-dev-release` | `contents: write`, `actions: write` | Same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
+| `app-dev-release` | `contents: write`, `actions: write` | `bump` (`patch`, `minor` or `major`) and the same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
 | `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
@@ -1040,6 +1044,30 @@ the tag**, fails when the built files do not carry `1.2.4.dev17` (the PEP 440 fo
 the pre-release and uploads them as `python-dist`. The package version must therefore come from the
 git tag (hatch-vcs, setuptools-scm); a static `version` in `pyproject.toml` fails the check. Outputs:
 `version` (`1.2.4-dev.17`) and `tag` (with the prefix).
+
+`bump` (`patch` by default, `minor` or `major`) picks how the next version is derived from the latest
+release, as in [`dev-version`](actions/dev-version/action.yml): `1.2.3` released gives `1.2.4-dev.N`,
+`1.3.0-dev.N` or `2.0.0-dev.N`. A dev release of a branch that will become a major, e.g. an epic,
+uses `bump: major` → `2.0.0-dev.N`.
+
+A module versioned by hatch-vcs must make the version **ignore pre-release tags**. Otherwise, after
+the first dev release the tag `1.2.4-dev.17` is the nearest tag, and every later build of any branch
+fails with `choosing custom numbers for the .devX distance is not supported`. Pass the pattern of the
+release tags to `git describe` and exclude everything with a suffix:
+
+```toml
+# pyproject.toml
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "[0-9]*.[0-9]*.[0-9]*", "--exclude", "*-*"]
+```
+
+With a tag prefix, put it in `--match` (e.g. `"v[0-9]*.[0-9]*.[0-9]*"`) and use `"--exclude", "v*-*"`.
+Tested with hatchling 1.33.0, hatch-vcs 0.5.0 and setuptools-scm 10.3.4 (`scm.git.describe_command`
+is accepted there too, with the same effect). The dev-release build itself is pinned with
+`SETUPTOOLS_SCM_PRETEND_VERSION`, so it still carries `1.2.4.dev17` although the tag is ignored.
 
 ```yaml
 # <consumer>/.github/workflows/dev-release.yml
