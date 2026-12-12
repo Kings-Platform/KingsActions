@@ -360,7 +360,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/commit-bot/action.yml">git/commit-bot</a></td>
-    <td>Sets the bot identity, commits what changed and pushes with the checkout's credentials (the checkout must carry the <a href="actions/git/bot-token/action.yml">git/bot-token</a> token).</td>
+    <td>Commits what changed as the Kings Actions Bot (inputs <code>name</code> and <code>email</code> override the author) and pushes with the checkout's credentials (the checkout must carry the <a href="actions/git/bot-token/action.yml">git/bot-token</a> token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/bot-token/action.yml">git/bot-token</a></td>
@@ -460,7 +460,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/python-package-build/action.yml">python-package-build</a></td>
-    <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or missing tags when the backend reads the version from git (hatch-vcs, setuptools-scm) and can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
+    <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or when tags exist but none is reachable from the commit, when the backend reads the version from git (hatch-vcs, setuptools-scm); a repository with no tag at all builds with a warning (its first release, version <code>0.1.dev</code>). Can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/shell-unit-test/action.yml">shell-unit-test</a></td>
@@ -689,12 +689,20 @@ Every workflow that delivers on a push to `main` shows the same boxes, in this o
 | `deploy` | `needs: release` and `if: needs.release.outputs.released == 'true'`. Takes the release to where it is consumed: per-plugin GitHub Releases, the package on PyPI, the moved major tag | what the target needs |
 
 Every workflow starts with `permissions: {}` at the top; each job grants only what it needs. The
-`release` and `deploy` jobs serialize with a `concurrency` group and `cancel-in-progress: false`, so
-a merge never cancels a release in flight. GitHub also accepts `queue: max` there (consecutive runs
-wait in order instead of a pending one being replaced), but actionlint 1.7.12 rejects the key, so
-it is not used yet. Every `deploy` declares an `environment` with `name` and `url` (the release
-page or the package page), created on first use without protection rules; `plugin-release` takes
-the name as the optional `environment` input (default `release`).
+release is serialized with a `concurrency` group and `cancel-in-progress: false`, so a merge never
+cancels a release in flight; where the group sits differs:
+
+| Workflow | Group | Level |
+|---|---|---|
+| `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
+| `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
+| `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
+
+GitHub also accepts `queue: max` there (consecutive runs wait in order instead of a pending one
+being replaced), but actionlint 1.7.12 rejects the key, so it is not used yet. Every `deploy`
+declares an `environment` with `name` and `url` (the release page or the package page), created on
+first use without protection rules; `plugin-release` takes the name as the optional `environment`
+input (default `release`).
 
 A repo with nothing to deploy stops at `ci` → `release`. There is no separate `plan` job, and no
 job mixes testing with version, tag, release or publish.

@@ -1,6 +1,6 @@
 name: commit-bot
 description: >
-  Sets the bot identity, commits everything that changed (if anything) and pushes the current
+  Sets the commit author (the Kings Actions Bot by default), commits everything that changed (if anything) and pushes the current
   branch. Does nothing when there is nothing to commit. The checkout must be on a branch (not a
   detached merge ref) with persisted credentials, and the job needs `contents: write`. The push
   uses whatever token the checkout persisted: to pass a ruleset that requires status checks and to
@@ -12,6 +12,14 @@ inputs:
     description: Commit message
     required: false
     default: 'chore: automated changes [skip ci]'
+  name:
+    description: Commit author name
+    required: false
+    default: kings-actions-bot[bot]
+  email:
+    description: Commit author email
+    required: false
+    default: 368077650+kings-actions-bot[bot]@users.noreply.github.com
 
 runs:
   using: composite
@@ -21,3 +29,5 @@ runs:
       shell: bash
       env:
         COMMIT_MESSAGE: ${{ inputs.message }}
+        AUTHOR_NAME: ${{ inputs.name }}
+        AUTHOR_EMAIL: ${{ inputs.email }}
