@@ -10,13 +10,15 @@ from loader import load
 pr_title = load("pr-title-check/pr_title.py")
 
 
-def run_main(title, required="true", pattern="", none_keyword="", labels=None, **env_extra) -> dict[str, str]:
+def run_main(title, required="true", pattern="", none_keyword="", labels=None, pull=None, **env_extra) -> dict[str, str]:
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / "output"
         env = {**env_extra, "TITLE": title, "REQUIRED": required, "PATTERN": pattern, "NONE_KEYWORD": none_keyword, "GITHUB_OUTPUT": str(output)}
         with mock.patch.dict(os.environ, env), mock.patch("builtins.print"), \
-                mock.patch.object(pr_title, "fetch_labels", return_value=labels or []) as fetch:
+                mock.patch.object(pr_title, "fetch_labels", return_value=labels or []) as fetch, \
+                mock.patch.object(pr_title, "fetch_pull", return_value=pull) as fetch_pull:
             run_main.fetch = fetch
+            run_main.fetch_pull = fetch_pull
             pr_title.main()
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
@@ -79,6 +81,12 @@ class FetchLabelsTests(unittest.TestCase):
     def test_commit_without_a_pr_has_no_labels(self):
         self.assertEqual(self.fetch([], sha="abc")[0], [])
 
+    def test_by_sha_prefers_the_pr_whose_merge_commit_it_is(self):
+        pulls = [{"number": 1, "merge_commit_sha": "other", "labels": []},
+                 {"number": 2, "merge_commit_sha": "abc", "labels": [{"name": "x"}]}]
+        names, _ = self.fetch(pulls, sha="abc")
+        self.assertEqual(names, ["x"])
+
     def test_api_failure_exits(self):
         failed = mock.Mock(returncode=1, stdout="", stderr="boom")
         with mock.patch.object(pr_title.subprocess, "run", return_value=failed), \
@@ -123,7 +131,84 @@ class LabelTests(unittest.TestCase):
 
     def test_labels_are_looked_up_by_the_commit_post_merge(self):
         run_main("Plain (#3)", required="false", labels=[], SHA="abc", REPOSITORY="o/r", **self.LABEL)
-        run_main.fetch.assert_called_once_with("o/r", "", "abc")
+        run_main.fetch.assert_called_once_with("o/r", "", "abc", None)
+
+
+class PushGuardTests(unittest.TestCase):
+    PUSH = {"EVENT_NAME": "push", "SHA": "abc", "REPOSITORY": "o/r", "NO_VERSION_LABEL": "no-version"}
+    PULL = {"number": 7, "labels": [], "title": "[MINOR] Fixed later"}
+
+    def run_push(self, title="Plain squash subject (#7)", pull=PULL, labels=None, **extra):
+        return run_main(title, required="false", labels=labels, pull=pull, **{**self.PUSH, **extra})
+
+    def error_message(self, **kwargs):
+        printed = []
+        with mock.patch("sys.stderr"), mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(a[0])), \
+                self.assertRaises(SystemExit) as ctx:
+            with mock.patch.object(pr_title, "fetch_labels", return_value=[]), \
+                    mock.patch.object(pr_title, "fetch_pull", return_value=self.PULL), \
+                    mock.patch.dict(os.environ, {"TITLE": "Plain (#7)", "REQUIRED": "false", "GITHUB_OUTPUT": "", **self.PUSH, **kwargs}):
+                pr_title.main()
+        self.assertEqual(ctx.exception.code, 1)
+        return printed[0]
+
+    def test_merged_pr_without_type_or_label_fails(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit) as ctx:
+            self.run_push()
+        self.assertEqual(ctx.exception.code, 1)
+
+    def test_error_names_the_pr_and_both_ways_out(self):
+        message = self.error_message()
+        self.assertIn("::error", message)
+        self.assertIn("PR #7", message)
+        self.assertIn("[MAJOR|MINOR|PATCH|NONE]", message)
+        self.assertIn("'no-version' label", message)
+
+    def test_error_without_a_label_input_only_asks_for_the_title(self):
+        self.assertNotIn("label", self.error_message(NO_VERSION_LABEL=""))
+
+    def test_the_prs_current_title_is_not_trusted(self):
+        # The squash subject is what was merged: a type added to the PR title afterwards fails too.
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            self.run_push(pull={**self.PULL, "title": "[MAJOR] Looks fine now"})
+
+    def test_label_on_the_merged_pr_means_no_release(self):
+        pull = {**self.PULL, "labels": [{"name": "no-version"}]}
+        self.assertEqual(self.run_push(pull=pull, labels=["no-version"]), {"type": "none"})
+        self.assertEqual(run_main.fetch.call_args[0][3], pull)
+
+    def test_subject_type_wins_without_any_lookup(self):
+        self.assertEqual(self.run_push(title="[PATCH] Fix (#7)"), {"type": "patch"})
+        self.assertFalse(run_main.fetch_pull.called)
+
+    def test_explicit_none_in_the_subject_is_unchanged(self):
+        self.assertEqual(self.run_push(title="[NONE] Docs (#7)"), {"type": "none"})
+        self.assertFalse(run_main.fetch_pull.called)
+
+    def test_direct_push_only_warns_and_reports_an_empty_type(self):
+        printed = []
+        with mock.patch.dict(os.environ, {"TITLE": "wip", "REQUIRED": "false", "GITHUB_OUTPUT": "", **self.PUSH}), \
+                mock.patch.object(pr_title, "fetch_pull", return_value=None), \
+                mock.patch.object(pr_title, "fetch_labels", return_value=[]), \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(a[0])):
+            pr_title.main()
+        self.assertIn("::warning", printed[0])
+        self.assertEqual(self.run_push(pull=None), {"type": ""})
+
+    def test_guard_can_be_turned_off(self):
+        self.assertEqual(self.run_push(REQUIRE_TYPE_ON_PUSH="false"), {"type": ""})
+        self.assertFalse(run_main.fetch_pull.called)
+
+    def test_other_events_keep_reporting_an_empty_type(self):
+        for event in ("workflow_dispatch", "pull_request", ""):
+            with self.subTest(event=event):
+                self.assertEqual(self.run_push(EVENT_NAME=event), {"type": ""})
+                self.assertFalse(run_main.fetch_pull.called)
+
+    def test_required_true_fails_on_its_own_without_a_lookup(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("Plain (#7)", required="true", **self.PUSH)
+        self.assertFalse(run_main.fetch_pull.called)
 
 
 class MainTests(unittest.TestCase):

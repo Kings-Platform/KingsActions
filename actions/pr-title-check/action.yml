@@ -6,6 +6,9 @@ description: >
   also passes, as "no release"; the title wins when it has a type. Needs `pull-requests: read` when
   a label can decide. By default a title without a valid type fails the step; with required set to 'false'
   it only reports an empty type, which is how the release flow decides there is nothing to publish.
+  The exception is a push event (a merge to a branch): there a commit that came from a pull request, with
+  no type in its subject and no label on the PR, still fails the step, so a merge cannot skip its release
+  unnoticed. A direct push (no pull request) only warns. `require-type-on-push: 'false'` turns this off.
 
 inputs:
   title:
@@ -43,6 +46,11 @@ inputs:
     required: false
     default: 'true'
 
+  require-type-on-push:
+    description: "'false' to let a push event with no type (and no label) report an empty type instead of failing. Only matters with required 'false'"
+    required: false
+    default: 'true'
+
 outputs:
   type:
     description: major, minor, patch or none, whatever the keyword (empty when the title has no valid type)
@@ -65,3 +73,5 @@ runs:
         REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
         REQUIRED: ${{ inputs.required }}
+        REQUIRE_TYPE_ON_PUSH: ${{ inputs.require-type-on-push }}
+        EVENT_NAME: ${{ github.event_name }}

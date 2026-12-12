@@ -29,7 +29,7 @@
 - Mover a major com um único `git tag -fa vN` + `git push -f origin vN`. **Nunca** apagar e recriar: abre uma janela em que os consumidores quebram.
 - A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
   `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O check
-  `pr-title-check` barra título sem tipo. O merge é **squash** (o assunto do commit é o título); o
+  `pr-title-check` barra título sem tipo, e no push o `release` falha se o commit veio de um PR sem tipo no assunto e sem label `no-version` (`require-type-on-push: 'false'` desliga; push direto só avisa). O merge é **squash** (o assunto do commit é o título); o
   `main.yml` lê o tipo, calcula a versão a partir da última release publicada, cria `vX.Y.Z` no commit
   do merge e move a major.
 - A versão **não** está no `pyproject.toml` (`dynamic`): a fonte da verdade é a última tag de release.
