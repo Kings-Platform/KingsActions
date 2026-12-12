@@ -44,6 +44,9 @@
 - Commit e PR em inglês, curtos e diretos.
 - A IA abre o PR e mergeia sozinha (squash, apaga o branch) quando o tipo no título é `minor`,
   `patch` ou `none`. **`major` só com aprovação do Gui**: quebra os consumidores que sobem de major.
+- **Wiki junto com o PR:** toda mudança de comportamento leva a atualização da wiki na branch
+  `pr-<número do PR>` de `KingsActions.wiki.git`, nunca direto na `master`; o `wiki-sync` publica e
+  apaga a branch no merge.
 
 ## Proteção das tags (rulesets do repo)
 
