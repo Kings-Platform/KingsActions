@@ -1,0 +1,46 @@
+name: snapshot-commit
+description: >
+  Commits and pushes only the files under the baselines folder, as the Kings Actions Bot by
+  default. Nothing else the tests left in the working tree is staged. Does nothing when the folder
+  has no change. The checkout must be on a branch with persisted credentials and the job needs
+  `contents: write`; as in `git/commit-bot`, mint the token with `git/bot-token` and give it to the
+  checkout so the push starts the PR checks again.
+
+inputs:
+  baselines:
+    description: Folder of the baseline images, relative to the repo root
+    required: false
+    default: tests/snapshots
+  message:
+    description: Commit message
+    required: false
+    default: 'chore: update UI snapshot baselines'
+  name:
+    description: Commit author name
+    required: false
+    default: kings-actions-bot[bot]
+  email:
+    description: Commit author email
+    required: false
+    default: 368077650+kings-actions-bot[bot]@users.noreply.github.com
+
+outputs:
+  changed:
+    description: "'true' when a commit was pushed"
+    value: ${{ steps.commit.outputs.changed }}
+  sha:
+    description: Commit that holds the baselines (HEAD when nothing changed)
+    value: ${{ steps.commit.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - id: commit
+      name: Commit the baselines
+      run: bash "${{ github.action_path }}"/snapshot_commit.sh
+      shell: bash
+      env:
+        BASELINES: ${{ inputs.baselines }}
+        COMMIT_MESSAGE: ${{ inputs.message }}
+        AUTHOR_NAME: ${{ inputs.name }}
+        AUTHOR_EMAIL: ${{ inputs.email }}
