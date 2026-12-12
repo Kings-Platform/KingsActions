@@ -283,7 +283,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
-    <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>bats-run</code>, <code>python-check</code> and <code>node-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
+    <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>shell-unit-test</code>, <code>python-check</code> and <code>node-unit-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/workflow-audit.yml">workflow-audit</a></td>
@@ -873,7 +873,7 @@ jobs:
 | `bats` / `bats-tests-dir` / `bats-filter` / `bats-jobs` | `true` / `tests` / `''` / `1` | bats tests; no `.bats` file = skipped. Tests use `bats_load_library bats-assert` |
 | `python` / `python-version` | `true` / `3.13` | Compiles every `.py` |
 | `python-tests-dir` / `python-pattern` / `python-requirements` | `''` / `test*.py` / `''` | `unittest discover` and a requirements file to install first |
-| `node` / `node-version` | `false` / `lts/*` | Turns `node-test` on |
+| `node` / `node-version` | `false` / `lts/*` | Turns `node-unit-test` on |
 | `node-install` / `node-check-paths` / `node-tests-dir` | `''` / `''` / `tests` | `npm ci` folder, `node --check` folders, `node --test` folder |
 | `extra-script` / `extra-script-shell` | `''` / `bash` | A repo script run last |
 | secret `private-names` | none | `text-guard` names; skipped when unset |
