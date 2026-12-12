@@ -7,7 +7,7 @@
 
 - Tudo em **inglês** (código, logs, `::error`, descrições, README), exceto este arquivo e `docs/`.
 - **Nada privado:** sem dado de empresa/cliente nem ID de Notion — o consumidor passa isso por input.
-- Script nunca inline no YAML: cada action tem `action.yml` + script próprio. Python 3.13 só com stdlib por padrão; Bash só pro bem curto.
+- Nenhuma lógica de script no YAML: `run:` só aceita uma única linha de comando (ex.: `pip install x`, `eval "$CMD"`); qualquer `run: |` com if, loop ou montagem de string vira script na pasta da action (`action.yml` + script próprio). Python 3.13 só com stdlib por padrão; Bash só pro bem curto.
 - Comentário só pro porquê técnico não óbvio — sem citar sessão, doc ou ticket.
 - Cada `.yml` legível em 30 segundos; senão quebrar em action.
 - Nome de workflow diz **o que** faz, nunca **quando** (o gatilho é do consumidor).

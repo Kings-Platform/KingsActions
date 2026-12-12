@@ -3,7 +3,7 @@ description: >
   Works on the JSON report a UI snapshot test run writes (version 1: baselines folder and a list of
   stories, each `same`, `new`, `changed` or `error`, with expected, obtained and diff image paths).
   `classify` reads it, writes the outputs and the step summary; `verify` fails unless every story is
-  `same`; `publish` uploads the images to the orphan branch `snapshots-preview` and creates or
+  `same`; `pending` fails with the "changes not accepted yet" error; `publish` uploads the images to the orphan branch `snapshots-preview` and creates or
   updates the sticky PR comment (marked `<!-- ui-snapshot -->`) and, optionally, adds a label;
   `guard` decides whether the accept flow may run for the triggering event; `accepted` rewrites the
   sticky comment after the baselines were committed and removes the accept label. It does not know
@@ -11,7 +11,7 @@ description: >
 
 inputs:
   mode:
-    description: classify, verify, publish, guard or accepted
+    description: classify, verify, pending, publish, guard or accepted
     required: true
   report:
     description: Path of the report JSON, relative to the repo root

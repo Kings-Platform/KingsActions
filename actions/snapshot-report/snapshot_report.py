@@ -333,6 +333,13 @@ def mode_verify() -> int:
     return 0
 
 
+def mode_pending() -> int:
+    """Fails the run: the compare found changes that nobody accepted yet."""
+    print("::error::UI snapshots differ from the baselines. See the job summary and the PR comment; "
+          "tick the accept checkbox (or add the snapshots:accept label) to accept them.")
+    return 1
+
+
 def mode_publish() -> int:
     """Publishes the images and updates the sticky comment (and label) for the current outcome."""
     repo, number, token = os.environ["GITHUB_REPOSITORY"], os.environ["PR_NUMBER"], os.environ["GH_TOKEN"]
@@ -400,7 +407,7 @@ def mode_accepted() -> int:
     return 0
 
 
-MODES = {"classify": mode_classify, "verify": mode_verify, "publish": mode_publish, "guard": mode_guard, "accepted": mode_accepted}
+MODES = {"classify": mode_classify, "verify": mode_verify, "pending": mode_pending, "publish": mode_publish, "guard": mode_guard, "accepted": mode_accepted}
 
 
 def main(argv: list[str]) -> int:

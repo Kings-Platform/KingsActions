@@ -50,8 +50,7 @@ runs:
   steps:
     - id: run
       name: Build exe
-      run: |
-        "$INPUTS_PYTHON" "${{ github.action_path }}"/nuitka.py "$INPUTS_PATH"
+      run: '"$INPUTS_PYTHON" "$GITHUB_ACTION_PATH"/nuitka.py "$INPUTS_PATH"'
       shell: bash
       env:
         INPUTS_PYTHON: ${{ inputs.python }}

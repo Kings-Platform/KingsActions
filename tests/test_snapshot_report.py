@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -182,6 +184,15 @@ class GuardTests(unittest.TestCase):
 
     def test_other_labels_are_ignored(self):
         self.assertFalse(self.label(label="bug")["allowed"])
+
+
+class PendingModeTests(unittest.TestCase):
+    def test_fails_and_tells_how_to_accept(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = report.main(["snapshot_report.py", "pending"])
+        self.assertEqual(code, 1)
+        self.assertIn("::error::UI snapshots differ from the baselines", out.getvalue())
+        self.assertIn("snapshots:accept", out.getvalue())
 
 
 if __name__ == "__main__":
