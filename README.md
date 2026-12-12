@@ -25,7 +25,6 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Workflows and actions](#workflows-and-actions)
 - [Python modules](#python-modules)
 - [Script repositories](#script-repositories)
-- [Assets repositories](#assets-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
 
@@ -106,7 +105,7 @@ jobs:
 ```
 
 The secret is optional on `app-distribution`, `app-snapshot`, `code-standardize`, `plugin-release`,
-`pr-release`, `publish-release`, `python-module-release` and `assets-release`. Without it they fall back to the
+`pr-release`, `publish-release` and `python-module-release`. Without it they fall back to the
 default token and behave as before, so existing callers keep working but hit the rulesets. The
 token is minted only in the jobs that write, with the narrowest permissions they need, and is
 revoked when the job ends. This repo's own `main.yml` uses `secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY`
@@ -150,7 +149,7 @@ step fails when the commit came from a pull request whose squash subject has no 
 subject, or add the label to the PR and re-run the job (labels are read live). The PR's *current*
 title is deliberately not accepted: the merged subject is what the release came from, and editing
 the title afterwards does not change the commit, so the run fails and says so; to release that merge
-anyway, run the workflow manually with a release type (`plugin-release`, `python-module-release`, `assets-release`) or
+anyway, run the workflow manually with a release type (`plugin-release`, `python-module-release`) or
 merge a follow-up PR. A direct push (no PR) keeps today's behavior: no release and a warning. The
 guard needs `pull-requests: read` (the release jobs have it) and is on by default; the input
 `require-type-on-push: 'false'` of [`pr-title-check`](actions/pr-title-check/action.yml) turns it
@@ -255,14 +254,6 @@ consumer, never directly in a production repo.
     <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>x.y.z.&lt;run&gt;-SNAPSHOT</code>, to validate a branch without releasing.</td>
   </tr>
   <tr>
-    <td><a href=".github/workflows/assets-ci.yml">assets-ci</a></td>
-    <td>Read-only checks of a repository of static assets in top-level folders: <code>text-guard</code>, conflict markers, SVGs that are well-formed and free of scripts and external references, file-name pattern and size limit. See <a href="#assets-repositories">Assets repositories</a>.</td>
-  </tr>
-  <tr>
-    <td><a href=".github/workflows/assets-release.yml">assets-release</a></td>
-    <td>Runs <code>assets-ci</code>, then reads the release type, tags and publishes the GitHub Release, zips each asset folder from that tag, attaches the zips and <code>checksums.txt</code> to the release and uploads them as the <code>assets</code> artifact. Does not deploy (the caller does, see <a href="#assets-repositories">Assets repositories</a>).</td>
-  </tr>
-  <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
     <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
@@ -318,6 +309,10 @@ consumer, never directly in a production repo.
   <tr>
     <th>Name</th>
     <th>Description</th>
+  </tr>
+  <tr>
+    <td><a href="actions/assets-check/action.yml">assets-check</a></td>
+    <td>Checks the tracked files of asset folders under a <code>root</code>: SVGs well-formed with no script, event handler, entity or external reference, file names matching a pattern (license and readme files allowed), a size limit and no merge conflict markers. See <a href="#example-assets-check">Example: assets check</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/check-version/action.yml">check-version</a></td>
@@ -468,14 +463,6 @@ consumer, never directly in a production repo.
     <td>Sets up Python, installs the project (<code>.[test]</code> by default), runs pytest or unittest (auto-detected), writes a passed/failed/skipped table to the job summary and uploads files (e.g. image diffs) when the tests fail. <code>qt: true</code> installs the Qt runtime libraries on Linux and sets <code>QT_QPA_PLATFORM=offscreen</code>.</td>
   </tr>
   <tr>
-    <td><a href="actions/assets-check/action.yml">assets-check</a></td>
-    <td>Checks the tracked files of asset folders: SVGs well-formed with no script, event handler, entity or external reference, file names matching a pattern, a size limit and no conflict markers. Folders default to every top-level folder except dot-folders, <code>docs</code> and <code>tests</code>.</td>
-  </tr>
-  <tr>
-    <td><a href="actions/assets-pack/action.yml">assets-pack</a></td>
-    <td>Zips each asset folder into a deterministic <code>&lt;folder&gt;.zip</code>, writes <code>checksums.txt</code> (sha256) and uploads them as an artifact. Outputs <code>dist-dir</code> and <code>files</code>.</td>
-  </tr>
-  <tr>
     <td><a href="actions/python-package-build/action.yml">python-package-build</a></td>
     <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or when tags exist but none is reachable from the commit, when the backend reads the version from git (hatch-vcs, setuptools-scm); a repository with no tag at all builds with a warning (its first release, version <code>0.1.dev</code>). Can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
   </tr>
@@ -492,6 +479,24 @@ consumer, never directly in a production repo.
     <td>Fails when a private name (from a secret) appears in a tracked text file; reports file and line only, never the name.</td>
   </tr>
 </table>
+
+### Example: assets check
+
+[`assets-check`](actions/assets-check/action.yml) is read-only and runs from any job after a checkout
+(it uses the runner's `python3`, nothing to set up). For each folder it checks the tracked files:
+SVGs well-formed with no script, event handler, entity or external reference; file names matching
+`name-pattern` (lowercase kebab-case by default; `LICENSE*`, `OFL*` and `README*` files, such as a
+font's `OFL.txt`, are always allowed); `max-size-mb`; and merge conflict markers. `root` (default `.`)
+is the folder that holds the asset folders, and `folders` (default `auto`: every top-level folder of
+`root`) limits them.
+
+```yaml
+- uses: actions/checkout@v7
+  with: {persist-credentials: false}
+- uses: Kings-Platform/KingsActions/actions/assets-check@v2
+  with:
+    root: resources
+```
 
 ### Example: workflow audit (zizmor)
 
@@ -714,7 +719,6 @@ cancels a release in flight; where the group sits differs:
 | `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
-| `assets-release` | `assets-release-<repo>` on `release` (it has no `deploy` job) | Job |
 
 GitHub also accepts `queue: max` there (consecutive runs wait in order instead of a pending one
 being replaced), but actionlint 1.7.12 rejects the key, so it is not used yet. Every `deploy`
@@ -734,7 +738,6 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `main` (this repo) | `ci` ([`validate`](.github/workflows/validate.yml)) → `release` → `deploy` (`major-tag-move`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
-| `assets-release` | `ci` ([`assets-ci`](.github/workflows/assets-ci.yml)) → `release`; the caller adds `deploy` (packages built from the release) |
 | `publish-release`, `app-distribution`, `app-snapshot`, `pr-release` | Not on the standard yet: they are the app flow (check, build and publish in one job, or a release branch), a separate decision |
 
 The nested `ci` call runs on the same commit and counts toward the caller's check names
@@ -919,96 +922,6 @@ jobs:
 
 Shell files are the `.sh`/`.bash` files plus extensionless files with a `sh`/`bash`/`dash`/`ksh`
 shebang. Only tracked files are scanned. Every action can also be used on its own.
-
-## Assets repositories
-
-A repository of static assets (SVGs, images, fonts) kept in top-level folders (`icons/`, `images/`,
-`fonts/`, ...) is versioned by PR title like the rest, and each release carries one zip per folder.
-
-[`assets-ci`](.github/workflows/assets-ci.yml) is read-only and runs `text-guard` and
-[`assets-check`](actions/assets-check/action.yml):
-
-- **Folders:** `folders` (one per line); the default `auto` is every top-level folder with tracked
-  files except dot-folders, `docs` and `tests`. Files at the root are not checked.
-- **SVG:** well-formed XML with an `<svg>` root, and nothing that runs or loads from outside: no
-  `<script>`, no `on*` attribute, no `javascript:` link, no entity declaration or `xml-stylesheet`,
-  and no `href`, `url(...)` or `@import` that leaves the file (`#id` references and embedded
-  PNG/JPEG/GIF/WebP data URIs are fine).
-- **File names:** `name-pattern` must match the whole name, without its folder; the default is
-  lowercase kebab-case with an extension (`^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+$`). Dot-files are skipped.
-- **Size:** `max-size-mb` (default `5`).
-- **Conflict markers:** `conflict-markers` (default `true`) in any tracked text file of the folders.
-
-[`assets-release`](.github/workflows/assets-release.yml) is [`ci` → `release`](#delivery-graph-standard):
-it runs `assets-ci` with the same inputs, then reads the type from the squash subject (the push
-guard of [Versioning](#versioning) applies), tags the commit (`tag-prefix` empty gives `1.0.0`),
-creates the GitHub Release with the PR body as notes and, **from that tag**, builds with
-[`assets-pack`](actions/assets-pack/action.yml) one `<folder>.zip` per folder (entry names relative
-to the folder) and a `checksums.txt` with their sha256. The zips are deterministic (sorted entries,
-fixed timestamps and permissions): the same files give the same bytes. They are attached to the
-release and uploaded as the artifact `assets`. Outputs: `released`, `version` and `tag`.
-
-There is no `deploy` job: what the assets become is the caller's job. For example, per-language
-packages (a Swift package, npm, PyPI) can be built from the `assets` artifact as parallel `deploy`
-jobs, each in its own environment.
-
-```yaml
-# <consumer>/.github/workflows/ci.yml
-on:
-  pull_request:
-
-permissions:
-  contents: read
-
-jobs:
-  ci:
-    uses: Kings-Platform/KingsActions/.github/workflows/assets-ci.yml@v2
-    # with:
-    #   folders: |
-    #     icons
-    #     images
-    #   max-size-mb: '2'
-    secrets:
-      private-names: ${{ secrets.PRIVATE_NAMES }}
-```
-
-```yaml
-# <consumer>/.github/workflows/release.yml
-on:
-  push:
-    branches: [main]
-
-permissions: {}
-
-jobs:
-  release:
-    uses: Kings-Platform/KingsActions/.github/workflows/assets-release.yml@v2
-    permissions:
-      contents: write
-      pull-requests: read
-    # with:
-    #   tag-prefix: v          # default: tags without prefix (1.0.0)
-    #   release-type: minor    # manual run only
-    secrets:
-      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
-      private-names: ${{ secrets.PRIVATE_NAMES }}
-
-  # deploy:
-  #   needs: release
-  #   if: needs.release.outputs.released == 'true'
-  #   runs-on: ubuntu-latest
-  #   environment:
-  #     name: <target>
-  #     url: <where the package ends up>
-  #   permissions:
-  #     contents: read
-  #   steps:
-  #     - uses: actions/download-artifact@v8
-  #       with:
-  #         name: assets
-  #         path: assets
-  #     # build and publish the package of this language from assets/*.zip
-```
 
 ## Claude Code plugins
 

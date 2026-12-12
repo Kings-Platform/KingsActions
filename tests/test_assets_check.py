@@ -76,6 +76,24 @@ class AssetsCheckTests(unittest.TestCase):
         write(self.root, "icons/.gitkeep", "")
         self.assertEqual(self.run_check(NAME_PATTERN=r"[A-Za-z0-9_]+\.svg"), (0, []))
 
+    def test_license_and_readme_names_pass_the_name_check(self):
+        for name in ("LICENSE", "LICENSE.txt", "OFL.txt", "OFL-FAQ.txt", "README.md"):
+            write(self.root, f"fonts/inter/{name}", "text")
+        write(self.root, "fonts/inter/inter-regular.ttf", "x")
+        self.assertEqual(self.run_check(), (0, []))
+        write(self.root, "fonts/inter/Notes.txt", "x")
+        self.assertEqual(self.run_check()[0], 1)
+
+    def test_root_points_at_a_subfolder(self):
+        write(self.root, "resources/icons/a.svg", SVG)
+        write(self.root, "resources/loose.txt", "x")
+        write(self.root, "other/Bad Name.svg", SVG)
+        self.assertEqual(self.run_check(ASSETS_ROOT="resources"), (0, []))
+        write(self.root, "resources/icons/Bad.svg", SVG)
+        code, errors = self.run_check(ASSETS_ROOT="resources/")
+        self.assertEqual(code, 1)
+        self.assertIn("file=resources/icons/Bad.svg,", errors[0])
+
     def test_size_limit(self):
         write(self.root, "images/big.png", "x" * 2048)
         self.assertEqual(self.run_check(MAX_SIZE_MB="1")[0], 0)

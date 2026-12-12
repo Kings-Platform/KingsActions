@@ -5,15 +5,24 @@ description: >
   no file is over a size limit; no merge conflict markers in text files. Read-only. Errors become
   `::error` annotations with file and line.
 
+  Run it after `actions/checkout` in the caller's job. It does not set up Python: it uses the
+  `python3` of the runner (standard library only), like `text-guard`.
+
 inputs:
+  root:
+    description: >
+      Folder of the checkout that holds the asset folders, e.g. `resources`. `auto` folders are
+      the top-level folders of this root; files directly in it are not checked
+    required: false
+    default: '.'
   folders:
     description: >
       Top-level folders to check, one per line. Empty or `auto` = every top-level folder with
-      tracked files except dot-folders, `docs` and `tests`
+      tracked files except dot-folders, `docs` and `tests`. Names are relative to `root`
     required: false
     default: auto
   name-pattern:
-    description: Regular expression every file name (without its folder) must fully match. Dot-files are skipped
+    description: Regular expression every file name (without its folder) must fully match. Dot-files and `LICENSE*`, `OFL*` and `README*` files are skipped
     required: false
     default: '^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+$'
   max-size-mb:
@@ -32,6 +41,7 @@ runs:
       run: python3 "${{ github.action_path }}"/assets_check.py
       shell: bash
       env:
+        ASSETS_ROOT: ${{ inputs.root }}
         FOLDERS: ${{ inputs.folders }}
         NAME_PATTERN: ${{ inputs.name-pattern }}
         MAX_SIZE_MB: ${{ inputs.max-size-mb }}

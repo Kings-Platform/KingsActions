@@ -6,6 +6,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 AUTO_EXCLUDED = {"docs", "tests"}
+# Fonts and other third-party assets ship with their own license or readme under the uppercase
+# names their authors chose (LICENSE, OFL.txt, README.md); those skip the name pattern.
+ALLOWED_NAMES = re.compile(r"(LICENSE|OFL|README)([-.].*)?")
 # Raster formats are inert; an embedded SVG could carry its own script.
 SAFE_DATA_URI = re.compile(r"^data:image/(png|jpe?g|gif|webp)[;,]", re.I)
 CSS_URL = re.compile(r"url\(\s*['\"]?\s*([^'\")\s]*)", re.I)
@@ -15,12 +18,13 @@ STYLESHEET_PI = re.compile(r"<\?xml-stylesheet", re.I)
 
 
 class Report:
-    def __init__(self):
+    def __init__(self, prefix: str = ""):
         self.errors = 0
+        self.prefix = prefix
 
     def error(self, file: str, line: int, message: str) -> None:
         self.errors += 1
-        print(f"::error file={file},line={line}::{message}")
+        print(f"::error file={self.prefix}{file},line={line}::{message}")
 
 
 def lines_of(raw: str) -> list[str]:
@@ -125,7 +129,7 @@ def check_svg(report: Report, rel: str, text: str) -> None:
 def check_file(report: Report, root: Path, rel: str, folder: str, pattern: re.Pattern,
                max_bytes: float, conflicts: bool) -> None:
     name = rel[len(folder) + 1:].rsplit("/", 1)[-1]
-    if not pattern.fullmatch(name):
+    if not (ALLOWED_NAMES.fullmatch(name) or pattern.fullmatch(name)):
         report.error(rel, 1, f"file name does not match {pattern.pattern}")
     path = root / rel
     size = path.stat().st_size
@@ -142,10 +146,12 @@ def check_file(report: Report, root: Path, rel: str, folder: str, pattern: re.Pa
 
 
 def check(root: Path, env: dict[str, str]) -> int:
-    report = Report()
+    root_dir = (env.get("ASSETS_ROOT") or ".").strip().strip("/")
+    report = Report("" if root_dir in ("", ".") else root_dir + "/")
     pattern = re.compile(env.get("NAME_PATTERN") or r"^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+$")
     max_bytes = float(env.get("MAX_SIZE_MB") or 5) * 1048576
     conflicts = env.get("CONFLICT_MARKERS", "true") == "true"
+    root = root / root_dir
     files = tracked_files(root)
     folders = resolve_folders(files, env.get("FOLDERS", "auto"))
     if not folders:
@@ -163,4 +169,4 @@ def check(root: Path, env: dict[str, str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(check(Path(os.environ.get("ROOT") or "."), dict(os.environ)))
+    sys.exit(check(Path("."), dict(os.environ)))
