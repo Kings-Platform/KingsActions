@@ -21,6 +21,8 @@ on:
         description: Version from pyproject.toml (x.y.z)
         value: ${{ jobs.validation.outputs.version }}
 
+permissions: {}
+
 jobs:
   validation:
     runs-on: ubuntu-latest

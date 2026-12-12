@@ -11,9 +11,13 @@ on:
     branches: [main]
 
 # Two merges in a row would otherwise compute the next version from the same latest release.
+# `queue: max` (runs wait in order instead of a pending one being replaced) is valid on GitHub but
+# actionlint 1.7.12 rejects it, so only one pending run is kept for now.
 concurrency:
   group: release
   cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   ci:
@@ -72,6 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.release.outputs.version }}
     steps:
       # major-tag-move pushes with the persisted checkout credentials.
       - uses: actions/checkout@v7  # zizmor: ignore[artipacked]

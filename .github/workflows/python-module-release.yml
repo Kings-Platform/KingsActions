@@ -85,6 +85,8 @@ on:
         description: Release tag
         value: ${{ jobs.release.outputs.tag }}
 
+permissions: {}
+
 jobs:
   ci:
     permissions:

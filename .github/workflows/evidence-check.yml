@@ -75,6 +75,8 @@ on:
         description: Notion integration token with write access to the evidence database; required when notion-sync is 'true'
         required: false
 
+permissions: {}
+
 jobs:
   evidence:
     runs-on: ubuntu-latest

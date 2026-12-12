@@ -45,6 +45,11 @@ on:
         required: false
         type: string
         default: 'tests'
+      environment:
+        description: "deploy: GitHub environment of the per-plugin deployments (its url is the plugin's GitHub Release). Created on first use"
+        required: false
+        type: string
+        default: release
     secrets:
       private-names:
         description: "ci: names that must not appear in the plugins (one per line or comma-separated)"
@@ -53,6 +58,8 @@ on:
       released:
         description: "'true' when at least one plugin was released"
         value: ${{ jobs.release.outputs.released }}
+
+permissions: {}
 
 jobs:
   ci:
@@ -133,6 +140,14 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ matrix.plugin.version }}-${{ matrix.plugin.suffix }}
+    # One group per plugin: a matrix shares the job, and a single group would keep only one pending plugin.
+    # `queue: max` is valid on GitHub but actionlint 1.7.12 rejects it, so one pending run is kept.
+    concurrency:
+      group: plugin-deploy-${{ github.repository }}-${{ matrix.plugin.suffix }}
+      cancel-in-progress: false
     strategy:
       matrix:
         plugin: ${{ fromJSON(needs.release.outputs.matrix) }}

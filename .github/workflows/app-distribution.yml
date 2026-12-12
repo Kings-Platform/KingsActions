@@ -49,6 +49,8 @@ on:
         type: boolean
         default: false
 
+permissions: {}
+
 jobs:
   validation:
     runs-on: ubuntu-latest

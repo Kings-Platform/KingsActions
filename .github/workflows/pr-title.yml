@@ -19,6 +19,8 @@ on:
         type: string
         default: no-version
 
+permissions: {}
+
 jobs:
   pr-title:
     runs-on: ubuntu-latest

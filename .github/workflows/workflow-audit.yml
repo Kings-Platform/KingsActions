@@ -24,6 +24,8 @@ on:
         type: string
         default: '1.33.1'
 
+permissions: {}
+
 jobs:
   audit:
     runs-on: ubuntu-latest

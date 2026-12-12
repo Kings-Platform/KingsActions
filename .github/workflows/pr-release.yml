@@ -27,6 +27,8 @@ on:
         type: string
         default: orange
 
+permissions: {}
+
 jobs:
   pr-release:
     runs-on: ubuntu-latest
