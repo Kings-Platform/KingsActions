@@ -1,0 +1,38 @@
+name: assets-check
+description: >
+  Checks the tracked files of the asset folders of a repository: every SVG is well-formed XML with
+  no script, event handler, entity declaration or external reference; file names match a pattern;
+  no file is over a size limit; no merge conflict markers in text files. Read-only. Errors become
+  `::error` annotations with file and line.
+
+inputs:
+  folders:
+    description: >
+      Top-level folders to check, one per line. Empty or `auto` = every top-level folder with
+      tracked files except dot-folders, `docs` and `tests`
+    required: false
+    default: auto
+  name-pattern:
+    description: Regular expression every file name (without its folder) must fully match. Dot-files are skipped
+    required: false
+    default: '^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+$'
+  max-size-mb:
+    description: Largest file size allowed, in MB
+    required: false
+    default: '5'
+  conflict-markers:
+    description: "'true' to fail on merge conflict markers in any tracked text file of the folders"
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Check assets
+      run: python3 "${{ github.action_path }}"/assets_check.py
+      shell: bash
+      env:
+        FOLDERS: ${{ inputs.folders }}
+        NAME_PATTERN: ${{ inputs.name-pattern }}
+        MAX_SIZE_MB: ${{ inputs.max-size-mb }}
+        CONFLICT_MARKERS: ${{ inputs.conflict-markers }}
