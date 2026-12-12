@@ -634,6 +634,14 @@ Every workflow that delivers on a push to `main` shows the same boxes, in this o
 | `release` | Its **first step** reads the release type from the PR title or label (`pr-title-check`, `required: 'false'`). Every later step has an `if:` on `major`, `minor` or `patch`, so with `none` (or no type) the job ends **green** at that step with `released: 'false'`. Otherwise it computes the version and creates the tag and the GitHub Release (plugins: also the single bot commit with `plugin.json` and `RELEASES.md`). Outputs `released`, `version` and `tag` | `contents: write` |
 | `deploy` | `needs: release` and `if: needs.release.outputs.released == 'true'`. Takes the release to where it is consumed: per-plugin GitHub Releases, the package on PyPI, the moved major tag | what the target needs |
 
+Every workflow starts with `permissions: {}` at the top; each job grants only what it needs. The
+`release` and `deploy` jobs serialize with a `concurrency` group and `cancel-in-progress: false`, so
+a merge never cancels a release in flight. GitHub also accepts `queue: max` there (consecutive runs
+wait in order instead of a pending one being replaced), but actionlint 1.7.12 rejects the key, so
+it is not used yet. Every `deploy` declares an `environment` with `name` and `url` (the release
+page or the package page), created on first use without protection rules; `plugin-release` takes
+the name as the optional `environment` input (default `release`).
+
 A repo with nothing to deploy stops at `ci` → `release`. There is no separate `plan` job, and no
 job mixes testing with version, tag, release or publish.
 
@@ -711,8 +719,7 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   release:
@@ -729,7 +736,12 @@ jobs:
     needs: release
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
-    environment: pypi            # TestPyPI: another environment and repository-url below
+    environment:                 # TestPyPI: another environment and repository-url below
+      name: pypi
+      url: https://pypi.org/project/<package>/${{ needs.release.outputs.version }}
+    concurrency:
+      group: pypi-deploy
+      cancel-in-progress: false  # consecutive merges publish in order; add `queue: max` where actionlint accepts it
     permissions:
       id-token: write
     steps:

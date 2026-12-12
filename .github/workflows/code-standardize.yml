@@ -9,6 +9,8 @@ on:
         default: '.'
         type: string
 
+permissions: {}
+
 jobs:
   standardize:
     runs-on: ubuntu-latest

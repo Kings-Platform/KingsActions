@@ -44,6 +44,8 @@ on:
         type: boolean
         default: false
 
+permissions: {}
+
 jobs:
   snapshot-version:
     runs-on: ubuntu-latest

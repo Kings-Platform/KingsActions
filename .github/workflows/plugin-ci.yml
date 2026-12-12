@@ -21,6 +21,8 @@ on:
         description: "Names that must not appear in the plugins (one per line or comma-separated)"
         required: false
 
+permissions: {}
+
 jobs:
   plugin-ci:
     runs-on: ubuntu-latest

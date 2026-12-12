@@ -59,6 +59,8 @@ on:
         description: Claude Code OAuth token (this or anthropic-api-key)
         required: false
 
+permissions: {}
+
 jobs:
   eval:
     runs-on: ubuntu-latest
