@@ -2,7 +2,8 @@ name: python-module-dev-release
 
 # Delivery graph: ci -> dev-release (the caller adds deploy). Run it by hand (workflow_dispatch) on any
 # branch to get a dev build of the module.
-#   ci           python-module-ci on the dispatched commit; a failing check never builds.
+#   ci           python-module-ci on the dispatched commit; a failing check never builds. With `skip-ci`
+#                the job is skipped and the pre-release is made anyway, its notes opening with a warning.
 #   dev-release  computes X.Y.Z-dev.N (X.Y.Z = latest release tag bumped by `bump`, one patch by default, N = run number),
 #                tags the commit and creates a GitHub pre-release with it, builds the package from
 #                that tag (the PEP 440 form X.Y.Z.devN must match the built files), attaches the
@@ -76,6 +77,10 @@ on:
         description: "ci: build the package once (no publish) to catch packaging errors"
         type: boolean
         default: false
+      skip-ci:
+        description: "Skip the CI and make the pre-release anyway, for a build that has to reach QA before its tests are ready. The release notes then start with a warning that says so and who started the run"
+        type: boolean
+        default: false
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; the tag and the pre-release are made as the bot, which may bypass the tag rulesets. Empty = the default token"
@@ -92,6 +97,7 @@ permissions: {}
 
 jobs:
   ci:
+    if: ${{ !inputs.skip-ci }}
     permissions:
       contents: read
     uses: Kings-Platform/KingsActions/.github/workflows/python-module-ci.yml@v2
@@ -113,6 +119,9 @@ jobs:
 
   dev-release:
     needs: ci
+    # !cancelled() keeps a skipped ci from skipping this job too; the result is checked by hand: a
+    # failed or cancelled ci never builds, and only skip-ci lets a skipped one through.
+    if: ${{ !cancelled() && (inputs.skip-ci || needs.ci.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -140,6 +149,13 @@ jobs:
           client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
           private-key: ${{ secrets.actions-bot-private-key }}
 
+      - id: notes
+        name: dev-release-notes
+        uses: Kings-Platform/KingsActions/actions/dev-release-notes@v2
+        with:
+          title: Dev build, not a release.
+          ci-skipped: ${{ inputs.skip-ci }}
+
       # Creates the tag on the dispatched commit (not on the default branch tip) and the release.
       - name: release-publish
         uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
@@ -148,12 +164,7 @@ jobs:
           tag-prefix: ${{ inputs.tag-prefix }}
           prerelease: 'true'
           target: ${{ github.sha }}
-          notes: |
-            Dev build, not a release.
-
-            - Branch: `${{ github.ref_name }}`
-            - Commit: `${{ github.sha }}`
-            - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          notes: ${{ steps.notes.outputs.notes }}
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 

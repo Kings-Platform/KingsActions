@@ -66,7 +66,8 @@ flowchart LR
 | Actions | Moves the major tag |
 | Plugins, scripts | The GitHub Release |
 
-There is no way to skip CI on an official version. The boxes, their permissions and the concurrency
+There is no way to skip CI on an official version, and an app's CI runs only when the version changed, so
+an unchanged `main` spends none. The boxes, their permissions and the concurrency
 rules are in [Delivery graph standard](../../README.md#delivery-graph-standard).
 
 ## 4. Dev version
@@ -76,9 +77,14 @@ flowchart LR
   V[Verify] --> C["CI (can be skipped)"] --> P[Pre-release] --> D[Dev deploy]
 ```
 
-The same path as an official version, started by hand. The run has a **skip CI** option, off by
-default, for when a build has to reach QA before its tests are ready. A version made that way says so
-in its release notes. Verify always runs.
+The same path as an official version, started by hand. The run has a **skip CI** option (`skip-ci`), off
+by default, for when a build has to reach QA before its tests are ready. A version made that way opens
+its release notes with a warning that CI was skipped and who started the run. Verify always runs, and
+without the option a failed or cancelled CI never releases.
+
+An app's CI is opt-in (`ci: true`): a caller that does not turn it on behaves as before, and `skip-ci`
+has nothing to skip while `ci` is off. Because a job after a skipped one is skipped too unless its `if`
+has a status function, every job after CI tests its ancestors with `!cancelled()`.
 
 ## What each part is for
 
@@ -123,5 +129,5 @@ flowchart LR
 |---|---|---|---|---|
 | Scripts | [`scripts-pipeline`](scripts-pipeline.yml) | — | The same pipeline, then release | — |
 | Plugins | [`plugin-pipeline`](plugin-pipeline.yml) | — | The same pipeline, then [`plugin-release`](plugin-release.yml) | — |
-| Python modules | Migrating | [`code-standardize`](code-standardize.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), skip CI pending |
-| App | Migrating | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml), CI pending | [`app-dev-release`](app-dev-release.yml), CI pending |
+| Python modules | Migrating | [`code-standardize`](code-standardize.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), `skip-ci` |
+| App | Migrating | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml), CI opt-in (`ci`), unskippable | [`app-dev-release`](app-dev-release.yml), CI opt-in (`ci`), `skip-ci` |

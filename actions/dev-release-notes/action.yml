@@ -1,0 +1,50 @@
+name: dev-release-notes
+description: >
+  Writes the release notes of a dev build: what it is, the branch, the commit and the run. When CI
+  was skipped on purpose, the notes start with a warning that says so and who started the run, so
+  whoever installs the build knows its tests never ran. Pass the output to `git/release-publish`.
+
+inputs:
+  title:
+    description: First line of the notes, e.g. "Dev build, not a release."
+    required: true
+  ci-skipped:
+    description: "'true' when the CI that should have run was skipped on purpose"
+    required: false
+    default: 'false'
+  actor:
+    description: Who started the run (`github.actor`)
+    required: false
+    default: ${{ github.actor }}
+  branch:
+    description: Branch the build came from
+    required: false
+    default: ${{ github.ref_name }}
+  commit:
+    description: Commit the build came from
+    required: false
+    default: ${{ github.sha }}
+  run-url:
+    description: Link to the run
+    required: false
+    default: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+outputs:
+  notes:
+    description: The release notes (Markdown)
+    value: ${{ steps.run.outputs.notes }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Write the notes
+      run: python3 "${{ github.action_path }}"/dev_release_notes.py
+      shell: bash
+      env:
+        NOTES_TITLE: ${{ inputs.title }}
+        NOTES_CI_SKIPPED: ${{ inputs.ci-skipped }}
+        NOTES_ACTOR: ${{ inputs.actor }}
+        NOTES_BRANCH: ${{ inputs.branch }}
+        NOTES_COMMIT: ${{ inputs.commit }}
+        NOTES_RUN_URL: ${{ inputs.run-url }}

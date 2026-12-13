@@ -1,0 +1,28 @@
+name: app-ci-inputs
+description: >
+  Fails early, before any build, when the app's CI is switched on but missing what `pyqt-app-ci`
+  requires: the runner label and the package name. Does nothing while the CI is off.
+
+inputs:
+  ci:
+    description: "'true' when the CI will run"
+    required: true
+  runs-on:
+    description: Runner label of the CI
+    required: false
+    default: ''
+  package:
+    description: Importable name of the app package
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check CI inputs
+      run: python3 "${{ github.action_path }}"/app_ci_inputs.py
+      shell: bash
+      env:
+        APP_CI: ${{ inputs.ci }}
+        APP_CI_RUNS_ON: ${{ inputs.runs-on }}
+        APP_CI_PACKAGE: ${{ inputs.package }}
