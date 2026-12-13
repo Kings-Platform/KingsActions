@@ -128,6 +128,13 @@ class PluginReleaseCiTests(unittest.TestCase):
         self.assertIn("needs.ci.result", jobs["release"]["if"])
         self.assertNotIn("failure", jobs["release"]["if"])
 
+    def test_a_skipped_ci_does_not_skip_the_deploy(self):
+        # Without a status function GitHub adds success(), which is false when any ancestor was skipped.
+        condition = load("plugin-release")["jobs"]["deploy"]["if"]
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("needs.release.result == 'success'", condition)
+        self.assertIn("needs.release.outputs.released == 'true'", condition)
+
 
 if __name__ == "__main__":
     unittest.main()
