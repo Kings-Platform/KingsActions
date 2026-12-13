@@ -1,0 +1,50 @@
+name: release-manifest
+description: >
+  Writes latest.json, the signed manifest an app reads to learn the newest version: version, channel,
+  download URL, sha256 and size of the release asset, publication time, notes and an Ed25519 signature
+  over the canonical JSON of all the other fields (sorted keys, no spaces, UTF-8). Needs `openssl` 3+
+  (present on GitHub-hosted runners). The signing key comes from a secret and is never printed.
+
+inputs:
+  asset-path:
+    description: The release asset the manifest describes (e.g. the zip), hashed for sha256 and size
+    required: true
+  version:
+    description: Version of the release
+    required: true
+  asset-url:
+    description: >
+      Public download URL of the asset in the release (https://github.com/<owner>/<repo>/releases/download/<tag>/<file>). The placeholder {file} stands for the asset name as GitHub serves it (spaces become dots)
+    required: true
+  channel:
+    description: Update channel the manifest belongs to (e.g. stable, dev)
+    required: false
+    default: 'stable'
+  notes:
+    description: Release notes shown by the app. Empty = none
+    required: false
+    default: ''
+  signing-key:
+    description: Ed25519 private key, a PEM or the base64 of the raw 32-byte seed. Pass it from a secret
+    required: true
+
+outputs:
+  manifest-path:
+    description: Path of the generated latest.json (next to the asset)
+    value: ${{ steps.run.outputs.manifest-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Write manifest
+      run: python3 "${{ github.action_path }}"/release_manifest.py
+      shell: bash
+      env:
+        PYTHONUTF8: 1
+        MANIFEST_ASSET_PATH: ${{ inputs.asset-path }}
+        MANIFEST_VERSION: ${{ inputs.version }}
+        MANIFEST_ASSET_URL: ${{ inputs.asset-url }}
+        MANIFEST_CHANNEL: ${{ inputs.channel }}
+        MANIFEST_NOTES: ${{ inputs.notes }}
+        MANIFEST_SIGNING_KEY: ${{ inputs.signing-key }}

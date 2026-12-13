@@ -1,0 +1,25 @@
+name: installer-inputs
+description: >
+  Fails early, before any build, when an installer release is missing what it needs: the app GUID
+  and the secret that signs the update manifest. The secret is passed through the environment
+  and never printed.
+
+inputs:
+  app-id:
+    description: Stable GUID of the app for the installer
+    required: false
+    default: ''
+  signing-key:
+    description: Ed25519 private key that signs latest.json (from a secret)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check installer inputs
+      run: python3 "${{ github.action_path }}"/installer_inputs.py
+      shell: bash
+      env:
+        INSTALLER_APP_ID: ${{ inputs.app-id }}
+        INSTALLER_SIGNING_KEY: ${{ inputs.signing-key }}

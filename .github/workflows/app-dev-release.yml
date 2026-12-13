@@ -48,9 +48,22 @@ on:
         required: false
         type: boolean
         default: false
+      installer:
+        description: "true to ship a per-user Windows installer: builds standalone, packages it with Inno Setup, zips it and publishes the zip plus a signed latest.json next to it. Needs app-id and the release-signing-key secret"
+        required: false
+        type: boolean
+        default: false
+      app-id:
+        description: "Stable GUID that identifies the app to the installer (the same in every release). Required when installer is true"
+        required: false
+        type: string
+        default: ''
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
+      release-signing-key:
+        description: "Ed25519 private key (PEM or base64 of the raw 32 bytes) that signs latest.json. Required when installer is true"
         required: false
 
 permissions: {}
@@ -63,6 +76,13 @@ jobs:
     outputs:
       tag: ${{ steps.dev.outputs.tag }}
     steps:
+      - name: installer-inputs
+        if: inputs.installer
+        uses: Kings-Platform/KingsActions/actions/installer-inputs@v2
+        with:
+          app-id: ${{ inputs.app-id }}
+          signing-key: ${{ secrets.release-signing-key }}
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -91,6 +111,7 @@ jobs:
         name: app-build
         uses: Kings-Platform/KingsActions/actions/app-build@v2
         with:
+          mode: ${{ inputs.installer && 'standalone' || 'onefile' }}
           clear-cache: ${{ inputs.clear-cache }}
           build-args: ${{ inputs.build-args }}
           plugins: ${{ inputs.plugins }}
@@ -99,10 +120,21 @@ jobs:
           include-package-data: ${{ inputs.include-package-data }}
           extra-args: ${{ inputs.extra-args }}
 
+      - id: installer
+        name: inno-setup
+        if: inputs.installer
+        uses: Kings-Platform/KingsActions/actions/inno-setup@v2
+        with:
+          dist-path: ${{ steps.build.outputs.dist-path }}
+          app-name: ${{ steps.build.outputs.app-name }}
+          version: ${{ needs.dev-version.outputs.tag }}
+          publisher: ${{ steps.build.outputs.company }}
+          app-id: ${{ inputs.app-id }}
+
       - uses: actions/upload-artifact@v7
         with:
           name: exe
-          path: ${{ steps.build.outputs.exe-path }}
+          path: ${{ steps.installer.outputs.installer-path || steps.build.outputs.exe-path }}
 
   release-publish:
     needs: [dev-version, app-build]
@@ -126,11 +158,31 @@ jobs:
           name: exe
           path: dist
 
+      - name: rename-installer
+        if: inputs.installer
+        run: mv dist/*-setup.exe "dist/$APP_NAME $APP_VERSION.exe"
+        env:
+          APP_NAME: ${{ needs.app-build.outputs.app-name }}
+          APP_VERSION: ${{ needs.dev-version.outputs.tag }}
+
       - id: zip
         name: to-zip
         uses: Kings-Platform/KingsActions/actions/to-zip@v2
         with:
-          path: dist/${{ needs.app-build.outputs.app-name }}.exe
+          path: ${{ inputs.installer && format('dist/{0} {1}.exe', needs.app-build.outputs.app-name, needs.dev-version.outputs.tag) || format('dist/{0}.exe', needs.app-build.outputs.app-name) }}
+
+      # The manifest is an asset of this pre-release only: GitHub's "latest" release (and so the
+      # stable manifest URL) ignores pre-releases. {file} becomes the name GitHub gives the asset.
+      - id: manifest
+        name: release-manifest
+        if: inputs.installer
+        uses: Kings-Platform/KingsActions/actions/release-manifest@v2
+        with:
+          asset-path: ${{ steps.zip.outputs.zip-path }}
+          version: ${{ needs.dev-version.outputs.tag }}
+          asset-url: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ inputs.tag-prefix }}${{ needs.dev-version.outputs.tag }}/{file}
+          channel: dev
+          signing-key: ${{ secrets.release-signing-key }}
 
       # A published pre-release (not a draft) so whoever validates can download it. The tag is
       # created on the commit that produced the build, not on the default branch tip.
@@ -139,7 +191,9 @@ jobs:
         with:
           version: ${{ needs.dev-version.outputs.tag }}
           tag-prefix: ${{ inputs.tag-prefix }}
-          asset-path: ${{ steps.zip.outputs.zip-path }}
+          asset-path: |
+            ${{ steps.zip.outputs.zip-path }}
+            ${{ steps.manifest.outputs.manifest-path }}
           prerelease: 'true'
           target: ${{ github.sha }}
           notes: |
