@@ -459,11 +459,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/app-build/action.yml">app-build</a></td>
-    <td>Builds the app <code>.exe</code> on Windows: Python, Nuitka cache, the build script and Nuitka.</td>
+    <td>Builds the app <code>.exe</code> on Windows: Python, Nuitka cache, the build script and Nuitka. <code>mode</code> picks <code>onefile</code> (default) or <code>standalone</code>; outputs <code>exe-path</code>, <code>dist-path</code>, <code>app-name</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/nuitka/action.yml">nuitka</a></td>
-    <td>Builds the <code>.exe</code> with Nuitka from the entry module metadata (<code>__app_name__</code>, <code>__version__</code>, ...). Plugins, console mode, data and extra arguments are inputs.</td>
+    <td>Builds the <code>.exe</code> with Nuitka from the entry module metadata (<code>__app_name__</code>, <code>__version__</code>, ...). Plugins, console mode, data and extra arguments are inputs. <code>mode</code>: <code>onefile</code> (default) or <code>standalone</code> (folder <code>dist/&lt;app-name&gt;</code> with <code>&lt;app-name&gt;.exe</code> inside). Outputs <code>exe-path</code>, <code>dist-path</code>, <code>app-name</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
@@ -483,7 +483,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/to-zip/action.yml">to-zip</a></td>
-    <td>Compresses a file into a <code>.zip</code> next to it.</td>
+    <td>Compresses a file or a folder into a <code>.zip</code> next to it (a folder keeps its own name as the top-level entry).</td>
   </tr>
   <tr>
     <td><a href="actions/isort-fix/action.yml">isort-fix</a></td>

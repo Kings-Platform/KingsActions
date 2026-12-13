@@ -1,12 +1,12 @@
 name: to-zip
 description: >
-  Compresses a file into a .zip next to it, keeping the name. Used before attaching an
+  Compresses a file or a folder into a .zip next to it, keeping the name (a folder keeps its own name as the top-level entry inside the zip). Used before attaching an
   executable to a release: browsers block the download of a low-reputation .exe, while inside a
   .zip the download goes through.
 
 inputs:
   path:
-    description: Path of the file to compress
+    description: Path of the file or folder to compress
     required: true
 
 outputs:
@@ -18,7 +18,7 @@ runs:
   using: composite
   steps:
     - id: run
-      name: Compress file
+      name: Compress
       run: python "${{ github.action_path }}"/to_zip.py "$INPUTS_PATH"
       shell: bash
       env:

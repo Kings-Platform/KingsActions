@@ -4,15 +4,28 @@ import zipfile
 from pathlib import Path
 
 
+def zip_target(source: Path) -> Path:
+    # A folder name may contain dots, so the suffix is appended instead of replaced.
+    return source.with_name(source.name + ".zip") if source.is_dir() else source.with_suffix(".zip")
+
+
+def make_zip(source: Path, target: Path) -> None:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        if source.is_dir():
+            for item in sorted(source.rglob("*")):
+                archive.write(item, arcname=(Path(source.name) / item.relative_to(source)).as_posix())
+        else:
+            archive.write(source, arcname=source.name)
+
+
 def main() -> None:
     source = Path(sys.argv[1])
-    if not source.is_file():
-        print(f"::error title=to-zip::file not found: {source}", file=sys.stderr)
+    if not source.exists():
+        print(f"::error title=to-zip::path not found: {source}", file=sys.stderr)
         sys.exit(1)
 
-    target = source.with_suffix(".zip")
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.write(source, arcname=source.name)
+    target = zip_target(source)
+    make_zip(source, target)
 
     size = target.stat().st_size / 1048576
     print(f"{source.name} compressed into {target.name} ({size:.1f} MB).")

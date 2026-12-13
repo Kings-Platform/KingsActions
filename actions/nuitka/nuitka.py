@@ -1,10 +1,13 @@
 import importlib
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+MODES = ("onefile", "standalone")
 
 REQUIRED_ATTRS = [
     "__app_name__",
@@ -44,6 +47,7 @@ def build_command(
     include_data_dir: str = "",
     include_package_data: str = "",
     extra_args: str = "",
+    mode: str = "onefile",
 ) -> list[str]:
     app_name = module.__app_name__
     win_version = f"{module.__version__}.0"
@@ -51,7 +55,7 @@ def build_command(
         python,
         "-m",
         "nuitka",
-        "--onefile",
+        f"--{mode}",
         "--assume-yes-for-downloads",
         "--show-progress",
         *(f"--enable-plugin={plugin}" for plugin in plugins.split()),
@@ -74,6 +78,18 @@ def build_command(
     ]
 
 
+def locate_dist(output_dir: Path, entry: str, app_name: str, mode: str) -> tuple[Path, Path]:
+    """Returns (dist folder, exe). Standalone's <entry>.dist folder is renamed to the app name."""
+    if mode == "onefile":
+        return output_dir, output_dir / f"{app_name}.exe"
+    built = output_dir / f"{entry}.dist"
+    final = output_dir / app_name
+    if final.exists():
+        shutil.rmtree(final)
+    built.rename(final)
+    return final, final / f"{app_name}.exe"
+
+
 def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     entry = entry_module_name(root / "pyproject.toml")
@@ -85,6 +101,11 @@ def main() -> None:
     print(f"Importing entry module: {entry}")
     module = importlib.import_module(entry)
     check_required_attrs(module)
+
+    mode = os.environ.get("NUITKA_MODE") or "onefile"
+    if mode not in MODES:
+        print(f"::error title=nuitka::invalid mode '{mode}' (use {' or '.join(MODES)}).", file=sys.stderr)
+        sys.exit(1)
 
     app_name = module.__app_name__
     output_dir = root / "dist"
@@ -105,10 +126,11 @@ def main() -> None:
         include_data_dir=os.environ.get("NUITKA_INCLUDE_DATA_DIR", ""),
         include_package_data=os.environ.get("NUITKA_INCLUDE_PACKAGE_DATA", ""),
         extra_args=os.environ.get("NUITKA_EXTRA_ARGS", ""),
+        mode=mode,
     )
     subprocess.run(cmd, cwd=root, env=env, check=True)
 
-    exe_path = output_dir / f"{app_name}.exe"
+    dist_path, exe_path = locate_dist(output_dir, entry, app_name, mode)
     print(f"Built at: {exe_path}")
 
     github_output = os.environ.get("GITHUB_OUTPUT")
@@ -116,6 +138,7 @@ def main() -> None:
         with open(github_output, "a", encoding="utf-8") as f:
             f.write(f"app-name={app_name}\n")
             f.write(f"exe-path={exe_path}\n")
+            f.write(f"dist-path={dist_path}\n")
 
 
 if __name__ == "__main__":

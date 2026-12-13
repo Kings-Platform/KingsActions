@@ -1,11 +1,17 @@
 name: nuitka
 description: >
-  Builds the Windows .exe (via Nuitka) from the repo's entry module, discovered from the
+  Builds the Windows .exe (via Nuitka, as a single file or a standalone folder) from the repo's entry module, discovered from the
   pyproject.toml project name. The module must expose __app_name__, __version__, __icon_win__,
   __company__, __description__ and __copyright__. Expects the dependencies to be installed
   beforehand (see the "build" action) and a Windows runner.
 
 inputs:
+  mode:
+    description: >
+      'onefile' builds a single .exe; 'standalone' builds a folder named after the app with
+      <app-name>.exe and its dependencies inside
+    required: false
+    default: 'onefile'
   path:
     description: Repo root path (where pyproject.toml lives)
     required: false
@@ -38,11 +44,14 @@ inputs:
     default: ''
 
 outputs:
+  dist-path:
+    description: Folder with the build (standalone), or the folder that holds the .exe (onefile)
+    value: ${{ steps.run.outputs.dist-path }}
   app-name:
     description: App name (from __app_name__ in the entry module)
     value: ${{ steps.run.outputs.app-name }}
   exe-path:
-    description: Path of the generated .exe
+    description: Path of the generated .exe (inside the folder in standalone mode)
     value: ${{ steps.run.outputs.exe-path }}
 
 runs:
@@ -55,6 +64,7 @@ runs:
       env:
         INPUTS_PYTHON: ${{ inputs.python }}
         INPUTS_PATH: ${{ inputs.path }}
+        NUITKA_MODE: ${{ inputs.mode }}
         NUITKA_PLUGINS: ${{ inputs.plugins }}
         NUITKA_CONSOLE_MODE: ${{ inputs.console-mode }}
         NUITKA_INCLUDE_DATA_DIR: ${{ inputs.include-data-dir }}
