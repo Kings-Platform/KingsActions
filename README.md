@@ -1362,7 +1362,8 @@ The repo keeps its cases in `evals/*.yaml`, each file a list:
     - "flow/**/*.md"
 ```
 
-For each case, the model answers reading only the repo (`Read`, `Grep`, `Glob`, no settings, no MCP) and a
+For each case, the model answers reading only a copy of the repo without the cases folder (`Read`, `Grep`, `Glob`,
+no settings, no MCP) and a
 second call judges the answer against `expected` (paraphrase passes, a contradiction fails). That repeats
 `runs` times and the case passes with `min-pass` passing runs.
 
