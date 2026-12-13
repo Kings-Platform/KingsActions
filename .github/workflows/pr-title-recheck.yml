@@ -1,7 +1,8 @@
 name: pr-title-recheck
 
-# Helper for the scripts-pipeline: after a title edit it re-runs the pipeline's Verify job when the
-# title's validity changed. Never make it a required check: the pipeline's Result is the gate.
+# Helper for the PR workflow: after an edit it re-runs the pipeline's Verify job when the title's
+# validity changed and, when data-source-id is set, re-runs only the evidence job when the evidence
+# verdict changed. Never make it a required check: the pipeline's Result is the gate.
 
 on:
   workflow_call:
@@ -30,9 +31,63 @@ on:
         required: false
         type: number
         default: 1200
+      data-source-id:
+        description: "Evidence database data source: set it to also recheck the evidence after an edit (empty = title only)"
+        required: false
+        type: string
+        default: ''
+      rerun-workflow:
+        description: "Evidence: file name of the PR workflow, or a comma separated list while branches use different layouts (empty = workflow)"
+        required: false
+        type: string
+        default: ''
+      rerun-job:
+        description: "Evidence: name of the evidence job in the PR workflow, the only job re-run"
+        required: false
+        type: string
+        default: ''
+      section:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: Evidence
+      status-property:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: Status
+      approved-status:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: Approved
+      pr-property:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: ''
+      skip-label:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: no-evidence
+      require-evidence:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: 'false'
+      skip-drafts:
+        description: "Same as the evidence-check input"
+        required: false
+        type: string
+        default: 'true'
+    secrets:
+      notion-token:
+        description: Read-only Notion integration token; required when data-source-id is set
+        required: false
 
 concurrency:
-  # A newer edit replaces the one still waiting: the newest reads the live title anyway.
+  # A newer edit replaces the one still waiting: the newest reads the live PR anyway.
   group: pr-title-recheck-${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
@@ -56,3 +111,32 @@ jobs:
           none-keyword: ${{ inputs.none-keyword }}
           no-version-label: ${{ inputs.no-version-label }}
           wait-seconds: ${{ inputs.wait-seconds }}
+
+  recheck-evidence:
+    name: Recheck evidence
+    # After the title job: its re-run of Verify must finish before this one looks at the run. Any
+    # edit can change the verdict (a new link in the description, a label changed since). A fork's
+    # token has no secrets, so its PRs are not evaluated.
+    needs: recheck
+    if: ${{ !cancelled() && inputs.data-source-id != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Recheck the evidence
+        uses: Kings-Platform/KingsActions/actions/evidence-check@v2
+        with:
+          notion-token: ${{ secrets.notion-token }}
+          data-source-id: ${{ inputs.data-source-id }}
+          pr-number: ${{ github.event.pull_request.number }}
+          rerun-workflow: ${{ inputs.rerun-workflow || inputs.workflow }}
+          rerun-job: ${{ inputs.rerun-job }}
+          wait-seconds: ${{ inputs.wait-seconds }}
+          section: ${{ inputs.section }}
+          status-property: ${{ inputs.status-property }}
+          approved-status: ${{ inputs.approved-status }}
+          pr-property: ${{ inputs.pr-property }}
+          skip-label: ${{ inputs.skip-label }}
+          require-evidence: ${{ inputs.require-evidence }}
+          skip-drafts: ${{ inputs.skip-drafts }}

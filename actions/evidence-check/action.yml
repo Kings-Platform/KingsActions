@@ -3,8 +3,9 @@ description: >
   Gates a pull request on the Notion evidence pages linked in its description: the step fails when
   any linked evidence is not in the approved status (and, with require-evidence, when there is
   none). On a pull_request event it evaluates that PR. On schedule and workflow_dispatch it sweeps
-  the open PRs and re-runs the latest pull_request run of the caller workflow when its result is
-  stale, so an approval made in Notion reaches the PR. The sweep needs `actions: write`.
+  the open PRs and re-runs the pull_request runs of the caller workflow when their result is
+  stale (or, with rerun-job, only the evidence job of the run), so an approval made in Notion
+  reaches the PR. The sweep needs `actions: write`.
 
 inputs:
   notion-token:
@@ -53,10 +54,30 @@ inputs:
     default: 'true'
   rerun-workflow:
     description: >
-      File name of the caller workflow whose runs the sweep re-runs (e.g. pre-merge.yml). Empty =
-      the workflow that is running now, from GITHUB_WORKFLOW_REF
+      File name of the caller workflow whose runs the sweep re-runs (e.g. pre-merge.yml), or a comma
+      or newline separated list when branches of the repo use different layouts (e.g. `pr.yml, pre-merge.yml`);
+      a file that does not exist is skipped when there is more than one. Empty = the workflow that
+      is running now, from GITHUB_WORKFLOW_REF
     required: false
     default: ''
+  rerun-job:
+    description: >
+      Name of the evidence job inside the caller workflow (e.g. Evidence). Set: the sweep judges that
+      job's conclusion, not the run's, and re-runs only that job and the jobs that need it (a
+      job skipped because an earlier one failed is left alone). It is matched by ` / ` segments and
+      ignoring case, so `Evidence` finds `Evidence / evidence`. Empty = judge and re-run the whole run
+    required: false
+    default: ''
+  pr-number:
+    description: >
+      Sweep only this PR, on any event (e.g. from a `pull_request: edited` workflow that re-evaluates
+      the evidence after a description edit). Empty = the usual behaviour of the event
+    required: false
+    default: ''
+  wait-seconds:
+    description: How long the sweep waits for an unfinished run of the PR before skipping it
+    required: false
+    default: '0'
 
   notion-sync:
     description: "'true' to also write the PR on each linked evidence page (second, optional step; never fails the job)"
@@ -96,6 +117,9 @@ runs:
         BASE: ${{ inputs.base }}
         SKIP_DRAFTS: ${{ inputs.skip-drafts }}
         RERUN_WORKFLOW: ${{ inputs.rerun-workflow }}
+        RERUN_JOB: ${{ inputs.rerun-job }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
     - name: Link the PR on the evidence
       if: ${{ !cancelled() && inputs.notion-sync == 'true' }}
       run: python3 "${{ github.action_path }}"/notion_sync.py

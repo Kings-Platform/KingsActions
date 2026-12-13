@@ -150,7 +150,7 @@ check reads the labels from the API, so it needs `pull-requests: read`.
 
 | Step | What happens |
 |---|---|
-| PR | The `PR title` step of `Verify` in [`pr.yml`](.github/workflows/pr.yml) fails a PR with neither a valid type in the title nor the `no-version` label; [`title-recheck`](.github/workflows/title-recheck.yml) re-runs it when an edit or a label change flips the verdict |
+| PR | The `PR title` step of `Verify` in [`pr.yml`](.github/workflows/pr.yml) fails a PR with neither a valid type in the title nor the `no-version` label; [`title-recheck`](.github/workflows/title-recheck.yml) re-runs it when a title edit flips the verdict |
 | Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`); a single-commit PR uses its own commit subject unless the repo's squash default is "Pull request title", so keep the two equal. [`main.yml`](.github/workflows/main.yml) reads the type from it |
 | Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or a direct push with no type: nothing is published. A merge from a PR with neither a type in the subject nor the label **fails the release job** (see below). Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
 
@@ -313,7 +313,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
-    <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
+    <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run (or, with <code>rerun-job</code>, only the evidence job) of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-ci.yml">plugin-ci</a></td>
@@ -361,7 +361,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title-recheck.yml">pr-title-recheck</a></td>
-    <td>Helper for <code>scripts-pipeline</code> and <code>plugin-pipeline</code>: after a PR title edit, re-runs the pipeline's <code>Verify</code> job when the title's validity changed, so no new commit is needed. Never a required check. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>Helper for <code>scripts-pipeline</code> and <code>plugin-pipeline</code>: after a PR edit, re-runs the pipeline's <code>Verify</code> job when the title's validity changed and, with <code>data-source-id</code>, only the evidence job when the evidence verdict changed, so no new commit is needed. Never a required check. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
@@ -458,7 +458,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/pr-title-recheck/action.yml">pr-title-recheck</a></td>
-    <td>On a title edit, compares the live title's validity with what the latest pipeline run's <code>PR title</code> step concluded and re-runs that run's <code>Verify</code> job (and its dependents) when they differ. Waits for a run in progress, skips body edits and fork PRs.</td>
+    <td>On a title edit, compares the live title's validity with what the latest pipeline run's <code>PR title</code> step concluded and re-runs that run's <code>Verify</code> job (and its dependents) when they differ. Waits for a run in progress, skips body edits and fork PRs (the evidence recheck of the workflow is separate).</td>
   </tr>
   <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
@@ -578,7 +578,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
-    <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow. Section, properties, status, escape label, base branch and workflow are inputs; <code>notion-sync</code> adds the optional step that fills the PR on the evidence.</td>
+    <td>Reads the Notion evidence pages linked in a PR description and fails unless all are in the approved status; the sweep re-runs stale runs of the caller workflow, or only its evidence job (<code>rerun-job</code>). Section, properties, status, escape label, base branch and workflow are inputs; <code>notion-sync</code> adds the optional step that fills the PR on the evidence.</td>
   </tr>
   <tr>
     <td><a href="actions/shell-lint/action.yml">shell-lint</a></td>
@@ -690,40 +690,123 @@ listed in the job summary by id only, as "ignored (not an evidence)". Evidence r
 unique ID when it has one (`EVD-7 — <title>`). Prefer keeping tracker and card links in their own
 section.
 
-The evidence job is one job of a workflow of the consumer's, called `pre-merge` here, so the result
-shows on the PR itself:
+The evidence is **one job of the PR workflow** (`pr.yml`, see [the four flows](.github/workflows/README.md)),
+beside the tests, and `Result` waits for it, so the result shows on the PR itself. Three small pieces
+make it work; the first is the gate, the other two keep it current without repeating the tests.
+
+**(a) The job in `pr.yml`.** It evaluates the PR (read fresh from the API, not from the event snapshot):
 
 ```yaml
-# <consumer>/.github/workflows/pre-merge.yml
-name: pre-merge
-
-on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft]
-  workflow_dispatch:  # what a webhook or a Notion automation triggers: it only re-runs the PRs' runs
-
-permissions:
-  actions: write
-  pull-requests: read
-  contents: read
-
-jobs:
+# <consumer>/.github/workflows/pr.yml (next to verify, tests and result)
   evidence:
+    name: Evidence
+    needs: verify    # not worth a Notion call while Verify is red; skipped, it is left alone by the sweep
+    # The merge into main runs the same file, and a push has no description to read.
+    if: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      actions: write
+      pull-requests: read
+      contents: read
     uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v2
     with:
       data-source-id: <evidence database data source id>
       approved-status: Approved
     secrets:
       notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
+
+  result:
+    needs: [verify, tests, evidence]   # and allow-skipped: evidence, for the run on main
 ```
 
-On `pull_request` the job evaluates the PR (read fresh from the API, not from the event snapshot).
-On `workflow_dispatch` and `schedule` it sweeps the open PRs instead and, for each non-draft PR of
-the repo (forks are skipped), finds the latest `pull_request` run of the caller workflow for the
-PR's head commit and re-runs it when the evaluation differs from that run's conclusion. That is how
-an approval made in Notion reaches the PR. The sweep never fails because a PR is not approved, only
-on real errors. Skipped, with a log line: a run still in progress, a PR with no run yet and a run
-too old to be re-run (a warning).
+The job shows in the PR checks as `Evidence / evidence` (caller job name, then the job of the reusable
+workflow). `Result` stays the only required check.
+
+**(b) The sweep, a file that only dispatches.** A webhook (or a Notion automation) dispatches the
+workflow file `pre-merge.yml` when an evidence is approved. The sweep runs from the default branch,
+finds the PR's runs of the PR workflow, reads the **conclusion of the evidence job** in the latest
+attempt (not the run's, which mixes the tests) and re-runs only that job, plus the jobs that need it
+(`Result`), through `POST /actions/jobs/{id}/rerun`. The tests are not repeated:
+
+```yaml
+# <consumer>/.github/workflows/pre-merge.yml
+name: pre-merge
+
+on:
+  workflow_dispatch:  # what the webhook triggers; there is no pull_request here
+
+permissions: {}
+
+jobs:
+  evidence:
+    permissions:
+      actions: write
+      pull-requests: read
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/evidence-check.yml@v2
+    with:
+      data-source-id: <evidence database data source id>
+      rerun-workflow: pr.yml
+      rerun-job: Evidence
+    secrets:
+      notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
+```
+
+While some branches still carry the previous layout (the evidence as a job of a `pre-merge.yml` that
+also ran on `pull_request`), list both files: `rerun-workflow: pr.yml, pre-merge.yml`. Each PR is
+served by the run its branch has; a file with no run for the commit (or that does not exist) is
+skipped. The previous layout's job is `evidence / evidence`, which `rerun-job: Evidence` also finds
+(see the table). Drop `pre-merge.yml` from the list once no open PR uses it.
+
+**(c) The edited helper.** A PR description edit fires no workflow of the PR, so a link added after
+the checks ran would wait for the next push. The same file that calls
+[`pr-title-recheck`](.github/workflows/pr-title-recheck.yml) on `edited` also rechecks the evidence
+when `data-source-id` is given: it evaluates the PR (labels as they are now) and re-runs the evidence
+job only when its conclusion differs from the verdict, waiting for a run still in progress
+(`wait-seconds`). It runs after the title job, so a Verify re-run has finished first:
+
+```yaml
+# <consumer>/.github/workflows/title-recheck.yml
+name: title-recheck
+on:
+  pull_request:
+    types: [edited]
+permissions: {}
+jobs:
+  recheck:
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
+    with:
+      workflow: pr.yml
+      data-source-id: <evidence database data source id>
+      rerun-workflow: pr.yml, pre-merge.yml
+      rerun-job: Evidence
+    secrets:
+      notion-token: ${{ secrets.NOTION_EVIDENCE_TOKEN }}
+```
+
+The evidence inputs of the helper (`section`, `status-property`, `approved-status`, `pr-property`,
+`skip-label`, `require-evidence`, `skip-drafts`) are the ones of `evidence-check` and must match what
+(a) passes. Without `data-source-id` the helper is the title recheck it always was.
+
+**Labels.** The `skip-label` is read live at each evaluation, but nothing listens to label events: a
+consumer that did would start an extra workflow every time a PR is opened with labels. After adding
+or removing the label, re-run the `Evidence` job by hand, or edit the description (any edit): the
+helper re-evaluates with the label as it is now.
+
+Without `rerun-job` nothing changes for a consumer that keeps the evidence as a job of its own workflow
+(`pre-merge`, running on `pull_request` and `workflow_dispatch`): the sweep compares the **run's**
+conclusion and re-runs the whole run.
+
+On `pull_request` the job evaluates the PR. On `workflow_dispatch` and `schedule` it sweeps the open
+PRs instead and, for each non-draft PR of the repo (forks are skipped), finds the `pull_request` runs
+of `rerun-workflow` for the PR's head commit and compares the evaluation with their conclusion (the
+conclusion of `rerun-job` in the latest attempt, when set). That is how an approval made in Notion
+reaches the PR. The sweep never fails because a PR is not approved, only on real errors. Skipped,
+with a log line: a run still in progress, a PR with no run yet, a job skipped because an earlier job
+failed (there is no verdict to correct until that is fixed) and a run too old to be re-run (a
+warning). A run with no job of that name is a warning.
 
 | Input | Default | What it does |
 |---|---|---|
@@ -736,7 +819,8 @@ too old to be re-run (a warning).
 | `require-evidence` | `'false'` | `'true'` fails a PR with no evidence link in the section |
 | `skip-drafts` | `'true'` | Draft PRs are not evaluated. Add `ready_for_review` and `converted_to_draft` to the `pull_request` types so the job runs again when the draft state changes |
 | `base` | `''` | Sweep only the open PRs targeting this branch |
-| `rerun-workflow` | `''` | File name of the workflow whose runs the sweep re-runs. Empty = the workflow that is running (`GITHUB_WORKFLOW_REF`, which names the caller, not this repo's reusable workflow) |
+| `rerun-workflow` | `''` | File name of the workflow whose runs the sweep re-runs, or a comma separated list (`pr.yml, pre-merge.yml`) for branches on different layouts; a listed file that does not exist is skipped. Empty = the workflow that is running (`GITHUB_WORKFLOW_REF`, which names the caller, not this repo's reusable workflow) |
+| `rerun-job` | `''` | Name of the evidence job in that workflow. Set: the sweep judges that job's conclusion and re-runs only it and its dependents. Matched by ` / ` segments, ignoring case, so `Evidence` finds `Evidence`, `Evidence / evidence`, `pipeline / Evidence / evidence` and the previous layout's `evidence / evidence`. Empty = judge and re-run the whole run |
 
 The `notion-token` secret is a read-only Notion integration shared with the evidence database.
 
@@ -769,7 +853,7 @@ jobs:
 ```
 
 > [!NOTE]
-> - To make it required, add the evidence job (its name in the PR checks, here `evidence / evidence`) to the branch protection (or ruleset) of the target branch.
+> - `Result` is what to require. A consumer that gates on the evidence job itself adds its name in the PR checks (`Evidence / evidence`).
 > - Re-running needs `actions: write` in the caller; without it the sweep fails with a message that says so.
 > - Scheduled workflows only run from the default branch, and GitHub disables schedules after 60 days without repo activity.
 > - Commits pushed with `GITHUB_TOKEN` do not trigger workflows; the sweep covers them.
@@ -1524,7 +1608,8 @@ What stays outside the graph:
   [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml): it finds the latest run of the PR
   workflow for the head commit, and **only when the title's validity differs** from what that run's
   `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`). A
-  title that stays valid, or a body edit (no `changes.title` in the event), does nothing; a run still
+  title that stays valid, or a body edit (no `changes.title` in the event), does nothing to `Verify` (a
+  body edit can still flip the evidence, see [Example: evidence check](#example-evidence-check)); a run still
   in progress is waited for (`wait-seconds`, default 1200). It needs `actions: write` and
   `pull-requests: read`, and is **never a required check**: it is a helper that may show red only
   when the API fails. Fork PRs are skipped (their token cannot re-run).

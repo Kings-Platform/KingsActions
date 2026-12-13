@@ -31,7 +31,9 @@ flowchart LR
 ```
 
 A PR starts **one** workflow, never several. `Result` is the only required check of the repository.
-Jobs that cost money or need a person (eval, evidence) don't run on drafts.
+Jobs that cost money or need a person (eval, evidence) don't run on drafts. A job that waits for an outside
+approval (evidence) is a job of this workflow like the others; what changes outside is re-run job by job, see
+[What stays outside](#what-stays-outside).
 
 ## 2. Merge into develop or an epic
 
@@ -110,7 +112,8 @@ flowchart LR
 
 | Workflow | Why it is separate |
 |---|---|
-| `title-recheck` | Runs only when a PR title is edited, and repeats the pipeline only if the verdict changed |
+| `title-recheck` | Runs only when a PR is edited, and re-runs only the job whose verdict changed: `Verify` for a title, `Evidence` for the description |
+| `pre-merge` (evidence sweep) | A webhook dispatches it when an evidence is approved in Notion; it re-runs only the `Evidence` job of the PR's run, never the tests |
 | `wiki-sync` | Runs after the merge, to publish the wiki branch of the PR |
 | Manual ones (eval by hand, release PR) | Started by a person |
 

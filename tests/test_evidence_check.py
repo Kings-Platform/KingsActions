@@ -20,6 +20,7 @@ def config(**overrides):
         "workflow_ref": "org/repo/.github/workflows/pre-merge.yml@refs/heads/main", "rerun_workflow": "",
         "section": "Evidence", "status_property": "Status", "approved_status": "Approved", "pr_property": "",
         "skip_label": "no-evidence", "base": "", "skip_drafts": True, "require_evidence": False,
+        "rerun_job": "", "pr_number": "", "wait_seconds": 0,
     }
     return {**base, **overrides}
 
@@ -274,6 +275,44 @@ class EvaluatePrTests(unittest.TestCase):
         self.assertIn("a\\|b", table)
 
 
+class WorkflowFilesTests(unittest.TestCase):
+    def test_list_with_commas_newlines_and_folders(self):
+        ref = "org/repo/.github/workflows/pre-merge.yml@refs/heads/main"
+        self.assertEqual(ec.workflow_files(ref, "pr.yml, .github/workflows/pre-merge.yml"), ["pr.yml", "pre-merge.yml"])
+        self.assertEqual(ec.workflow_files(ref, "pr.yml\npre-merge.yml\n"), ["pr.yml", "pre-merge.yml"])
+
+    def test_empty_override_is_the_running_workflow(self):
+        self.assertEqual(ec.workflow_files("org/repo/.github/workflows/pre-merge.yml@refs/heads/main"), ["pre-merge.yml"])
+        self.assertEqual(ec.workflow_files("org/repo/.github/workflows/pre-merge.yml@x", " , "), ["pre-merge.yml"])
+
+
+class FindJobTests(unittest.TestCase):
+    def names(self, wanted, *names):
+        job = ec.find_job([{"id": i, "name": n} for i, n in enumerate(names)], wanted)
+        return job["name"] if job else None
+
+    def test_every_shape_the_job_can_have(self):
+        for name in ("Evidence", "Evidence / evidence", "pipeline / Evidence / evidence", "pipeline / Evidence"):
+            with self.subTest(name=name):
+                self.assertEqual(self.names("Evidence", "Verify", "Tests (ubuntu-latest)", name), name)
+
+    def test_case_is_ignored_so_the_old_layout_matches(self):
+        self.assertEqual(self.names("Evidence", "evidence / evidence"), "evidence / evidence")
+
+    def test_a_longer_name_is_matched_whole(self):
+        self.assertEqual(self.names("Evidence / evidence", "Evidence / evidence"), "Evidence / evidence")
+        self.assertIsNone(self.names("Evidence / other", "Evidence / evidence"))
+
+    def test_no_partial_segment(self):
+        self.assertIsNone(self.names("Evidence", "Evidence gate", "Not Evidence"))
+
+    def test_outermost_wins(self):
+        self.assertEqual(self.names("Evidence", "Evidence / Evidence", "Evidence"), "Evidence")
+
+    def test_missing(self):
+        self.assertIsNone(self.names("Evidence", "Verify"))
+
+
 class WorkflowFileTests(unittest.TestCase):
     def test_from_the_workflow_ref(self):
         self.assertEqual(ec.workflow_file("org/repo/.github/workflows/pre-merge.yml@refs/heads/main"), "pre-merge.yml")
@@ -287,9 +326,11 @@ class WorkflowFileTests(unittest.TestCase):
 class FakeGitHub:
     """Routes the GitHub and Notion calls of a run; records the re-runs."""
 
-    def __init__(self, prs, runs=None, notion=None, rerun_error=None):
+    def __init__(self, prs, runs=None, notion=None, rerun_error=None, jobs=None):
+        # `runs` is {sha: runs}, or {workflow file: {sha: runs}} when a test names several files;
+        # a file missing from that dict does not exist (404). `jobs` is {run id: jobs}.
         self.prs, self.runs, self.notion = prs, runs or {}, notion or {}
-        self.rerun_error, self.reruns, self.run_queries = rerun_error, [], []
+        self.rerun_error, self.reruns, self.run_queries, self.jobs = rerun_error, [], [], jobs or {}
 
     def __call__(self, method, url, token, body=None, headers=None):
         if "api.notion.com" in url:
@@ -302,8 +343,16 @@ class FakeGitHub:
         if "/actions/workflows/" in url:
             self.run_queries.append(url)
             sha = url.split("head_sha=")[1].split("&")[0]
-            found = self.runs.get(sha, [])
+            by_sha = self.runs
+            if any(key.endswith(".yml") for key in self.runs):
+                file = url.split("/actions/workflows/")[1].split("/")[0]
+                if file not in self.runs:
+                    raise ec.HttpError(404, "Not Found")
+                by_sha = self.runs[file]
+            found = by_sha.get(sha, [])
             return {"workflow_runs": found if isinstance(found, list) else [found]}
+        if "/jobs?" in url:
+            return {"jobs": self.jobs[int(url.split("/actions/runs/")[1].split("/")[0])]}
         if "/pulls/" in url:
             return next(p for p in self.prs if url.endswith(f"/pulls/{p['number']}"))
         assert "/repos/org/repo/pulls?" in url, url
@@ -410,6 +459,216 @@ class RequestTests(unittest.TestCase):
                 mock.patch.object(ec.time, "sleep"), self.assertRaises(ec.HttpError):
             ec.request("GET", "https://x", "t")
         self.assertEqual(urlopen.call_count, 1)
+
+
+def job_of(name="Evidence / evidence", conclusion="failure", job_id=900):
+    return {"id": job_id, "name": name, "status": "completed", "conclusion": conclusion}
+
+
+class JobSweepTests(unittest.TestCase):
+    """rerun-job: the sweep judges and re-runs one job of the run, never the whole run."""
+
+    def sweep(self, prs, runs, jobs, notion=None, **overrides):
+        overrides.setdefault("rerun_job", "Evidence")
+        fake = FakeGitHub(prs, runs, notion if notion is not None else {ID_A: page()}, jobs=jobs)
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print") as printed, mock.patch("sys.stderr"):
+            code = ec.run(config(**overrides), "workflow_dispatch", "")
+        return code, fake, [c.args[0] for c in printed.call_args_list]
+
+    def test_reruns_only_the_job_when_the_run_failed_for_another_reason(self):
+        # The run is red because of the tests, the evidence job is red but the evidence is now approved.
+        jobs = {55: [job_of("Verify", "success", 1), job_of("Tests", "failure", 2), job_of("Evidence / evidence", "failure", 3)]}
+        code, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, jobs)
+        self.assertEqual(code, 0)
+        self.assertEqual([u.split("/repos/org/repo")[1] for u in fake.reruns], ["/actions/jobs/3/rerun"])
+
+    def test_a_green_job_of_an_unapproved_evidence_is_rerun_even_if_the_run_is_green(self):
+        jobs = {55: [job_of(conclusion="success")]}
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("success", run_id=55)}, jobs,
+                                notion={ID_A: page(status="In review")})
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_a_current_job_is_left_alone_whatever_the_run_says(self):
+        jobs = {55: [job_of(conclusion="success")]}
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, jobs)
+        self.assertEqual(fake.reruns, [])
+
+    def test_a_job_skipped_by_an_earlier_failure_is_left_alone(self):
+        jobs = {55: [job_of(conclusion="skipped")]}
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, jobs)
+        self.assertEqual(fake.reruns, [])
+
+    def test_the_name_with_a_workflow_prefix_is_found(self):
+        jobs = {55: [job_of("pipeline / Evidence / evidence")]}
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, jobs)
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_a_run_without_the_job_is_a_warning_not_an_error(self):
+        jobs = {55: [job_of("Verify", "failure")]}
+        code, fake, printed = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, jobs)
+        self.assertEqual((code, fake.reruns), (0, []))
+        self.assertTrue(any("::warning" in line and "no job named 'Evidence'" in line for line in printed))
+
+    def test_a_run_in_progress_is_skipped_without_listing_jobs(self):
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of(None, status="in_progress", run_id=55)}, {})
+        self.assertEqual(fake.reruns, [])
+
+    def test_jobs_are_read_for_the_latest_attempt(self):
+        seen = []
+        fake = FakeGitHub([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, {ID_A: page()}, jobs={55: [job_of()]})
+
+        def spy(method, url, *args, **kwargs):
+            seen.append(url)
+            return fake(method, url, *args, **kwargs)
+
+        with mock.patch.object(ec, "request", spy), mock.patch("builtins.print"):
+            ec.run(config(rerun_job="Evidence"), "workflow_dispatch", "")
+        self.assertTrue(any("/actions/runs/55/jobs?filter=latest" in url for url in seen))
+
+    def test_without_rerun_job_the_whole_run_is_still_rerun(self):
+        _, fake, _ = self.sweep([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, {}, rerun_job="")
+        self.assertTrue(fake.reruns[0].endswith("/actions/runs/55/rerun"))
+
+    def test_job_rerun_refused_for_a_run_in_progress_is_skipped(self):
+        fake = FakeGitHub([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, {ID_A: page()}, jobs={55: [job_of()]},
+                          rerun_error=ec.HttpError(409, "running"))
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"):
+            self.assertEqual(ec.run(config(rerun_job="Evidence"), "workflow_dispatch", ""), 0)
+
+    def test_missing_actions_write_is_still_an_error(self):
+        fake = FakeGitHub([pr(BODY, sha="s1")], {"s1": run_of("failure", run_id=55)}, {ID_A: page()}, jobs={55: [job_of()]},
+                          rerun_error=ec.HttpError(403, '{"message": "Resource not accessible by integration"}'))
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            self.assertEqual(ec.run(config(rerun_job="Evidence"), "workflow_dispatch", ""), 1)
+
+
+class LayoutListTests(unittest.TestCase):
+    """rerun-workflow as a list: branches on the old layout (pre-merge.yml) and on the new one (pr.yml)."""
+
+    def sweep(self, prs, runs, jobs=None, **overrides):
+        fake = FakeGitHub(prs, runs, {ID_A: page()}, jobs=jobs)
+        overrides = {"rerun_job": "Evidence", **overrides}
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            code = ec.run(config(rerun_workflow="pr.yml, pre-merge.yml", **overrides), "workflow_dispatch", "")
+        return code, fake
+
+    def test_a_pr_on_the_old_layout_is_served_through_its_pre_merge_run(self):
+        # pr.yml exists in the repo but this commit never ran it; the old run's job is `evidence / evidence`.
+        runs = {"pr.yml": {}, "pre-merge.yml": {"s1": run_of("failure", run_id=10)}}
+        code, fake = self.sweep([pr(BODY, sha="s1")], runs, {10: [job_of("evidence / evidence", "failure", 7)]})
+        self.assertEqual(code, 0)
+        self.assertEqual([u.rsplit("/actions/", 1)[1] for u in fake.reruns], ["jobs/7/rerun"])
+
+    def test_a_pr_on_the_new_layout_is_served_through_its_pr_run(self):
+        runs = {"pr.yml": {"s2": run_of("failure", run_id=20)}, "pre-merge.yml": {}}
+        _, fake = self.sweep([pr(BODY, sha="s2")], runs, {20: [job_of("Evidence / evidence", "failure", 8)]})
+        self.assertEqual([u.rsplit("/actions/", 1)[1] for u in fake.reruns], ["jobs/8/rerun"])
+
+    def test_each_pr_is_served_by_the_layout_of_its_own_branch(self):
+        runs = {"pr.yml": {"new": run_of("failure", run_id=20)}, "pre-merge.yml": {"old": run_of("failure", run_id=10)}}
+        jobs = {20: [job_of(job_id=8)], 10: [job_of("evidence / evidence", job_id=7)]}
+        _, fake = self.sweep([pr(BODY, number=1, sha="old"), pr(BODY, number=2, sha="new")], runs, jobs)
+        self.assertEqual(sorted(u.rsplit("/actions/", 1)[1] for u in fake.reruns), ["jobs/7/rerun", "jobs/8/rerun"])
+
+    def test_a_workflow_that_does_not_exist_yet_has_no_runs(self):
+        runs = {"pre-merge.yml": {"s1": run_of("failure", run_id=10)}}
+        code, fake = self.sweep([pr(BODY, sha="s1")], runs, {10: [job_of(job_id=7)]})
+        self.assertEqual((code, len(fake.reruns)), (0, 1))
+
+    def test_no_run_in_any_file_is_skipped(self):
+        code, fake = self.sweep([pr(BODY, sha="s1")], {"pr.yml": {}, "pre-merge.yml": {}})
+        self.assertEqual((code, fake.reruns), (0, []))
+
+    def test_both_files_are_queried(self):
+        _, fake = self.sweep([pr(BODY, sha="s1")], {"pr.yml": {}, "pre-merge.yml": {}})
+        self.assertEqual([("pr.yml" in q, "pre-merge.yml" in q) for q in fake.run_queries], [(True, False), (False, True)])
+
+    def test_whole_run_mode_also_serves_a_list(self):
+        runs = {"pr.yml": {"s1": run_of("failure", run_id=20)}, "pre-merge.yml": {}}
+        _, fake = self.sweep([pr(BODY, sha="s1")], runs, rerun_job="")
+        self.assertTrue(fake.reruns[0].endswith("/actions/runs/20/rerun"))
+
+    def test_a_single_missing_file_is_still_an_error(self):
+        fake = FakeGitHub([pr(BODY, sha="s1")], {"other.yml": {}}, {ID_A: page()})
+        with mock.patch.object(ec, "request", fake), mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            self.assertEqual(ec.run(config(rerun_workflow="pr.yml"), "workflow_dispatch", ""), 1)
+
+
+class SinglePrTests(unittest.TestCase):
+    """pr-number: the helper that follows a description edit sweeps just that PR, on a pull_request event."""
+
+    def go(self, pull, runs, jobs, state="open", notion=None, event="pull_request", **overrides):
+        pull = {**pull, "state": state}
+        other = pr(BODY, number=99, sha="other")
+        fake = FakeGitHub([pull, other], runs, notion if notion is not None else {ID_A: page()}, jobs=jobs)
+        cfg = config(pr_number=str(pull["number"]), rerun_workflow="pr.yml", rerun_job="Evidence", **overrides)
+        with mock.patch.object(ec, "request", fake), mock.patch.object(ec.time, "sleep") as sleep, \
+                mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            code = ec.run(cfg, event, "")
+        return code, fake, sleep
+
+    def test_only_that_pr_is_swept_and_the_event_is_not_evaluated_as_a_gate(self):
+        runs = {"s1": run_of("failure", run_id=5), "other": run_of("failure", run_id=6)}
+        code, fake, _ = self.go(pr(BODY, sha="s1"), runs, {5: [job_of(job_id=3)]})
+        self.assertEqual(code, 0)
+        self.assertEqual([u.rsplit("/actions/", 1)[1] for u in fake.reruns], ["jobs/3/rerun"])
+        self.assertEqual(len(fake.run_queries), 1)
+
+    def test_a_description_edit_that_removes_the_approval_reruns_the_job(self):
+        _, fake, _ = self.go(pr("## Evidence\nnothing", sha="s1"), {"s1": run_of("success", run_id=5)},
+                             {5: [job_of(conclusion="success")]}, require_evidence=True)
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_an_edit_that_keeps_the_verdict_reruns_nothing(self):
+        _, fake, _ = self.go(pr(BODY, sha="s1"), {"s1": run_of("success", run_id=5)}, {5: [job_of(conclusion="success")]})
+        self.assertEqual(fake.reruns, [])
+
+    def test_a_label_changed_since_the_run_is_read_live(self):
+        pull = pr(BODY, labels=["no-evidence"], sha="s1")
+        _, fake, _ = self.go(pull, {"s1": run_of("failure", run_id=5)}, {5: [job_of(conclusion="failure")]},
+                             notion={ID_A: page(status="In review")})
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_a_closed_pr_is_not_swept(self):
+        _, fake, _ = self.go(pr(BODY, sha="s1"), {"s1": run_of("failure", run_id=5)}, {5: [job_of()]}, state="closed")
+        self.assertEqual((fake.reruns, fake.run_queries), ([], []))
+
+    def test_waits_for_a_run_in_progress_then_judges_it(self):
+        fake_runs = [[run_of(None, status="in_progress", run_id=5)], [run_of("failure", run_id=5)]]
+
+        class Waiting(FakeGitHub):
+            def __call__(self, method, url, *args, **kwargs):
+                if "/actions/workflows/" in url:
+                    self.run_queries.append(url)
+                    return {"workflow_runs": fake_runs.pop(0) if len(fake_runs) > 1 else fake_runs[0]}
+                return super().__call__(method, url, *args, **kwargs)
+
+        fake = Waiting([pr(BODY, sha="s1", number=7)], {}, {ID_A: page()}, jobs={5: [job_of(job_id=3)]})
+        cfg = config(pr_number="7", rerun_workflow="pr.yml", rerun_job="Evidence", wait_seconds=60)
+        with mock.patch.object(ec, "request", fake), mock.patch.object(ec.time, "sleep") as sleep, mock.patch("builtins.print"):
+            self.assertEqual(ec.run(cfg, "pull_request", ""), 0)
+        sleep.assert_called_once_with(ec.POLL_SECONDS)
+        self.assertEqual(len(fake.reruns), 1)
+
+    def test_gives_up_waiting_after_the_bound(self):
+        _, fake, sleep = self.go(pr(BODY, sha="s1"), {"s1": run_of(None, status="in_progress")}, {},
+                                 wait_seconds=30)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(fake.reruns, [])
+
+    def test_no_wait_by_default(self):
+        _, _, sleep = self.go(pr(BODY, sha="s1"), {"s1": run_of(None, status="in_progress")}, {})
+        sleep.assert_not_called()
+
+    def test_without_pr_number_a_pull_request_event_still_evaluates_the_gate(self):
+        # The default behaviour: inside the PR workflow the job is the gate, not a sweep.
+        fake = FakeGitHub([pr(BODY)], notion={ID_A: page(status="In review")})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ec, "request", fake), \
+                mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            event = Path(tmp) / "event.json"
+            event.write_text(json.dumps({"pull_request": {"number": 7}}))
+            self.assertEqual(ec.run(config(), "pull_request", str(event)), 1)
+        self.assertEqual(fake.run_queries, [])
 
 
 class SweepTests(unittest.TestCase):

@@ -48,7 +48,12 @@ on:
         type: string
         default: 'true'
       rerun-workflow:
-        description: File name of the caller workflow the sweep re-runs (empty = the running one)
+        description: "File name of the caller workflow the sweep re-runs, or a comma separated list (empty = the running one)"
+        required: false
+        type: string
+        default: ''
+      rerun-job:
+        description: "Name of the evidence job in the caller workflow: the sweep judges and re-runs only that job (empty = the whole run)"
         required: false
         type: string
         default: ''
@@ -98,6 +103,7 @@ jobs:
           base: ${{ inputs.base }}
           skip-drafts: ${{ inputs.skip-drafts }}
           rerun-workflow: ${{ inputs.rerun-workflow }}
+          rerun-job: ${{ inputs.rerun-job }}
           notion-sync: ${{ inputs.notion-sync }}
           notion-sync-token: ${{ secrets.notion-sync-token }}
           pr-url-property: ${{ inputs.pr-url-property }}
