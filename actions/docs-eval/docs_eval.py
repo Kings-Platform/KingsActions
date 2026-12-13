@@ -2,8 +2,10 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -147,14 +149,23 @@ def usage_of(data: dict) -> dict:
     return {"cost": float(data.get("total_cost_usd") or 0), "tokens": tokens, "ms": int(data.get("duration_ms") or 0)}
 
 
+def answer_tree(root: Path, cases_dir: Path, target: Path) -> Path:
+    # The answering model reads the repo with file tools; the case files hold the expected points, so
+    # it gets a copy without them (and without .git) instead of the checkout itself.
+    hidden = {cases_dir.resolve(), (root / ".git").resolve()}
+    shutil.copytree(root, target, ignore=lambda folder, names: [
+        n for n in names if (Path(folder) / n).resolve() in hidden])
+    return target
+
+
 def evaluate(case: dict, cfg: dict, budget: Budget, runner) -> dict:
     passes, done, notes = 0, 0, []
     cost = tokens = ms = 0
     for _ in range(cfg["runs"]):
         try:
             budget.check()
-            answer = runner(ANSWER_PROMPT.format(question=case["question"]), cfg["model"], READ_TOOLS, cfg["root"],
-                            cfg["timeout"])
+            answer = runner(ANSWER_PROMPT.format(question=case["question"]), cfg["model"], READ_TOOLS,
+                            cfg.get("answer_root", cfg["root"]), cfg["timeout"])
             spent = usage_of(answer)
             budget.add(spent["cost"])
             points = "\n".join(f"- {p}" for p in case["expected"])
@@ -249,7 +260,10 @@ def main() -> None:
     to_run, skipped, unchanged = select(cases, cfg["root"], changed)
     if to_run and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")):
         fail("set the anthropic-api-key or the claude-code-oauth-token secret")
-    results, budget = run_all(to_run, cfg)
+    with tempfile.TemporaryDirectory() as scratch:
+        if to_run:
+            cfg["answer_root"] = str(answer_tree(root, cases_dir, Path(scratch) / "docs"))
+        results, budget = run_all(to_run, cfg)
     text = summary(results, skipped, unchanged, budget)
     print(text)
     if target := os.environ.get("GITHUB_STEP_SUMMARY"):

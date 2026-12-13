@@ -198,5 +198,19 @@ class MainTests(RepoTests):
             docs_eval.main()
 
 
+class AnswerTreeTests(unittest.TestCase):
+    def test_copy_hides_cases_and_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            for rel in ("docs/a.md", "evals/x.yaml", ".git/HEAD", "README.md"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("x", encoding="utf-8")
+            tree = docs_eval.answer_tree(root, root / "evals", Path(tmp) / "copy")
+            self.assertTrue((tree / "docs/a.md").is_file())
+            self.assertTrue((tree / "README.md").is_file())
+            self.assertFalse((tree / "evals").exists())
+            self.assertFalse((tree / ".git").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
