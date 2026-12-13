@@ -1,10 +1,10 @@
 name: title-recheck
 
-# Re-runs the PR title check of pr.yml when an edit or a label change flips its verdict, without a
+# Re-runs the PR title check of pr.yml when a title edit flips its verdict, without a
 # new commit. Never a required check: Result is the gate. The local action is used, like in pr.yml.
 on:
   pull_request:
-    types: [edited, labeled, unlabeled]
+    types: [edited]
 
 concurrency:
   # A newer edit replaces the one still waiting: the newest reads the live title anyway.
