@@ -1,6 +1,8 @@
 # KingsActions — instruções pra IA
 
 - **O que é e como consumir:** [README.md](README.md).
+- **Os 4 fluxos (padrão de todos os repos):** [.github/workflows/README.md](.github/workflows/README.md). Workflow novo ou
+  alterado segue essa página; mudou o padrão, muda a página no mesmo PR.
 - **Decisões:** `docs/`, local e fora do git — o repo é público.
 
 ## Regras do repo
