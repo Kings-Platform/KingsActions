@@ -45,6 +45,11 @@ on:
         required: false
         type: string
         default: 'tests'
+      ci:
+        description: "Run plugin-ci first. Turn off when the caller already ran plugin-pipeline on the same commit"
+        required: false
+        type: boolean
+        default: true
       environment:
         description: "deploy: GitHub environment of the per-plugin deployments (its url is the plugin's GitHub Release). Created on first use"
         required: false
@@ -66,6 +71,7 @@ permissions: {}
 
 jobs:
   ci:
+    if: ${{ inputs.ci }}
     permissions:
       contents: read
     uses: Kings-Platform/KingsActions/.github/workflows/plugin-ci.yml@v2
@@ -77,6 +83,8 @@ jobs:
 
   release:
     needs: ci
+    # A skipped ci (input off) is fine; a failed or cancelled one never releases.
+    if: ${{ !cancelled() && contains(fromJSON('["success", "skipped"]'), needs.ci.result) }}
     runs-on: ubuntu-latest
     # Two merges in a row would otherwise compute versions from the same latest releases.
     concurrency:
@@ -149,7 +157,8 @@ jobs:
 
   deploy:
     needs: release
-    if: needs.release.outputs.released == 'true'
+    # !cancelled(): the implicit success() looks at every ancestor, so a skipped ci would skip this too.
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

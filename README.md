@@ -32,6 +32,7 @@ composite actions and reusable workflows, written once and consumed by tag.
   - [One workflow per PR](#one-workflow-per-pr)
 - [Docs repositories](#docs-repositories)
 - [Claude Code plugins](#claude-code-plugins)
+  - [One workflow per PR](#one-workflow-per-pr-1)
 - [Author](#author)
 
 ## Requirements
@@ -311,7 +312,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-ci.yml">plugin-ci</a></td>
-    <td>Checks Claude Code plugins without credentials: <code>claude plugin validate</code> (strict by default) on the marketplace and each plugin, <code>plugin-lint</code> (optionally with private names from a secret) and the repo's Python tests when the folder exists.</td>
+    <td><b>Superseded by <code>plugin-pipeline</code></b>, kept working for current consumers. Checks Claude Code plugins without credentials: <code>claude plugin validate</code> (strict by default) on the marketplace and each plugin, <code>plugin-lint</code> (optionally with private names from a secret) and the repo's Python tests when the folder exists.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-eval.yml">plugin-eval</a></td>
@@ -319,7 +320,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-release.yml">plugin-release</a></td>
-    <td>Runs <code>plugin-ci</code>, then releases each Claude Code plugin changed by a push with its own tag sequence (<code>x.y.z-&lt;suffix&gt;</code>): one bot commit with every <code>plugin.json</code> version and the <code>RELEASES.md</code> rows, then one release per plugin on that commit. Type from the squash subject, or <code>release-type</code> on a manual run.</td>
+    <td>Runs <code>plugin-ci</code> (or not, with <code>ci: false</code> after a <code>plugin-pipeline</code> job), then releases each Claude Code plugin changed by a push with its own tag sequence (<code>x.y.z-&lt;suffix&gt;</code>): one bot commit with every <code>plugin.json</code> version and the <code>RELEASES.md</code> rows, then one release per plugin on that commit. Type from the squash subject, or <code>release-type</code> on a manual run.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, Python tests, workflow audit, eval scope), then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
@@ -351,7 +356,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title-recheck.yml">pr-title-recheck</a></td>
-    <td>Helper for <code>scripts-pipeline</code>: after a PR title edit, re-runs the pipeline's <code>Verify</code> job when the title's validity changed, so no new commit is needed. Never a required check. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>Helper for <code>scripts-pipeline</code> and <code>plugin-pipeline</code>: after a PR title edit, re-runs the pipeline's <code>Verify</code> job when the title's validity changed, so no new commit is needed. Never a required check. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
@@ -425,6 +430,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/plugin-release-prepare/action.yml">plugin-release-prepare</a></td>
     <td>Computes each planned plugin's next version, writes <code>plugin.json</code> and <code>RELEASES.md</code> and returns the release-commit message; on a re-run reuses the release commit already pushed.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/eval-scope/action.yml">eval-scope</a></td>
+    <td>Decides, without a checkout, whether a PR is worth an eval: a <code>pull_request</code> that is not a draft, comes from the same repository and changes a file under the given globs (read from the API). Output <code>run</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/plugin-eval-usage/action.yml">plugin-eval-usage</a></td>
@@ -1708,6 +1717,213 @@ jobs:
 
 For repos with a marketplace at `.claude-plugin/marketplace.json` (local plugins with `source: ./plugins/<name>`, or `./` for a single-plugin repo).
 Each plugin has its own tag sequence `x.y.z-<suffix>` (e.g. `1.2.0-core`); the release type comes from the PR title, as everywhere else.
+
+### One workflow per PR
+
+Opening a PR fires **one** workflow, and its jobs form one graph (the same idea as the
+[script repositories](#one-workflow-per-pr), with the plugin checks and the eval):
+
+```text
+Verify  ->  Eval (plugins/a) \
+            Eval (plugins/b)  >->  Result
+```
+
+| Job | Runs | What it does |
+|---|---|---|
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Python tests` (when the `python-tests` folder has `.py` files), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Eval (<plugin>)` | Only after `Verify` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
+| `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
+
+The eval spends the owner's Claude quota, so `Eval scope` ([`eval-scope`](actions/eval-scope/action.yml))
+lets it run only when **all** of these hold: input `eval` is `true`, the event is a `pull_request`,
+the PR is not a draft, it comes from the same repository (a fork gets no secrets) and it changes a
+file matching `eval-paths`. The changed files are read from the API, so no history is fetched and no
+`paths:` filter is needed on the workflow (a required check behind a `paths:` filter that never starts
+blocks the PR forever). A skipped `Eval` still leaves `Result` green; an `Eval` skipped because
+`Verify` failed leaves `Verify` red, so `Result` is red too, and a cancelled `Eval` is red as well. On
+a push (the release) there is no scope and no eval.
+
+The consumer's trigger lists the types that matter: `opened`, `synchronize`, `reopened` and
+`ready_for_review` (a draft that becomes ready fires a new run, which is the one that evals). A newer
+push to the PR cancels the run still going, eval included, so quota is not spent on a superseded
+commit. Names: with the caller job `pipeline` the checks are `pipeline / Verify`,
+`pipeline / Eval (<plugin>) / eval` (a called workflow nests one level more) and `pipeline / Result`.
+
+**The one required check is `<caller job id> / Result`**, so `pipeline / Result` below.
+
+What stays outside the graph:
+
+- **The labeler.** It needs `pull-requests: write`, which the pipeline never asks for. Keep it as an
+  extra job of the same `pr.yml`: it runs in parallel, is not part of `Result`, and the workflow still
+  fires once per PR.
+- **The release.** `release.yml` calls the same pipeline first (a `ci` job), then `plugin-release`
+  with `ci: false`; the `PR title` and `Eval scope` steps are skipped on a push.
+- **The title recheck.** Same as for scripts: [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml)
+  on `pull_request: edited` re-runs `Verify` (and with it `Eval`, which runs only if it is now in
+  scope and Verify turned green) when the title's validity changed. Re-running the `Verify` job of a
+  called workflow through the API works and re-runs its dependents (checked on the script pilot).
+
+Consumer, in four small files:
+
+```yaml
+# <consumer>/.github/workflows/pr.yml
+name: pr
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  pipeline:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
+    with:
+      audit-min-severity: low
+      eval: true
+      eval-paths: plugins/**
+      plugins: '["plugins/kings-core", "plugins/kings-swift"]'
+      eval-max-cost-usd: '10'
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  # The labeler is the consumer's own job: it needs pull-requests: write, which the pipeline never gets.
+  label:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v7
+        with:
+          sync-labels: true
+```
+
+```yaml
+# <consumer>/.github/workflows/title-recheck.yml
+name: title-recheck
+on:
+  pull_request:
+    types: [edited]
+permissions: {}
+jobs:
+  recheck:
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
+    with:
+      workflow: pr.yml
+```
+
+```yaml
+# <consumer>/.github/workflows/release.yml
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release-type:
+        type: choice
+        options: [patch, minor, major]
+      plugins:
+        description: Plugin names (empty = all)
+        type: string
+        default: ''
+permissions: {}
+jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+  release:
+    needs: ci
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-release.yml@v2
+    with:
+      ci: false
+      suffixes: |
+        kings-core=core
+        kings-swift=swift
+      release-type: ${{ inputs.release-type }}
+      plugins: ${{ inputs.plugins }}
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+```yaml
+# <consumer>/.github/workflows/eval.yml (manual only: the PR eval lives in pr.yml)
+name: eval
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin directory
+        type: string
+        default: plugins/kings-core
+      max-cost-usd:
+        type: string
+        default: '10'
+permissions: {}
+jobs:
+  eval:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-eval.yml@v2
+    with:
+      plugin: ${{ inputs.plugin }}
+      max-cost-usd: ${{ inputs.max-cost-usd }}
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+Both pipeline callers must grant `pull-requests: read` (the `Verify` job asks for it, and a called
+workflow can never hold more than its caller, even on a push where the title step is skipped). If
+the repo overrides `pr-title-pattern`, `pr-title-none-keyword` or `pr-title-no-version-label`, pass
+the same values to the recheck.
+
+| Input | Default | What it does |
+|---|---|---|
+| `strict` / `python-tests` | `true` / `tests` | Same as [`plugin-ci`](.github/workflows/plugin-ci.yml) |
+| `pr-title` | `true` | Turns the `PR title` step on (pull_request events only) |
+| `pr-title-pattern` / `pr-title-none-keyword` / `pr-title-no-version-label` | `''` / `NONE` / `no-version` | The `pr-title-check` inputs of the same name |
+| `audit` | `true` | Turns the `Workflow audit` step off with `false` |
+| `audit-min-severity` / `audit-config` | `high` / `''` | The `zizmor` inputs `min-severity` and `config` |
+| `eval` | `false` | Turns the `Eval` jobs on. It spends quota, so it is opt-in |
+| `eval-paths` | `''` | Globs (one per line; `*` stays inside a folder, `**` crosses) of the files that justify an eval. Empty = any changed file |
+| `plugins` | `["."]` | JSON list of plugin directories, one `Eval` job each |
+| `eval-max-cost-usd` / `eval-threshold` / `eval-case` / `eval-tag` / `eval-ablation` / `eval-runs` / `eval-model` / `eval-judge-model` | `2` / `''` / `''` / `''` / `none` / `1` / `''` / `''` | The [`plugin-eval`](.github/workflows/plugin-eval.yml) inputs `max-cost-usd`, `threshold`, `case`, `tag`, `ablation`, `runs`, `model` and `judge-model`; the cost ceiling is per plugin |
+| secret `private-names` | none | `plugin-lint` names; skipped when unset |
+| secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential (one of them) |
+
+#### Migrating from plugin-ci, plugin-eval, pr-title and workflow-audit
+
+1. Add `pr.yml` and `title-recheck.yml` above (the `with:` of `pr.yml` carries what `eval.yml` had:
+   the plugin list as `plugins`, the `paths:` as `eval-paths`, the cost ceiling), switch `release.yml`
+   to the `ci` job plus `plugin-release` with `ci: false`, and reduce `eval.yml` to the manual
+   `workflow_dispatch` one. Keep the `label` job in `pr.yml` and delete `labels.yml`.
+2. Delete `pre-merge.yml`, `pr-title.yml` and `workflow-audit.yml`. The eval's old `run-eval` label
+   trigger is gone: push, or mark the PR ready, to run it again (or run `eval.yml` by hand).
+3. Change the **required checks** of the ruleset: remove `plugins / ...` (`plugin-ci`), `pr-title` and
+   `audit / audit`, add `pipeline / Result`. The migration PR's own run produces the new check, so add
+   it there while the old ones still pass; once merged, remove the old names (open PRs need a rebase
+   onto the new workflows to produce `pipeline / Result`).
+4. Check the graph on a PR: break the title, fix it (no push) and watch `Verify` re-run; open a
+   draft and see `Eval` skipped with `Result` green; mark it ready and see the eval run.
+
+### Separate workflows (`plugin-ci`)
+
+> **Superseded:** new plugin repositories use [`plugin-pipeline`](#one-workflow-per-pr-1). The text
+> below describes [`plugin-ci`](.github/workflows/plugin-ci.yml) and [`plugin-eval`](.github/workflows/plugin-eval.yml)
+> as separate workflows, which keep working for the repos that still call them.
 
 ```yaml
 # <consumer>/.github/workflows/pre-merge.yml
