@@ -1,0 +1,25 @@
+name: jobs-result
+description: >
+  Final gate of a job graph: green only when every needed job succeeded. A failed, cancelled or
+  skipped job fails it (a skipped job counts as passing only when listed in allow-skipped), which
+  is what makes one `if: always()` job safe to require as the only status check. Writes a job
+  summary table.
+
+inputs:
+  needs:
+    description: "`toJSON(needs)` of the calling job"
+    required: true
+  allow-skipped:
+    description: Job ids that may be skipped without failing the gate, comma or newline separated
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check needed jobs
+      run: python3 "${{ github.action_path }}"/jobs_result.py
+      shell: bash
+      env:
+        NEEDS: ${{ inputs.needs }}
+        ALLOW_SKIPPED: ${{ inputs.allow-skipped }}

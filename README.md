@@ -29,6 +29,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Python modules](#python-modules)
 - [PyQt apps](#pyqt-apps)
 - [Script repositories](#script-repositories)
+  - [One workflow per PR](#one-workflow-per-pr)
 - [Docs repositories](#docs-repositories)
 - [Claude Code plugins](#claude-code-plugins)
 - [Author](#author)
@@ -349,8 +350,16 @@ consumer, never directly in a production repo.
     <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. Never published to PyPI: consumers install it from the pre-release (see <a href="#dev-release">Python modules</a>).</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/pr-title-recheck.yml">pr-title-recheck</a></td>
+    <td>Helper for <code>scripts-pipeline</code>: after a PR title edit, re-runs the pipeline's <code>Verify</code> job when the title's validity changed, so no new commit is needed. Never a required check. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/scripts-ci.yml">scripts-ci</a></td>
-    <td>Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>shell-unit-test</code>, <code>python-check</code> and <code>node-unit-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
+    <td><b>Superseded by <code>scripts-pipeline</code></b>, kept working for current consumers. Checks a repo of scripts on a matrix of runners (Linux and macOS by default): <code>shell-lint</code>, <code>text-guard</code>, <code>shell-unit-test</code>, <code>python-check</code> and <code>node-unit-test</code>, each switched and configured by inputs, then an optional repo script of its own.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/ui-snapshot.yml">ui-snapshot</a></td>
@@ -426,8 +435,16 @@ consumer, never directly in a production repo.
     <td>Runs <code>claude plugin eval</code> on one plugin with a cost ceiling, writing the HTML report and JSON result. Fails when no credential is set.</td>
   </tr>
   <tr>
+    <td><a href="actions/jobs-result/action.yml">jobs-result</a></td>
+    <td>Final gate of a job graph: takes <code>toJSON(needs)</code> and fails unless every needed job succeeded; a skipped job passes only when listed in <code>allow-skipped</code>. Writes a summary table. Safe to require as the only status check.</td>
+  </tr>
+  <tr>
     <td><a href="actions/pr-title-check/action.yml">pr-title-check</a></td>
-    <td>Reads the release type (<code>major</code>, <code>minor</code>, <code>patch</code>, <code>none</code>) from a PR title or a squash commit subject and fails when it has none. On a push event it also fails a merged PR whose subject has no type and which lacks the label, even with <code>required: 'false'</code> (input <code>require-type-on-push</code>).</td>
+    <td>Reads the release type (<code>major</code>, <code>minor</code>, <code>patch</code>, <code>none</code>) from a PR title or a squash commit subject and fails when it has none. On a push event it also fails a merged PR whose subject has no type and which lacks the label, even with <code>required: 'false'</code> (input <code>require-type-on-push</code>). <code>live-title: 'true'</code> reads the current title through the API from <code>pr-number</code>, because a re-run reuses the stale event payload.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/pr-title-recheck/action.yml">pr-title-recheck</a></td>
+    <td>On a title edit, compares the live title's validity with what the latest pipeline run's <code>PR title</code> step concluded and re-runs that run's <code>Verify</code> job (and its dependents) when they differ. Waits for a run in progress, skips body edits and fork PRs.</td>
   </tr>
   <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
@@ -1384,6 +1401,10 @@ cache is keyed on `pyproject.toml`. The job times out after `timeout` minutes (d
 
 ## Script repositories
 
+> **Superseded:** new script repositories use [`scripts-pipeline`](#one-workflow-per-pr). The text below
+> describes [`scripts-ci`](.github/workflows/scripts-ci.yml), which keeps working for the repos that
+> still call it; its inputs are a subset of the pipeline's.
+
 [`scripts-ci`](.github/workflows/scripts-ci.yml) runs one job per runner of `os` (default
 `["ubuntu-latest", "macos-latest"]`, so BSD tools and the macOS `/bin/bash` 3.2 are covered). Every
 part has defaults and skips itself when there is nothing to check: a repo passes only what it needs.
@@ -1450,6 +1471,141 @@ jobs:
 
 Shell files are the `.sh`/`.bash` files plus extensionless files with a `sh`/`bash`/`dash`/`ksh`
 shebang. Only tracked files are scanned. Every action can also be used on its own.
+
+### One workflow per PR
+
+Opening a PR fires **one** workflow, and its jobs form one graph (the same idea as the
+[delivery graph](#delivery-graph-standard), applied to the PR):
+
+```text
+Verify  ->  Tests (ubuntu-latest) \
+            Tests (macos-latest)   >->  Result
+```
+
+| Job | Runs | What it does |
+|---|---|---|
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
+| `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
+
+**The one required check is `<caller job id> / Result`.** Inside a called workflow every check is
+named `<job id of the caller> / <job name>` (this repo's own `main.yml` shows `ci / python`), so with
+the caller job `pipeline` below the required check is **`pipeline / Result`**. Require only that one:
+the other jobs are visible in the graph but need no rule, and adding or renaming a matrix leg never
+touches the ruleset. Do not put `paths:` filters on the PR workflow: a required check that never
+starts blocks the PR forever.
+
+What stays outside the graph:
+
+- **Release.** It runs on `push` to `main` and calls the same pipeline first (`needs: ci`, as in the
+  [delivery graph](#delivery-graph-standard)); the `PR title` step is skipped there and `pr-title-check`
+  reads the squash subject instead.
+- **The title recheck.** Editing a PR title does not start the PR workflow (and a re-run of it would
+  reuse the old event payload). `PR title` therefore reads the title live through the API
+  (`pr-title-check` input `live-title`), and a tiny workflow on `pull_request: edited` calls
+  [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml): it finds the latest run of the PR
+  workflow for the head commit, and **only when the title's validity differs** from what that run's
+  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`). A
+  title that stays valid, or a body edit (no `changes.title` in the event), does nothing; a run still
+  in progress is waited for (`wait-seconds`, default 1200). It needs `actions: write` and
+  `pull-requests: read`, and is **never a required check**: it is a helper that may show red only
+  when the API fails. Fork PRs are skipped (their token cannot re-run).
+
+Consumer, in three small files:
+
+```yaml
+# <consumer>/.github/workflows/pr.yml
+name: pr
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  pipeline:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/scripts-pipeline.yml@v2
+    with:
+      bash32-portable: true
+      forbid-echo-e: true
+      shebang: '^#!/bin/bash$'
+      bats-tests-dir: tests
+      python-tests-dir: tests
+      node: true
+      node-check-paths: Scripts
+      extra-script: tests/ci/repo-checks.sh
+      audit-min-severity: low
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+```
+
+```yaml
+# <consumer>/.github/workflows/title-recheck.yml
+name: title-recheck
+on:
+  pull_request:
+    types: [edited]
+permissions: {}
+jobs:
+  recheck:
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
+    with:
+      workflow: pr.yml
+```
+
+```yaml
+# <consumer>/.github/workflows/release.yml (the ci job; the release job stays as it is)
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/scripts-pipeline.yml@v2
+    with:
+      # the same `with:` and secrets as pr.yml
+      bash32-portable: true
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+  release:
+    needs: ci
+    # ...
+```
+
+Both callers must grant `pull-requests: read`: the pipeline's `Verify` job asks for it, and a called
+workflow can never hold more than its caller (a missing grant fails the run at startup, even on
+push where the title step is skipped). If the repo overrides the title `pattern`, `none-keyword` or
+`no-version-label`, pass the same values to the recheck.
+
+| Input | Default | What it does |
+|---|---|---|
+| everything of [`scripts-ci`](#script-repositories) | same | Same names, defaults and meaning, except that `shell-lint` runs once in `Verify` on Linux |
+| `pr-title` | `true` | Turns the `PR title` step on (pull_request events only) |
+| `pr-title-pattern` / `pr-title-none-keyword` / `pr-title-no-version-label` | `''` / `NONE` / `no-version` | The `pr-title-check` inputs of the same name |
+| `audit` | `true` | Turns the `Workflow audit` step off with `false` |
+| `audit-min-severity` / `audit-config` | `high` / `''` | The `zizmor` inputs `min-severity` and `config` |
+| secret `private-names` | none | `text-guard` names; skipped when unset |
+
+#### Migrating from scripts-ci, pr-title and workflow-audit
+
+1. Add `pr.yml` and `title-recheck.yml` above, and switch the `ci` job of `release.yml` to
+   `scripts-pipeline` (same `with:`; add `pull-requests: read`; set `audit-min-severity` to what
+   `workflow-audit` used).
+2. Delete the old `ci.yml` (or keep it only if something else calls it), `pr-title.yml` and
+   `workflow-audit.yml`. `release.yml` no longer needs `ci.yml` with `workflow_call`.
+3. Change the **required checks** of the ruleset: remove `scripts / ...` (one per runner),
+   `pr-title` and `audit / audit`, add `pipeline / Result`. The migration PR's own run produces the new
+   check, so add it there while the old ones still pass; once merged, remove the old names (open PRs
+   need a rebase onto the new workflows to produce `pipeline / Result`).
+4. Check the graph on a PR: break the title, fix it (no push) and watch `Verify` re-run.
+
 
 ## Docs repositories
 

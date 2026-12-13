@@ -1,0 +1,278 @@
+name: scripts-pipeline
+
+# One graph for a script repository: Verify (title, shell lint, text guard, extra script, workflow
+# audit) -> Tests (a matrix over os: bats, python, node, extra script off Linux) -> Result.
+# Result is the one job to require: it is green only when every job before it succeeded.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: "JSON list of runners"
+        type: string
+        default: '["ubuntu-latest", "macos-latest"]'
+      paths:
+        description: "Directories, files or globs to scan, one per line"
+        type: string
+        default: '.'
+      exclude:
+        description: "Path parts or globs to skip, one per line"
+        type: string
+        default: "node_modules\n.git\nvenv\n.venv"
+      shell-lint:
+        type: boolean
+        default: true
+      shell:
+        type: string
+        default: 'bash'
+      syntax-check:
+        type: boolean
+        default: true
+      shellcheck-severity:
+        description: "error | warning | info | style; empty = skip"
+        type: string
+        default: 'warning'
+      forbidden:
+        description: "Regexes forbidden in scripts, one per line"
+        type: string
+        default: ''
+      bash32-portable:
+        type: boolean
+        default: false
+      forbid-echo-e:
+        type: boolean
+        default: false
+      shebang:
+        description: "Regex every script's first line must match; empty = not enforced"
+        type: string
+        default: ''
+      conflict-markers:
+        type: boolean
+        default: true
+      bats:
+        type: boolean
+        default: true
+      bats-tests-dir:
+        type: string
+        default: 'tests'
+      bats-filter:
+        type: string
+        default: ''
+      bats-jobs:
+        type: string
+        default: '1'
+      python:
+        type: boolean
+        default: true
+      python-version:
+        type: string
+        default: '3.13'
+      python-tests-dir:
+        description: "unittest discover folder; empty = compile only"
+        type: string
+        default: ''
+      python-pattern:
+        type: string
+        default: 'test*.py'
+      python-requirements:
+        type: string
+        default: ''
+      node:
+        type: boolean
+        default: false
+      node-version:
+        type: string
+        default: 'lts/*'
+      node-install:
+        type: string
+        default: ''
+      node-check-paths:
+        type: string
+        default: ''
+      node-tests-dir:
+        type: string
+        default: 'tests'
+      extra-script:
+        description: "Repo script, e.g. repo-specific checks; empty = none. Runs in Verify (Linux) and in Tests on the other systems"
+        type: string
+        default: ''
+      extra-script-shell:
+        type: string
+        default: 'bash'
+      pr-title:
+        description: "Check the PR title (pull_request events only)"
+        type: boolean
+        default: true
+      pr-title-pattern:
+        description: "Same as the pr-title-check pattern input; empty = the standard [CARD-1][TYPE] title"
+        type: string
+        default: ''
+      pr-title-none-keyword:
+        type: string
+        default: 'NONE'
+      pr-title-no-version-label:
+        type: string
+        default: 'no-version'
+      audit:
+        description: "Audit the workflows with zizmor"
+        type: boolean
+        default: true
+      audit-min-severity:
+        description: "Lowest zizmor severity that fails the audit: informational | low | medium | high"
+        type: string
+        default: 'high'
+      audit-config:
+        description: "Path to a zizmor config file; empty = the repo's own zizmor.yml, else the bundled default"
+        type: string
+        default: ''
+    secrets:
+      private-names:
+        description: "Names that must not appear in tracked text files (text-guard)"
+        required: false
+
+concurrency:
+  group: scripts-pipeline-${{ github.workflow }}-${{ github.ref }}
+  # Only a PR's newer push replaces a run: on main every merge must finish, or its release is skipped.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    # Every step runs once the checkout worked, so one run lists every problem; any failure fails the job.
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The step name is read by the pr-title-recheck action to tell a title failure from the others.
+      - name: PR title
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' && inputs.pr-title }}
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.pull_request.title }}
+          live-title: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+          pattern: ${{ inputs.pr-title-pattern }}
+          none-keyword: ${{ inputs.pr-title-none-keyword }}
+          no-version-label: ${{ inputs.pr-title-no-version-label }}
+
+      - name: Shell lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.shell-lint }}
+        uses: Kings-Platform/KingsActions/actions/shell-lint@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+          shell: ${{ inputs.shell }}
+          syntax-check: ${{ inputs.syntax-check }}
+          shellcheck-severity: ${{ inputs.shellcheck-severity }}
+          forbidden: ${{ inputs.forbidden }}
+          bash32-portable: ${{ inputs.bash32-portable }}
+          forbid-echo-e: ${{ inputs.forbid-echo-e }}
+          shebang: ${{ inputs.shebang }}
+          conflict-markers: ${{ inputs.conflict-markers }}
+
+      - name: Text guard
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/text-guard@v2
+        with:
+          private-names: ${{ secrets.private-names }}
+          paths: ${{ inputs.paths }}
+
+      - name: Extra script
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.extra-script != '' }}
+        run: '"$EXTRA_SHELL" "$EXTRA_SCRIPT"'
+        env:
+          EXTRA_SHELL: ${{ inputs.extra-script-shell }}
+          EXTRA_SCRIPT: ${{ inputs.extra-script }}
+
+      - name: Workflow audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.audit }}
+        uses: Kings-Platform/KingsActions/actions/zizmor@v2
+        with:
+          min-severity: ${{ inputs.audit-min-severity }}
+          config: ${{ inputs.audit-config }}
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Verify linted on Linux; the other systems add what only they have (macOS: the /bin/bash 3.2 syntax check).
+      - name: Shell syntax
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os != 'Linux' && inputs.shell-lint && inputs.syntax-check }}
+        uses: Kings-Platform/KingsActions/actions/shell-lint@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+          shell: ${{ inputs.shell }}
+          shellcheck-severity: ''
+          conflict-markers: 'false'
+
+      - name: Bats
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.bats }}
+        uses: Kings-Platform/KingsActions/actions/shell-unit-test@v2
+        with:
+          tests-dir: ${{ inputs.bats-tests-dir }}
+          filter: ${{ inputs.bats-filter }}
+          jobs: ${{ inputs.bats-jobs }}
+
+      - name: Python
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.python }}
+        uses: Kings-Platform/KingsActions/actions/python-check@v2
+        with:
+          paths: ${{ inputs.paths }}
+          exclude: ${{ inputs.exclude }}
+          python-version: ${{ inputs.python-version }}
+          tests-dir: ${{ inputs.python-tests-dir }}
+          pattern: ${{ inputs.python-pattern }}
+          requirements: ${{ inputs.python-requirements }}
+
+      - name: Node
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.node }}
+        uses: Kings-Platform/KingsActions/actions/node-unit-test@v2
+        with:
+          node-version: ${{ inputs.node-version }}
+          install: ${{ inputs.node-install }}
+          check-paths: ${{ inputs.node-check-paths }}
+          tests-dir: ${{ inputs.node-tests-dir }}
+
+      # Linux already ran it in Verify.
+      - name: Extra script
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os != 'Linux' && inputs.extra-script != '' }}
+        run: '"$EXTRA_SHELL" "$EXTRA_SCRIPT"'
+        env:
+          EXTRA_SHELL: ${{ inputs.extra-script-shell }}
+          EXTRA_SCRIPT: ${{ inputs.extra-script }}
+
+  result:
+    name: Result
+    needs: [verify, tests]
+    # always(): a failed or skipped job upstream must still produce this check, and it must be red.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the jobs
+        uses: Kings-Platform/KingsActions/actions/jobs-result@v2
+        with:
+          needs: ${{ toJSON(needs) }}

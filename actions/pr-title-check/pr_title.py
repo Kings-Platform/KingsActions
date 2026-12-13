@@ -44,6 +44,12 @@ def fetch_pull(repository: str, sha: str) -> dict | None:
     return next((pull for pull in pulls if pull.get("merge_commit_sha") == sha), pulls[0] if pulls else None)
 
 
+def fetch_title(repository: str, pr_number: str) -> str:
+    """Current title of the PR. The event payload of a re-run is the one it started with, so an
+    edited title only shows up through the API."""
+    return gh_json(f"repos/{repository}/pulls/{pr_number}")["title"]
+
+
 def fetch_labels(repository: str, pr_number: str, sha: str, pull: dict | None = None) -> list[str]:
     """Current label names of the PR (by number, else the PR that holds the commit). Read from the
     API: a re-run reuses the event payload it started with, which may predate a label change."""
@@ -62,6 +68,8 @@ def fetch_labels(repository: str, pr_number: str, sha: str, pull: dict | None = 
 def main() -> None:
     env = os.environ
     title = env.get("TITLE", "")
+    if env.get("LIVE_TITLE", "false").lower() == "true" and env.get("PR_NUMBER"):
+        title = fetch_title(env.get("REPOSITORY", ""), env["PR_NUMBER"])
     required = env.get("REQUIRED", "true").lower() != "false"
     label = env.get("NO_VERSION_LABEL", "")
     repository, pr_number, sha = env.get("REPOSITORY", ""), env.get("PR_NUMBER", ""), env.get("SHA", "")

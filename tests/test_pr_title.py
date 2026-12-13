@@ -94,6 +94,31 @@ class FetchLabelsTests(unittest.TestCase):
             pr_title.fetch_labels("o/r", "7", "")
 
 
+class LiveTitleTests(unittest.TestCase):
+    def test_fetch_title_reads_the_pull_request(self):
+        result = mock.Mock(returncode=0, stdout=json.dumps({"title": "[MINOR] Now fixed"}), stderr="")
+        with mock.patch.object(pr_title.subprocess, "run", return_value=result) as run:
+            self.assertEqual(pr_title.fetch_title("o/r", "7"), "[MINOR] Now fixed")
+        self.assertEqual(run.call_args[0][0], ["gh", "api", "repos/o/r/pulls/7"])
+
+    def test_live_title_replaces_the_stale_event_title(self):
+        with mock.patch.object(pr_title, "fetch_title", return_value="[PATCH] Fixed") as fetch:
+            out = run_main("Stale title", LIVE_TITLE="true", PR_NUMBER="7", REPOSITORY="o/r")
+        self.assertEqual(out, {"type": "patch"})
+        fetch.assert_called_once_with("o/r", "7")
+
+    def test_live_title_can_turn_a_valid_event_title_invalid(self):
+        with mock.patch.object(pr_title, "fetch_title", return_value="Broken now"), \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("[MINOR] Was fine", LIVE_TITLE="true", PR_NUMBER="7")
+
+    def test_off_by_default_and_without_pr_number(self):
+        with mock.patch.object(pr_title, "fetch_title") as fetch:
+            run_main("[MINOR] x", PR_NUMBER="7")
+            run_main("[MINOR] x", LIVE_TITLE="true")
+        self.assertFalse(fetch.called)
+
+
 class LabelTests(unittest.TestCase):
     LABEL = {"NO_VERSION_LABEL": "no-version"}
 
