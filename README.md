@@ -474,6 +474,10 @@ consumer, never directly in a production repo.
     <td>Writes <code>latest.json</code> for a release asset: version, channel, URL, sha256, size, time, notes and an Ed25519 signature over the canonical JSON of the other fields. Signs with <code>openssl</code>; the key comes from a secret. Output <code>manifest-path</code>. See <a href="#example-windows-installer-and-signed-manifest">Example: Windows installer and signed manifest</a>.</td>
   </tr>
   <tr>
+    <td><a href="actions/installer-inputs/action.yml">installer-inputs</a></td>
+    <td>Fails early when an installer release lacks the <code>app-id</code> or the signing-key secret. Used by the app workflows when <code>installer</code> is true.</td>
+  </tr>
+  <tr>
     <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
     <td>Works on the UI snapshot report: <code>classify</code> (outputs and step summary), <code>verify</code> (every story is <code>same</code>), <code>publish</code> (images to the orphan branch <code>snapshots-preview</code> and the sticky PR comment, optional label), <code>guard</code> (may the accept flow run?) and <code>accepted</code> (closes the comment). See <a href="#ui-snapshot-tests">UI snapshot tests</a>.</td>
   </tr>

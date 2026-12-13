@@ -79,10 +79,10 @@ jobs:
     steps:
       - name: installer-inputs
         if: inputs.installer
-        run: test -n "$APP_ID" -a -n "$SIGNING_KEY" || { echo "::error title=installer::installer needs the app-id input and the release-signing-key secret"; exit 1; }
-        env:
-          APP_ID: ${{ inputs.app-id }}
-          SIGNING_KEY: ${{ secrets.release-signing-key }}
+        uses: Kings-Platform/KingsActions/actions/installer-inputs@v2
+        with:
+          app-id: ${{ inputs.app-id }}
+          signing-key: ${{ secrets.release-signing-key }}
 
       - uses: actions/checkout@v7
         with:
