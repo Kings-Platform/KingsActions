@@ -1,0 +1,69 @@
+name: inno-setup
+description: >
+  Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6
+  (no admin rights, installs under %LOCALAPPDATA%\Programs, registered in Apps & features).
+  Installs Inno Setup when missing. Needs a Windows runner. The app must hold a named mutex
+  "<app-name>Mutex" so the installer can detect and close it during an upgrade.
+
+inputs:
+  dist-path:
+    description: Folder to package (the "dist-path" output of the "nuitka" action in standalone mode)
+    required: true
+  app-name:
+    description: Application name, shown by the installer and used for the install folder and shortcuts
+    required: true
+  version:
+    description: Application version
+    required: true
+  publisher:
+    description: Publisher name shown in Apps & features
+    required: true
+  app-id:
+    description: >
+      Stable GUID (e.g. 'A1B2C3D4-0000-4000-8000-000000000000') that identifies the app. Keep the
+      same value in every release so the new installer upgrades in place
+    required: true
+  exe-name:
+    description: "Main executable inside the folder. Empty = <app-name>.exe"
+    required: false
+    default: ''
+  icon:
+    description: Path of the .ico for the installer. Empty = Inno Setup default
+    required: false
+    default: ''
+  output-dir:
+    description: Folder where the installer is written
+    required: false
+    default: 'dist/installer'
+  desktop-icon:
+    description: "'true' offers a desktop shortcut, 'false' creates only the Start menu one"
+    required: false
+    default: 'true'
+  inno-version:
+    description: "Inno Setup version to install when it is missing (e.g. '6.4.3'). Empty = latest"
+    required: false
+    default: ''
+
+outputs:
+  installer-path:
+    description: Path of the generated installer .exe
+    value: ${{ steps.run.outputs.installer-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Build installer
+      run: python "$GITHUB_ACTION_PATH"/inno_setup.py
+      shell: bash
+      env:
+        INNO_DIST_PATH: ${{ inputs.dist-path }}
+        INNO_APP_NAME: ${{ inputs.app-name }}
+        INNO_VERSION: ${{ inputs.version }}
+        INNO_PUBLISHER: ${{ inputs.publisher }}
+        INNO_APP_ID: ${{ inputs.app-id }}
+        INNO_EXE_NAME: ${{ inputs.exe-name }}
+        INNO_ICON: ${{ inputs.icon }}
+        INNO_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INNO_DESKTOP_ICON: ${{ inputs.desktop-icon }}
+        INNO_INNO_VERSION: ${{ inputs.inno-version }}

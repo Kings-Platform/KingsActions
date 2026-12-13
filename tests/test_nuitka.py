@@ -115,6 +115,11 @@ class ModeTests(unittest.TestCase):
             self.assertFalse((out / "Demo" / "old.txt").exists())
             self.assertFalse((out / f"{ENTRY}.dist").exists())
 
+    def test_standalone_without_the_dist_folder_exits_with_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SystemExit):
+                nuitka.locate_dist(Path(tmp), ENTRY, "Demo", "standalone")
+
 
 class CheckRequiredAttrsTests(unittest.TestCase):
     def test_missing_attribute_exits(self):
