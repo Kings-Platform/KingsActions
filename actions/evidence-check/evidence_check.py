@@ -19,6 +19,10 @@ DRAFT_SUMMARY = "Draft pull requests are not evaluated. The check runs when the 
 # Evaluation state -> the conclusion a finished run of the caller workflow must have to be current.
 EXPECTED_CONCLUSION = {"pass": "success", "fail": "failure"}
 
+# A job of a called workflow is named `<caller job> / <called job>` by the jobs API.
+JOB_NAME_SEPARATOR = " / "
+POLL_SECONDS = 15
+
 URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 PAGE_ID_RE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -150,7 +154,32 @@ def pr_references(page: dict, pr_property: str, pr_url: str) -> bool | None:
 
 def workflow_file(workflow_ref: str, override: str = "") -> str:
     """File name of the caller workflow: the override, else `owner/repo/.github/workflows/<file>@ref`."""
-    return posixpath.basename((override or workflow_ref).split("@")[0])
+    return posixpath.basename((override or workflow_ref).split("@")[0].strip())
+
+
+def workflow_files(workflow_ref: str, override: str = "") -> list[str]:
+    """File names of the caller workflows: the override (comma or newline separated), else the running one."""
+    names = [workflow_file(name) for name in re.split(r"[,\n]", override) if name.strip()]
+    return names or [workflow_file(workflow_ref)]
+
+
+def find_job(jobs: list[dict], wanted: str) -> dict | None:
+    """The job whose name contains `wanted` as consecutive ` / ` segments, ignoring case.
+
+    The same job shows as `Evidence`, `Evidence / evidence` or, with a workflow name in front,
+    `pipeline / Evidence / evidence`, so the name is matched by segments, not by position. When
+    several match, the one with the fewest segments (the outermost) wins.
+    """
+    parts = [part.strip().lower() for part in wanted.split(JOB_NAME_SEPARATOR)]
+
+    def segments(job: dict) -> list[str]:
+        return [part.strip().lower() for part in job["name"].split(JOB_NAME_SEPARATOR)]
+
+    def contains(job: dict) -> bool:
+        found = segments(job)
+        return any(found[i:i + len(parts)] == parts for i in range(len(found) - len(parts) + 1))
+
+    return min((job for job in jobs if contains(job)), key=lambda job: len(segments(job)), default=None)
 
 
 class Evaluator:
@@ -287,22 +316,55 @@ def list_open_prs(config: dict) -> list[dict]:
         page += 1
 
 
-def head_runs(config: dict, file: str, sha: str) -> list[dict]:
+def head_runs(config: dict, file: str, sha: str, missing_ok: bool = False) -> list[dict]:
     """The pull_request runs of the caller workflow for this head commit, cancelled ones left out.
 
     Several events can fire at once (push + edit, several labels): more than one run may survive,
     each with its own check on the PR, and runs created in the same second have no reliable order.
-    So every surviving run is judged, not just the newest one.
+    So every surviving run is judged, not just the newest one. `missing_ok`: a workflow file that
+    does not exist (404) has no runs, for a list that names the layouts of different branches.
     """
     query = urllib.parse.urlencode({"head_sha": sha, "event": "pull_request", "per_page": 30})
-    runs = github(config, "GET", f"/actions/workflows/{urllib.parse.quote(file)}/runs?{query}")
+    try:
+        runs = github(config, "GET", f"/actions/workflows/{urllib.parse.quote(file)}/runs?{query}")
+    except HttpError as error:
+        if missing_ok and error.status == 404:
+            return []
+        raise
     return [r for r in runs.get("workflow_runs", []) if r.get("conclusion") != "cancelled"]
 
 
-def rerun(config: dict, run: dict) -> str:
-    """Re-runs a finished run; returns a short outcome. A run that cannot be re-run is not an error."""
+def pr_runs(config: dict, files: list[str], sha: str) -> list[dict]:
+    """The runs of every listed workflow for the commit; waits (up to wait_seconds) for unfinished ones."""
+    waited = 0
+    while True:
+        runs = [run for file in files for run in head_runs(config, file, sha, missing_ok=len(files) > 1)]
+        if all(run["status"] == "completed" for run in runs) or waited >= config["wait_seconds"]:
+            return runs
+        time.sleep(POLL_SECONDS)
+        waited += POLL_SECONDS
+
+
+def run_jobs(config: dict, run_id: int) -> list[dict]:
+    """The jobs of the latest attempt of a run."""
+    jobs: list[dict] = []
+    page = 1
+    while True:
+        batch = github(config, "GET", f"/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}")["jobs"]
+        jobs.extend(batch)
+        if len(batch) < 100:
+            return jobs
+        page += 1
+
+
+def rerun(config: dict, run: dict, job: dict | None = None) -> str:
+    """Re-runs a finished run, or only `job` of it (and the jobs that need it); returns a short outcome.
+
+    A run that cannot be re-run is not an error.
+    """
+    path = f"/actions/jobs/{job['id']}/rerun" if job else f"/actions/runs/{run['id']}/rerun"
     try:
-        github(config, "POST", f"/actions/runs/{run['id']}/rerun")
+        github(config, "POST", path)
     except HttpError as error:
         # Without actions: write the token is refused outright; that is a setup error, not a skip.
         if error.status == 403 and "not accessible by integration" in error.body:
@@ -316,32 +378,57 @@ def rerun(config: dict, run: dict) -> str:
     return "re-run"
 
 
-def sweep_pr(config: dict, evaluator: Evaluator, file: str, pr: dict) -> tuple[str, str]:
+def sweep_job(config: dict, state: str, run: dict) -> str:
+    """Judges the evidence job of one finished run; re-runs only that job when its conclusion is stale."""
+    job = find_job(run_jobs(config, run["id"]), config["rerun_job"])
+    if job is None:
+        print(f"::warning title=evidence-check::run {run['id']} has no job named '{config['rerun_job']}'")
+        return "skipped (no such job)"
+    # Skipped because an earlier job failed: there is no verdict to correct until that is fixed.
+    if job["conclusion"] == "skipped":
+        return "skipped (job skipped)"
+    if job["conclusion"] == EXPECTED_CONCLUSION[state]:
+        return "up to date"
+    return rerun(config, run, job)
+
+
+def sweep_pr(config: dict, evaluator: Evaluator, files: list[str], pr: dict) -> tuple[str, str]:
     """Returns (result, action) for one open PR of the sweep."""
     if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != config["repository"]:
         return "-", "skipped (fork)"
     state, _ = evaluator.evaluate_pr(pr)
     if state == "draft":
         return "draft", "skipped (draft)"
-    runs = head_runs(config, file, pr["head"]["sha"])
+    runs = pr_runs(config, files, pr["head"]["sha"])
     if not runs:
-        print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of '{file}' for {pr['head']['sha'][:7]}")
+        print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of {', '.join(files)} for {pr['head']['sha'][:7]}")
         return state, "skipped (no run)"
     if any(run["status"] != "completed" for run in runs):
         return state, "skipped (run in progress)"
+    if config["rerun_job"]:
+        return state, ", ".join(sorted({sweep_job(config, state, run) for run in runs}))
     stale = [run for run in runs if run["conclusion"] != EXPECTED_CONCLUSION[state]]
     if not stale:
         return state, "up to date"
     return state, ", ".join(sorted({rerun(config, run) for run in stale}))
 
 
+def sweep_targets(config: dict) -> list[dict]:
+    """The PRs to sweep: the one named by pr_number (if still open), else every open PR."""
+    if not config["pr_number"]:
+        return list_open_prs(config)
+    pr = github(config, "GET", f"/pulls/{config['pr_number']}")
+    return [pr] if pr.get("state", "open") == "open" else []
+
+
 def run_sweep(config: dict, evaluator: Evaluator) -> int:
-    file = workflow_file(config["workflow_ref"], config["rerun_workflow"])
-    rows = ["| PR | Evidence | Run of `%s` |" % file, "|---|---|---|"]
+    files = workflow_files(config["workflow_ref"], config["rerun_workflow"])
+    label = ", ".join(f"`{file}`" for file in files)
+    rows = [f"| PR | Evidence | Run of {label} |", "|---|---|---|"]
     errors = 0
-    for pr in list_open_prs(config):
+    for pr in sweep_targets(config):
         try:
-            result, action = sweep_pr(config, evaluator, file, pr)
+            result, action = sweep_pr(config, evaluator, files, pr)
         except HttpError as error:
             # One PR failing to evaluate must not hide the others; the job still fails at the end.
             errors += 1
@@ -372,6 +459,8 @@ def run_pull_request(config: dict, evaluator: Evaluator, event_path: str) -> int
 def run(config: dict, event_name: str, event_path: str) -> int:
     evaluator = Evaluator(config)
     try:
+        if config["pr_number"]:
+            return run_sweep(config, evaluator)
         if event_name == "pull_request":
             return run_pull_request(config, evaluator, event_path)
         if event_name in ("schedule", "workflow_dispatch"):
@@ -401,6 +490,9 @@ def config_from_env() -> dict:
         "skip_drafts": env.get("SKIP_DRAFTS", "true").lower() != "false",
         "require_evidence": env.get("REQUIRE_EVIDENCE", "false").lower() == "true",
         "rerun_workflow": env.get("RERUN_WORKFLOW", ""),
+        "rerun_job": env.get("RERUN_JOB", "").strip(),
+        "pr_number": env.get("PR_NUMBER", "").strip(),
+        "wait_seconds": int(env.get("WAIT_SECONDS") or 0),
     }
 
 
