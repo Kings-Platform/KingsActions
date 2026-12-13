@@ -1,0 +1,49 @@
+name: pr-title-recheck
+description: >
+  Makes a PR title edit reach the PR checks without a new commit. Reads the current title (and
+  labels), finds the latest pull_request run of the pipeline workflow for the head commit and, when
+  the title's validity differs from what that run's `PR title` step concluded, re-runs its `Verify`
+  job and the jobs that depend on it. Does nothing when the validity is unchanged, when the edit
+  was not the title, or for a fork PR. A run still in progress is waited for, up to wait-seconds.
+  Run it on `pull_request: [edited]`; it is a helper, never a required check. Needs
+  `actions: write` and `pull-requests: read`.
+
+inputs:
+  workflow:
+    description: File name of the workflow that holds the pipeline (e.g. pr.yml)
+    required: true
+  pattern:
+    description: Same as the pr-title-check input; must match the one the pipeline uses
+    required: false
+    default: ''
+  none-keyword:
+    description: Same as the pr-title-check input; must match the one the pipeline uses
+    required: false
+    default: NONE
+  no-version-label:
+    description: Same as the pr-title-check input; must match the one the pipeline uses
+    required: false
+    default: no-version
+  wait-seconds:
+    description: How long to wait for a run that is still in progress
+    required: false
+    default: '1200'
+  github-token:
+    description: Token that reads the PR and the runs and re-runs a job (pull-requests:read, actions:write)
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Recheck the title
+      run: python3 "${{ github.action_path }}"/pr_title_recheck.py
+      shell: bash
+      env:
+        WORKFLOW: ${{ inputs.workflow }}
+        PATTERN: ${{ inputs.pattern }}
+        NONE_KEYWORD: ${{ inputs.none-keyword }}
+        NO_VERSION_LABEL: ${{ inputs.no-version-label }}
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+        REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}

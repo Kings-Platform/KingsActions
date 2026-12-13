@@ -1,0 +1,58 @@
+name: pr-title-recheck
+
+# Helper for the scripts-pipeline: after a title edit it re-runs the pipeline's Verify job when the
+# title's validity changed. Never make it a required check: the pipeline's Result is the gate.
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: "File name of the workflow that calls scripts-pipeline (e.g. pr.yml)"
+        required: true
+        type: string
+      pattern:
+        description: "Same as the pipeline's pr-title-pattern"
+        required: false
+        type: string
+        default: ''
+      none-keyword:
+        description: "Same as the pipeline's pr-title-none-keyword"
+        required: false
+        type: string
+        default: NONE
+      no-version-label:
+        description: "Same as the pipeline's pr-title-no-version-label"
+        required: false
+        type: string
+        default: no-version
+      wait-seconds:
+        description: "How long to wait for a run that is still in progress"
+        required: false
+        type: number
+        default: 1200
+
+concurrency:
+  # A newer edit replaces the one still waiting: the newest reads the live title anyway.
+  group: pr-title-recheck-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  recheck:
+    name: Recheck title
+    # A body edit also fires `edited`; only a title edit can change the verdict. Labels may be wired too.
+    if: ${{ github.event.action != 'edited' || github.event.changes.title != null }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Recheck the title
+        uses: Kings-Platform/KingsActions/actions/pr-title-recheck@v2
+        with:
+          workflow: ${{ inputs.workflow }}
+          pattern: ${{ inputs.pattern }}
+          none-keyword: ${{ inputs.none-keyword }}
+          no-version-label: ${{ inputs.no-version-label }}
+          wait-seconds: ${{ inputs.wait-seconds }}

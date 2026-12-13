@@ -33,6 +33,13 @@ inputs:
     description: Pull request whose labels are read (pull_request events)
     required: false
     default: ''
+  live-title:
+    description: >
+      'true' to read the current title (and, as always, the current labels) through the API from
+      pr-number instead of trusting `title`: a re-run reuses the event payload it started with, which
+      predates a title edit. Needs `pull-requests: read`. `title` stays the fallback when there is no pr-number
+    required: false
+    default: 'false'
   sha:
     description: Commit whose pull request labels are read (post-merge, when there is no PR number)
     required: false
@@ -69,6 +76,7 @@ runs:
         NONE_KEYWORD: ${{ inputs.none-keyword }}
         NO_VERSION_LABEL: ${{ inputs.no-version-label }}
         PR_NUMBER: ${{ inputs.pr-number }}
+        LIVE_TITLE: ${{ inputs.live-title }}
         SHA: ${{ inputs.sha }}
         REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
