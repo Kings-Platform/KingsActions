@@ -85,7 +85,7 @@ class DefaultConfigTests(unittest.TestCase):
         raw = (ACTION_DIR / "markdownlint.jsonc").read_text(encoding="utf-8")
         config = json.loads(re.sub(r"^\s*//.*$", "", raw, flags=re.M))
         self.assertIs(config["default"], True)
-        for rule in ("MD013", "MD033", "MD041"):
+        for rule in ("MD013", "MD033", "MD041", "MD060"):
             self.assertIs(config[rule], False)
         self.assertEqual(config["MD024"], {"siblings_only": True})
         for rule in ("MD001", "MD004", "MD009", "MD040", "MD055", "MD056"):

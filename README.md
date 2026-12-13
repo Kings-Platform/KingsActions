@@ -1321,8 +1321,8 @@ checkout without credentials:
 - `markdownlint`: [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2). When the repo has
   its own config (`.markdownlint-cli2.*` or `.markdownlint.*`) it is the only one used; otherwise the
   default of [`docs-ci-config`](actions/docs-ci-config/markdownlint.jsonc) applies: every rule on except
-  `MD013` (line length), `MD033` (inline HTML) and `MD041` (first line a heading), with `MD024` only
-  for sibling headings. Heading levels, list style, fenced code language (`MD040`), trailing spaces
+  `MD013` (line length), `MD033` (inline HTML), `MD041` (first line a heading) and `MD060` (table
+  column alignment), with `MD024` only for sibling headings. Heading levels, list style, fenced code language (`MD040`), trailing spaces
   and table shape stay enforced.
 
 ```yaml
