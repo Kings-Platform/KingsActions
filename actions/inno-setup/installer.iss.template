@@ -31,4 +31,4 @@ Name: "{autoprograms}\@@APP_NAME@@"; Filename: "{app}\@@EXE_NAME@@"
 [Run]
 ; Silent installs relaunch the app (in-place updates); interactive ones offer it on the last page.
 Filename: "{app}\@@EXE_NAME@@"; Flags: nowait skipifnotsilent
-Filename: "{app}\@@EXE_NAME@@"; Description: "Launch @@APP_NAME@@"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\@@EXE_NAME@@"; Description: "Launch @@APP_LABEL@@"; Flags: nowait postinstall skipifsilent

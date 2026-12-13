@@ -10,6 +10,9 @@ GUID = re.compile(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 # Characters that cannot be part of a folder or shortcut name, plus the quote the .iss wraps values in.
 INVALID_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 INVALID_VALUE_CHARS = re.compile(r'["\x00-\x1f]')
+# Directives that Inno does not expand constants in: '{' is literal there, so it is rejected instead of escaped.
+NO_CONSTANT_VALUES = ("output-dir", "icon")
+CHOCO_OK_CODES = (0, 1641, 3010)  # 1641/3010: success, reboot requested
 ISCC_DIRS = ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
 
 TASKS = '[Tasks]\nName: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"\n'
@@ -33,6 +36,8 @@ def validate(app_name: str, version: str, publisher: str, app_id: str, exe_name:
             fail(f"'{label}' is required.")
         if INVALID_VALUE_CHARS.search(value):
             fail(f"'{label}' must not contain double quotes or control characters.")
+    if "," in app_name:
+        fail("'app-name' must not contain a comma: it is also the AppMutex name, and Inno reads commas there as a list.")
     if INVALID_NAME_CHARS.search(app_name):
         fail("'app-name' is used as a folder and shortcut name: it must not contain \\ / : * ? \" < > |")
     if INVALID_NAME_CHARS.search(exe_name):
@@ -46,7 +51,7 @@ def validate(app_name: str, version: str, publisher: str, app_id: str, exe_name:
 
 
 def safe_file_name(value: str) -> str:
-    return re.sub(r"\s+", "-", INVALID_NAME_CHARS.sub("", value).strip())
+    return re.sub(r"\s+", "-", re.sub(r"[{}]", "", INVALID_NAME_CHARS.sub("", value)).strip())
 
 
 def render_iss(
@@ -66,19 +71,24 @@ def render_iss(
     text = template if template is not None else TEMPLATE.read_text(encoding="utf-8")
     exe_name = exe_name or f"{app_name}.exe"
     guid = validate(app_name, version, publisher, app_id, exe_name)
+    for label, value in (("output-dir", output_dir), ("icon", icon)):
+        if "{" in value:
+            fail(f"'{label}' must not contain '{{': Inno Setup does not expand it in this value.")
     base = f"{safe_file_name(app_name)}-{safe_file_name(version)}-setup"
     values = {
-        "SETUP_ICON": f'SetupIconFile="{escape(icon)}"\n' if icon else "",
+        "SETUP_ICON": f'SetupIconFile="{icon}"\n' if icon else "",
         "TASKS": TASKS if desktop_icon else "",
         "DESKTOP_ICON": DESKTOP_ICON if desktop_icon else "",
         "APP_ID": guid,
         "APP_NAME": escape(app_name),
+        # '&' marks a keyboard accelerator in wizard text; '&&' is a literal ampersand.
+        "APP_LABEL": escape(app_name).replace("&", "&&"),
         "VERSION": escape(version),
         "PUBLISHER": escape(publisher),
         "MUTEX": escape(f"{app_name}Mutex"),
         "EXE_NAME": escape(exe_name),
         "DIST_PATH": escape(dist_path),
-        "OUTPUT_DIR": escape(output_dir),
+        "OUTPUT_DIR": output_dir,
         "OUTPUT_BASE": base,
     }
     # Fragments first: they carry placeholders of their own.
@@ -102,10 +112,13 @@ def find_iscc() -> Path | None:
     return None
 
 
-def choco_command(inno_version: str = "") -> list[str]:
+def choco_command(inno_version: str = "", force: bool = False) -> list[str]:
     cmd = ["choco", "install", "innosetup", "-y", "--no-progress"]
     if inno_version:
         cmd += ["--version", inno_version]
+    if force:
+        # Installing a pinned version over another one already present is refused without --force.
+        cmd.append("--force")
     return cmd
 
 
@@ -114,7 +127,9 @@ def ensure_iscc(inno_version: str = "") -> Path:
     if found and not inno_version:
         return found
     print("Installing Inno Setup...")
-    subprocess.run(choco_command(inno_version), check=True)
+    result = subprocess.run(choco_command(inno_version, force=bool(found)))
+    if result.returncode not in CHOCO_OK_CODES:
+        fail(f"choco install innosetup failed with exit code {result.returncode}.")
     found = find_iscc()
     if not found:
         fail("ISCC.exe not found after installing Inno Setup.")
@@ -122,7 +137,7 @@ def ensure_iscc(inno_version: str = "") -> Path:
 
 
 def iscc_command(iscc: Path, iss: Path) -> list[str]:
-    # /Qp: quiet output, but still print errors and warnings.
+    # /Qp: quiet mode with progress messages (errors and warnings are still printed).
     return [str(iscc), "/Qp", str(iss)]
 
 
@@ -135,6 +150,10 @@ def main() -> None:
     dist = Path(env.get("INNO_DIST_PATH", "")).resolve()
     app_name = env.get("INNO_APP_NAME", "").strip()
     exe_name = env.get("INNO_EXE_NAME", "").strip() or f"{app_name}.exe"
+    version = env.get("INNO_VERSION", "").strip()
+    publisher = env.get("INNO_PUBLISHER", "").strip()
+    app_id = env.get("INNO_APP_ID", "")
+    validate(app_name, version, publisher, app_id, exe_name)
     if not dist.is_dir():
         fail(f"'dist-path' is not a folder: {dist}")
     if not (dist / exe_name).is_file():
@@ -148,9 +167,9 @@ def main() -> None:
     text, installer_name = render_iss(
         dist_path=str(dist),
         app_name=app_name,
-        version=env.get("INNO_VERSION", "").strip(),
-        publisher=env.get("INNO_PUBLISHER", "").strip(),
-        app_id=env.get("INNO_APP_ID", ""),
+        version=version,
+        publisher=publisher,
+        app_id=app_id,
         exe_name=exe_name,
         output_dir=str(output_dir),
         icon=str(Path(icon).resolve()) if icon else "",

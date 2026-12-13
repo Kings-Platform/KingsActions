@@ -57,6 +57,7 @@ runs:
       run: python "$GITHUB_ACTION_PATH"/inno_setup.py
       shell: bash
       env:
+        PYTHONUTF8: 1
         INNO_DIST_PATH: ${{ inputs.dist-path }}
         INNO_APP_NAME: ${{ inputs.app-name }}
         INNO_VERSION: ${{ inputs.version }}

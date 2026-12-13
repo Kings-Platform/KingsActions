@@ -71,11 +71,29 @@ class RenderIssTests(unittest.TestCase):
         self.assertIn('AppMutex="Bob\'s Demo AppMutex"', text)
         self.assertIn('Filename: "{app}\\bob demo.exe"', text)
         self.assertIn('AppPublisher="O\'Neil & Co"', text)
+        self.assertIn('Description: "Launch Bob\'s Demo App"', text)
         self.assertNotIn("@@", text)
 
     def test_installer_file_name_is_safe(self):
         _, name = inno.render_iss(**{**ARGS, "app_name": "Bob's Demo App"})
         self.assertEqual(name, "Bob's-Demo-App-1.2.3-setup.exe")
+
+    def test_ampersand_is_doubled_in_the_run_description_only(self):
+        text = render(app_name="R&D Tool")
+        self.assertIn('Description: "Launch R&&D Tool"', text)
+        self.assertIn('AppName="R&D Tool"', text)
+
+    def test_output_dir_and_icon_are_not_brace_escaped(self):
+        self.fails(output_dir="C:\\out{x}")
+        self.fails(icon="C:\\a{b}.ico")
+
+    def test_installer_name_drops_braces(self):
+        _, name = inno.render_iss(**{**ARGS, "app_name": "A{B}"})
+        self.assertEqual(name, "AB-1.2.3-setup.exe")
+
+    def fails(self, **overrides):
+        with self.assertRaises(SystemExit):
+            render(**overrides)
 
     def test_braces_are_escaped(self):
         self.assertIn('AppPublisher="A {{B}"', render(publisher="A {B}"))
@@ -95,6 +113,9 @@ class ValidationTests(unittest.TestCase):
 
     def test_app_id_must_be_a_guid(self):
         self.fails(app_id="not-a-guid")
+
+    def test_comma_in_app_name_is_rejected(self):
+        self.fails(app_name="Foo, Bar")
 
     def test_required_fields(self):
         for field in ("app_name", "version", "publisher"):
@@ -116,6 +137,11 @@ class CommandTests(unittest.TestCase):
     def test_choco_command_pins_the_version_only_when_given(self):
         self.assertEqual(inno.choco_command(), ["choco", "install", "innosetup", "-y", "--no-progress"])
         self.assertEqual(inno.choco_command("6.4.3")[-2:], ["--version", "6.4.3"])
+
+    def test_choco_force_is_added_on_request(self):
+        self.assertEqual(inno.choco_command("6.4.3", force=True)[-1], "--force")
+        self.assertIn(3010, inno.CHOCO_OK_CODES)
+        self.assertIn(1641, inno.CHOCO_OK_CODES)
 
     def test_parse_bool(self):
         self.assertTrue(inno.parse_bool("true"))

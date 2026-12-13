@@ -844,10 +844,6 @@ installer cannot tell it is running. Output: `installer-path`.
 
 ---
 
-</br>
-
----
-
 ## Delivery graph standard
 
 Every workflow that delivers on a push to `main` shows the same boxes, in this order:
