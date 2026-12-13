@@ -7,6 +7,10 @@ description: >
   clear-cache is 'true'.
 
 inputs:
+  mode:
+    description: "'onefile' (single .exe) or 'standalone' (folder with the .exe and its dependencies)"
+    required: false
+    default: 'onefile'
   clear-cache:
     description: "'true' to clear the Nuitka cache before running (clean rebuild)"
     required: false
@@ -43,6 +47,9 @@ inputs:
     default: ''
 
 outputs:
+  dist-path:
+    description: Folder with the build (standalone), or the folder that holds the .exe (onefile)
+    value: ${{ steps.dist.outputs.dist-path }}
   exe-path:
     description: Path of the generated .exe
     value: ${{ steps.dist.outputs.exe-path }}
@@ -84,6 +91,7 @@ runs:
       name: nuitka
       uses: Kings-Platform/KingsActions/actions/nuitka@v2
       with:
+        mode: ${{ inputs.mode }}
         python: ${{ steps.build.outputs.python }}
         plugins: ${{ inputs.plugins }}
         console-mode: ${{ inputs.console-mode }}

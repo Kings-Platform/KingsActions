@@ -1,3 +1,4 @@
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -89,6 +90,30 @@ class BuildCommandTests(unittest.TestCase):
         self.assertIn("--include-module=foo", cmd)
         self.assertIn("--company-note=a b", cmd)
         self.assertLess(cmd.index("--include-module=foo"), cmd.index("--output-filename=Demo"))
+
+
+class ModeTests(unittest.TestCase):
+    def test_standalone_replaces_onefile_flag(self):
+        cmd = nuitka.build_command("py", ENTRY, MODULE, OUTPUT_DIR, mode="standalone")
+        self.assertIn("--standalone", cmd)
+        self.assertNotIn("--onefile", cmd)
+
+    def test_onefile_locates_the_exe_in_the_output_dir(self):
+        dist, exe = nuitka.locate_dist(OUTPUT_DIR, ENTRY, "Demo", "onefile")
+        self.assertEqual((dist, exe), (OUTPUT_DIR, OUTPUT_DIR / "Demo.exe"))
+
+    def test_standalone_renames_the_dist_folder_to_the_app_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / f"{ENTRY}.dist").mkdir()
+            (out / f"{ENTRY}.dist" / "Demo.exe").write_text("x")
+            (out / "Demo").mkdir()  # stale folder from a previous build
+            (out / "Demo" / "old.txt").write_text("old")
+            dist, exe = nuitka.locate_dist(out, ENTRY, "Demo", "standalone")
+            self.assertEqual((dist, exe), (out / "Demo", out / "Demo" / "Demo.exe"))
+            self.assertTrue(exe.is_file())
+            self.assertFalse((out / "Demo" / "old.txt").exists())
+            self.assertFalse((out / f"{ENTRY}.dist").exists())
 
 
 class CheckRequiredAttrsTests(unittest.TestCase):
