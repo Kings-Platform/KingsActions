@@ -1,0 +1,40 @@
+name: eval-scope
+description: >
+  Decides whether a pull request is worth spending an eval on, without a checkout: true only on a
+  pull_request event, for a PR that is not a draft, comes from the same repository (a fork gets no
+  secrets) and changes a file under one of `paths`. The changed files come from the API, so no
+  history is fetched. Output `run` is 'true' or 'false'; the reason is a notice in the log. Needs
+  `pull-requests: read`.
+
+inputs:
+  paths:
+    description: >
+      Globs of the files that justify an eval, one per line (`*` does not cross a `/`, `**` does).
+      Empty = any changed file
+    required: false
+    default: ''
+  github-token:
+    description: Token that lists the files of the PR (pull-requests:read)
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  run:
+    description: "'true' when the eval should run, else 'false'"
+    value: ${{ steps.scope.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - name: Decide the eval scope
+      id: scope
+      run: python3 "${{ github.action_path }}"/eval_scope.py
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        DRAFT: ${{ github.event.pull_request.draft }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPOSITORY: ${{ github.repository }}
+        EVAL_PATHS: ${{ inputs.paths }}
+        GH_TOKEN: ${{ inputs.github-token }}

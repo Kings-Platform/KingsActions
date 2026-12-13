@@ -55,12 +55,14 @@ def go(api, title="[MINOR] Fixed", labels=(), evt=None, config=None, sleep=lambd
 
 
 class ConstantsTests(unittest.TestCase):
-    def test_pipeline_uses_the_job_and_step_names_the_recheck_reads(self):
-        workflow = yaml.safe_load((WORKFLOWS / "scripts-pipeline.yml").read_text(encoding="utf-8"))
-        verify = workflow["jobs"]["verify"]
-        self.assertEqual(verify["name"], recheck.VERIFY_JOB)
-        step = next(s for s in verify["steps"] if s.get("name") == recheck.TITLE_STEP)
-        self.assertIn("pr-title-check", step["uses"])
+    def test_pipelines_use_the_job_and_step_names_the_recheck_reads(self):
+        for name in ("scripts-pipeline", "plugin-pipeline"):
+            with self.subTest(pipeline=name):
+                workflow = yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
+                verify = workflow["jobs"]["verify"]
+                self.assertEqual(verify["name"], recheck.VERIFY_JOB)
+                step = next(s for s in verify["steps"] if s.get("name") == recheck.TITLE_STEP)
+                self.assertIn("pr-title-check", step["uses"])
 
     def test_recheck_workflow_asks_only_for_what_it_needs(self):
         workflow = yaml.safe_load((WORKFLOWS / "pr-title-recheck.yml").read_text(encoding="utf-8"))

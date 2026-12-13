@@ -1,0 +1,222 @@
+name: plugin-pipeline
+
+# One graph for a Claude Code plugin repository: Verify (title, validate, lint, tests, workflow audit,
+# eval scope) -> Eval (a matrix over plugins, spends the owner's Claude quota) -> Result.
+# Result is the one job to require: it is green only when every job before it succeeded; Eval may be
+# skipped (draft, nothing changed under eval-paths, eval off), never because Verify failed.
+
+on:
+  workflow_call:
+    inputs:
+      strict:
+        description: "Fail validation on warnings too (--strict)"
+        type: boolean
+        default: true
+      python-tests:
+        description: "Folder of Python unittest tests, run when it exists"
+        type: string
+        default: 'tests'
+      pr-title:
+        description: "Check the PR title (pull_request events only)"
+        type: boolean
+        default: true
+      pr-title-pattern:
+        description: "Same as the pr-title-check pattern input; empty = the standard [CARD-1][TYPE] title"
+        type: string
+        default: ''
+      pr-title-none-keyword:
+        type: string
+        default: 'NONE'
+      pr-title-no-version-label:
+        type: string
+        default: 'no-version'
+      audit:
+        description: "Audit the workflows with zizmor"
+        type: boolean
+        default: true
+      audit-min-severity:
+        description: "Lowest zizmor severity that fails the audit: informational | low | medium | high"
+        type: string
+        default: 'high'
+      audit-config:
+        description: "Path to a zizmor config file; empty = the repo's own zizmor.yml, else the bundled default"
+        type: string
+        default: ''
+      eval:
+        description: "Run the plugin evals on PRs. Spends the owner's Claude quota; needs a secret"
+        type: boolean
+        default: false
+      eval-paths:
+        description: "Globs of the files that justify an eval, one per line; empty = any changed file"
+        type: string
+        default: ''
+      plugins:
+        description: "JSON list of plugin directories, one Eval job each"
+        type: string
+        default: '["."]'
+      eval-max-cost-usd:
+        description: "Hard cost ceiling in USD, per plugin"
+        type: string
+        default: '2'
+      eval-threshold:
+        description: "Fail when any case scores below this (0..1). Empty = the CLI default"
+        type: string
+        default: ''
+      eval-case:
+        description: "Case name glob. Empty = every case"
+        type: string
+        default: ''
+      eval-tag:
+        description: "Case tags, one per line or comma-separated. Empty = every case"
+        type: string
+        default: ''
+      eval-ablation:
+        description: "'none' runs only the with-plugin arm (cheaper); 'with-without' also runs without the plugin"
+        type: string
+        default: 'none'
+      eval-runs:
+        description: "Runs per case"
+        type: string
+        default: '1'
+      eval-model:
+        description: "Model of the agent under test. Empty = the CLI default"
+        type: string
+        default: ''
+      eval-judge-model:
+        description: "Model of the judge. Empty = the CLI default"
+        type: string
+        default: ''
+    secrets:
+      private-names:
+        description: "Names that must not appear in the plugins (one per line or comma-separated)"
+        required: false
+      anthropic-api-key:
+        description: "Anthropic API key for the eval (this or claude-code-oauth-token)"
+        required: false
+      claude-code-oauth-token:
+        description: "Claude Code OAuth token for the eval (this or anthropic-api-key)"
+        required: false
+
+concurrency:
+  group: plugin-pipeline-${{ github.workflow }}-${{ github.ref }}
+  # Only a PR's newer push replaces a run (and stops an eval still spending quota): on main every
+  # merge must finish, or its release is skipped.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eval: ${{ steps.scope.outputs.run }}
+    # Every step runs once the checkout worked, so one run lists every problem; any failure fails the job.
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The step name is read by the pr-title-recheck action to tell a title failure from the others.
+      - name: PR title
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' && inputs.pr-title }}
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.pull_request.title }}
+          live-title: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+          pattern: ${{ inputs.pr-title-pattern }}
+          none-keyword: ${{ inputs.pr-title-none-keyword }}
+          no-version-label: ${{ inputs.pr-title-no-version-label }}
+
+      - name: Setup Node
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      # The CLI is the tool under use, not a project dependency, so there is no lockfile to pin it in.
+      - name: Install Claude Code
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: npm install -g @anthropic-ai/claude-code  # zizmor: ignore[adhoc-packages]
+
+      - name: Validate plugins
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/plugin-validate@v2
+        with:
+          strict: ${{ inputs.strict }}
+
+      - name: Lint plugins
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/plugin-lint@v2
+        with:
+          private-names: ${{ secrets.private-names }}
+
+      - name: Python tests
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && hashFiles(format('{0}/**/*.py', inputs.python-tests)) != '' }}
+        run: python3 -m unittest discover -s "$TESTS_DIR"
+        env:
+          TESTS_DIR: ${{ inputs.python-tests }}
+
+      - name: Workflow audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.audit }}
+        uses: Kings-Platform/KingsActions/actions/zizmor@v2
+        with:
+          min-severity: ${{ inputs.audit-min-severity }}
+          config: ${{ inputs.audit-config }}
+
+      # Reads the changed files through the API: the eval spends quota, so it never runs for a draft,
+      # a fork or a PR that touches nothing under eval-paths.
+      - id: scope
+        name: Eval scope
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && inputs.eval }}
+        uses: Kings-Platform/KingsActions/actions/eval-scope@v2
+        with:
+          paths: ${{ inputs.eval-paths }}
+
+  eval:
+    name: Eval (${{ matrix.plugin }})
+    # Only after a green Verify, so a broken PR never spends quota; the scope output is empty when eval is off or on a push.
+    needs: verify
+    if: ${{ needs.verify.outputs.eval == 'true' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(inputs.plugins) }}
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-eval.yml@v2
+    with:
+      plugin: ${{ matrix.plugin }}
+      max-cost-usd: ${{ inputs.eval-max-cost-usd }}
+      threshold: ${{ inputs.eval-threshold }}
+      case: ${{ inputs.eval-case }}
+      tag: ${{ inputs.eval-tag }}
+      ablation: ${{ inputs.eval-ablation }}
+      runs: ${{ inputs.eval-runs }}
+      model: ${{ inputs.eval-model }}
+      judge-model: ${{ inputs.eval-judge-model }}
+    secrets:
+      anthropic-api-key: ${{ secrets.anthropic-api-key }}
+      claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
+
+  result:
+    name: Result
+    needs: [verify, eval]
+    # always(): a failed or skipped job upstream must still produce this check, and it must be red.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # Eval is skipped only by its own `if` (draft, fork, nothing under eval-paths, eval off, a
+      # push); when Verify fails, Verify itself is red, and a cancelled Eval is not "skipped".
+      - name: Check the jobs
+        uses: Kings-Platform/KingsActions/actions/jobs-result@v2
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: eval
