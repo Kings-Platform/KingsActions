@@ -1,0 +1,37 @@
+name: title-recheck
+
+# Re-runs the PR title check of pr.yml when an edit or a label change flips its verdict, without a
+# new commit. Never a required check: Result is the gate. The local action is used, like in pr.yml.
+on:
+  pull_request:
+    types: [edited, labeled, unlabeled]
+
+concurrency:
+  # A newer edit replaces the one still waiting: the newest reads the live title anyway.
+  group: title-recheck-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  recheck:
+    name: Recheck title
+    # A body edit also fires `edited`; only a title edit can change the verdict.
+    if: ${{ github.event.action != 'edited' || github.event.changes.title != null }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Recheck the title
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./actions/pr-title-recheck
+        with:
+          workflow: pr.yml

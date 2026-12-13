@@ -40,9 +40,11 @@ class DeliveryGraphTests(unittest.TestCase):
                     self.assertIn("needs.release.outputs.released == 'true'", jobs["deploy"]["if"])
 
     def test_ci_is_read_only(self):
+        # main calls pr.yml, whose Verify reads the PR title and labels through the API.
+        expected = {"main": {"contents": "read", "pull-requests": "read"}}
         for name in ("main", "plugin-release", "python-module-release"):
             with self.subTest(workflow=name):
-                self.assertEqual(load(name)["jobs"]["ci"]["permissions"], {"contents": "read"})
+                self.assertEqual(load(name)["jobs"]["ci"]["permissions"], expected.get(name, {"contents": "read"}))
 
     def test_release_reads_the_title_first_and_guards_every_later_step(self):
         for name in ("main", "plugin-release", "python-module-release"):
@@ -67,8 +69,37 @@ class DeliveryGraphTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn("released", triggers(load(name))["workflow_call"]["outputs"])
 
-    def test_validate_is_callable_by_main(self):
-        self.assertIn("workflow_call", triggers(load("validate")))
+    def test_main_calls_the_pr_workflow(self):
+        self.assertIn("workflow_call", triggers(load("pr")))
+        self.assertEqual(load("main")["jobs"]["ci"]["uses"], "./.github/workflows/pr.yml")
+
+
+class PreMergeGraphTests(unittest.TestCase):
+    """The repo's own pre-merge workflow: one file, Verify -> Tests -> Result."""
+
+    def test_job_names_and_order(self):
+        jobs = load("pr")["jobs"]
+        self.assertEqual([job["name"] for job in jobs.values()], ["Verify", "Tests", "Result"])
+        self.assertEqual(jobs["tests"]["needs"], "verify")
+        self.assertEqual(jobs["result"]["needs"], ["verify", "tests"])
+        self.assertEqual(jobs["result"]["if"], "${{ always() }}")
+
+    def test_verify_has_the_step_the_recheck_reads(self):
+        steps = load("pr")["jobs"]["verify"]["steps"]
+        title = next(step for step in steps if step.get("name") == "PR title")
+        self.assertEqual(title["with"]["live-title"], "true")
+
+    def test_own_actions_come_from_the_checkout(self):
+        for name in ("pr", "title-recheck"):
+            for job in load(name)["jobs"].values():
+                for step in job["steps"]:
+                    with self.subTest(workflow=name, step=step.get("name")):
+                        self.assertNotIn("Kings-Platform/KingsActions", step.get("uses", ""))
+
+    def test_title_recheck_points_at_the_pr_workflow(self):
+        steps = load("title-recheck")["jobs"]["recheck"]["steps"]
+        recheck = next(step for step in steps if step.get("uses") == "./actions/pr-title-recheck")
+        self.assertEqual(recheck["with"]["workflow"], "pr.yml")
 
 
 if __name__ == "__main__":
