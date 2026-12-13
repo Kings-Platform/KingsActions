@@ -301,6 +301,10 @@ consumer, never directly in a production repo.
     <td>Checks a Markdown-only docs repo, with no network: local links and heading anchors with lychee (offline) and structure with markdownlint-cli2, each job switched by an input. A repo's own markdownlint config wins over the light default. See <a href="#docs-repositories">Docs repositories</a>.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/docs-eval.yml">docs-eval</a></td>
+    <td>Has Claude answer the eval cases kept in a docs repo from its own files and judges each answer against the points it must state, with a hard cost ceiling. Skips cases whose sources do not exist yet and, on a PR, runs only the cases touched by it. Spends API credit; informative unless <code>fail-on-error</code>. See <a href="#docs-repositories">Docs repositories</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/evidence-check.yml">evidence-check</a></td>
     <td>Fails the job unless every Notion evidence page linked in the PR description is approved. Evaluates the PR of a <code>pull_request</code> event, or sweeps the open PRs on <code>schedule</code> and <code>workflow_dispatch</code> and re-runs the caller workflow's run of each PR whose result is stale. Optionally writes the PR link (and a relation) on each evidence page.</td>
   </tr>
@@ -524,6 +528,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/docs-ci-config/action.yml">docs-ci-config</a></td>
     <td>Resolves the settings of the docs checks: lychee arguments for an offline link and anchor check, the markdownlint globs and the markdownlint config (the caller's own, else the light default shipped in the action folder).</td>
+  </tr>
+  <tr>
+    <td><a href="actions/docs-eval/action.yml">docs-eval</a></td>
+    <td>Answers and judges the eval cases of a docs repo with the Claude CLI (read-only tools), writing a job summary table and a JSON result. Fails when no credential is set.</td>
   </tr>
   <tr>
     <td><a href="actions/evidence-check/action.yml">evidence-check</a></td>
@@ -1338,6 +1346,64 @@ jobs:
 | `lint` | `true` | Turns markdownlint on |
 | `paths` | `**/*.md` | Markdown globs to check, one per line |
 | `exclude` | `''` | Globs to skip, one per line (for the link check they become `--exclude-path` regexes) |
+
+### Docs eval
+
+[`docs-eval`](.github/workflows/docs-eval.yml) checks that the docs are enough to answer real questions.
+The repo keeps its cases in `evals/*.yaml`, each file a list:
+
+```yaml
+- id: flow-stacked-base
+  area: flow
+  question: "Which branch does a stacked PR start from?"
+  expected:            # points the answer must state
+    - "It starts from the parent branch, not from main"
+  sources:             # globs, relative to the repo root, of the docs that must be enough to answer
+    - "flow/**/*.md"
+```
+
+For each case, the model answers reading only the repo (`Read`, `Grep`, `Glob`, no settings, no MCP) and a
+second call judges the answer against `expected` (paraphrase passes, a contradiction fails). That repeats
+`runs` times and the case passes with `min-pass` passing runs.
+
+- A case whose `sources` match no file is reported as `skipped`, not as a failure (docs not migrated yet).
+- With `changed-only` on a pull request, only the cases whose sources, or whose case file, changed since the
+  PR base run; elsewhere every case runs.
+- Once `max-cost-usd` is spent no new call starts; the cases left are reported as `not-run`.
+- The job summary has one row per case and the totals; `result.json` is uploaded as the `docs-eval-report` artifact.
+- A failed case or the ceiling only turns the job red when `fail-on-error` is `true`.
+
+```yaml
+# <consumer>/.github/workflows/docs-eval.yml
+name: docs-eval
+on:
+  pull_request:
+permissions: {}
+jobs:
+  eval:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/docs-eval.yml@v2
+    with:
+      model: haiku          # 'sonnet' is the opt-in
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `model` | `haiku` | Model that answers the questions |
+| `judge-model` | `haiku` | Model that judges the answers |
+| `runs` | `3` | Answer-and-judge runs per case |
+| `min-pass` | `2` | Passing runs a case needs |
+| `parallel` | `4` | Cases evaluated at the same time |
+| `cases-dir` | `evals` | Directory with the case files |
+| `changed-only` | `true` | On a PR, run only the cases touched by it |
+| `max-cost-usd` | `'2'` | Hard cost ceiling in USD |
+| `fail-on-error` | `false` | Turn the job red on a failed case or the ceiling |
+
+> [!WARNING]
+> Every run spends credit. Keep the trigger narrow (a PR touching the docs or the cases) and prefer `haiku`.
 
 ## Claude Code plugins
 
