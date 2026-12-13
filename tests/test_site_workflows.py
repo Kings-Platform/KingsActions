@@ -30,6 +30,13 @@ class SitePublishTests(unittest.TestCase):
         # build and deploy are skipped through `needs`, so they carry no `if` of their own.
         self.assertTrue(triggers(self.publish)["workflow_call"]["inputs"]["released"]["required"])
 
+    def test_only_the_build_follows_the_runner_input(self):
+        for name in ("site-build", "site-publish"):
+            self.assertEqual(triggers(load(name))["workflow_call"]["inputs"]["runs-on"]["default"], "ubuntu-latest")
+        self.assertEqual(load("site-build")["jobs"]["site-build"]["runs-on"], "${{ inputs.runs-on }}")
+        self.assertEqual(self.jobs["build"]["with"]["runs-on"], "${{ inputs.runs-on }}")
+        self.assertEqual({self.jobs[job]["runs-on"] for job in ("check", "deploy")}, {"ubuntu-latest"})
+
     def test_the_build_is_made_from_the_release_tag(self):
         self.assertEqual(self.jobs["build"]["with"]["ref"], "refs/tags/${{ inputs.tag }}")
         self.assertTrue(triggers(self.publish)["workflow_call"]["inputs"]["tag"]["required"])

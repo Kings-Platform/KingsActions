@@ -86,6 +86,15 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual((self.root / "out" / "v").read_text(), "on")
 
+    def test_python_runs_in_utf8_mode_unless_the_caller_says_otherwise(self):
+        command = f"{sys.executable!r} -c \"import os, pathlib; p = pathlib.Path('out'); p.mkdir(exist_ok=True); (p / 'v').write_text(os.environ['PYTHONUTF8'])\""
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PYTHONUTF8", None)
+            self.run_main(COMMAND=command)
+            self.assertEqual((self.root / "out" / "v").read_text(), "1")
+            self.run_main(COMMAND=command, EXTRA_ENV="PYTHONUTF8=0")
+            self.assertEqual((self.root / "out" / "v").read_text(), "0")
+
     def test_qt_sets_the_offscreen_platform_and_otherwise_leaves_it_alone(self):
         command = f"{sys.executable!r} -c \"import os, pathlib; p = pathlib.Path('out'); p.mkdir(); (p / 'v').write_text(os.environ.get('QT_QPA_PLATFORM', 'unset'))\""
         with mock.patch.dict(os.environ, {}, clear=False):

@@ -29,6 +29,10 @@ on:
         description: "Folder the command writes the site to, relative to working-directory"
         type: string
         required: true
+      runs-on:
+        description: "Runner of the build (check and deploy stay on Linux). Pick the one whose fonts the site's generated images must match (e.g. windows-2025)"
+        type: string
+        default: ubuntu-latest
       python-version:
         type: string
         default: '3.13'
@@ -87,6 +91,7 @@ jobs:
       ref: refs/tags/${{ inputs.tag }}
       command: ${{ inputs.command }}
       site-dir: ${{ inputs.site-dir }}
+      runs-on: ${{ inputs.runs-on }}
       python-version: ${{ inputs.python-version }}
       working-directory: ${{ inputs.working-directory }}
       install: ${{ inputs.install }}
