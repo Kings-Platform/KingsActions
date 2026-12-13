@@ -1,0 +1,373 @@
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+from loader import load as load_action
+
+WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+notes_script = load_action("dev-release-notes/dev_release_notes.py")
+ci_inputs_script = load_action("app-ci-inputs/app_ci_inputs.py")
+
+STATUS_FUNCTION = re.compile(r"\b(cancelled|always|failure|success)\(\)")
+
+
+def load(name):
+    return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
+
+
+def declared_inputs(name):
+    workflow = load(name)
+    return (workflow.get("on") or workflow[True])["workflow_call"]["inputs"]
+
+
+def as_list(value):
+    return [] if value is None else [value] if isinstance(value, str) else list(value)
+
+
+def evaluate(expression, inputs, needs, cancelled):
+    """Evaluates the small subset of the expression language the job conditions use."""
+    body = re.sub(r"^\s*\$\{\{\s*|\s*\}\}\s*$", "", str(expression))
+    body = re.sub(r"\bcancelled\(\)", "cancelled", body)
+    body = body.replace("&&", " and ").replace("||", " or ")
+    body = re.sub(r"!(?!=)", " not ", body)
+    body = re.sub(r"\binputs\.([\w-]+)", r'inputs["\1"]', body)
+    body = re.sub(r"\bneeds\.([\w-]+)\.result", r'needs["\1"]["result"]', body)
+    body = re.sub(r"\bneeds\.([\w-]+)\.outputs\.(\w+)", r'needs["\1"]["outputs"]["\2"]', body)
+    return bool(eval(body, {"__builtins__": {}}, {"inputs": inputs, "needs": needs, "cancelled": cancelled}))
+
+
+def run_graph(name, *, inputs=None, outcomes=None, outputs=None, cancelled=False):
+    """Runs a workflow's jobs in file order and returns each job's result.
+
+    A job without a status function in its `if` runs only when every ancestor succeeded (GitHub's
+    implicit success()). A job that runs succeeds, unless `outcomes` says otherwise (a called ci).
+    """
+    workflow = load(name)
+    jobs = workflow["jobs"]
+    values = {key: spec.get("default") for key, spec in declared_inputs(name).items()}
+    values.update(inputs or {})
+    results = {}
+
+    def ancestors(job_id):
+        found = set()
+        for need in as_list(jobs[job_id].get("needs")):
+            found |= {need} | ancestors(need)
+        return found
+
+    for job_id, job in jobs.items():
+        direct = as_list(job.get("needs"))
+        needs = {n: {"result": results[n], "outputs": (outputs or {}).get(n, {})} for n in direct}
+        condition = job.get("if", True)
+        explicit = isinstance(condition, str) and STATUS_FUNCTION.search(condition)
+        if not explicit and any(results[a] != "success" for a in ancestors(job_id)):
+            results[job_id] = "skipped"
+            continue
+        if cancelled and not explicit:
+            results[job_id] = "skipped"
+            continue
+        if isinstance(condition, str) and not evaluate(condition, values, needs, cancelled):
+            results[job_id] = "skipped"
+            continue
+        results[job_id] = (outcomes or {}).get(job_id, "success")
+    return results
+
+
+class GraphTests(unittest.TestCase):
+    def test_job_order(self):
+        expected = {
+            "python-module-dev-release": ["ci", "dev-release"],
+            "app-dev-release": ["dev-version", "ci", "app-build", "release-publish"],
+            "app-distribution": ["validation", "ci", "app-distribution", "release-publish"],
+        }
+        for name, jobs in expected.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(list(load(name)["jobs"]), jobs)
+
+    def test_needs(self):
+        self.assertEqual(load("python-module-dev-release")["jobs"]["dev-release"]["needs"], "ci")
+        dev = load("app-dev-release")["jobs"]
+        self.assertEqual(dev["ci"]["needs"], "dev-version")
+        self.assertEqual(dev["app-build"]["needs"], ["dev-version", "ci"])
+        dist = load("app-distribution")["jobs"]
+        self.assertEqual(dist["ci"]["needs"], "validation")
+        self.assertEqual(dist["app-distribution"]["needs"], ["validation", "ci"])
+
+    def test_ci_calls_the_right_reusable_workflow_read_only(self):
+        expected = {
+            "python-module-dev-release": "python-module-ci",
+            "app-dev-release": "pyqt-app-ci",
+            "app-distribution": "pyqt-app-ci",
+        }
+        for name, target in expected.items():
+            ci = load(name)["jobs"]["ci"]
+            with self.subTest(workflow=name):
+                self.assertEqual(ci["uses"], f"Kings-Platform/KingsActions/.github/workflows/{target}.yml@v2")
+                self.assertEqual(ci["permissions"], {"contents": "read"})
+
+    def test_every_job_after_ci_has_a_status_function(self):
+        # Without one, a skipped ci (or a skipped ancestor) skips the job too.
+        for name in ("python-module-dev-release", "app-dev-release", "app-distribution"):
+            jobs = load(name)["jobs"]
+            after = list(jobs)[list(jobs).index("ci") + 1:]
+            for job_id in after:
+                with self.subTest(workflow=name, job=job_id):
+                    self.assertRegex(str(jobs[job_id].get("if", "")), r"!cancelled\(\)")
+
+    def test_app_ci_runs_on_the_runner_the_caller_pins(self):
+        for name in ("app-dev-release", "app-distribution"):
+            with self.subTest(workflow=name):
+                self.assertEqual(load(name)["jobs"]["ci"]["with"]["runs-on"], "${{ inputs.runs-on }}")
+
+
+class InputTests(unittest.TestCase):
+    def test_skip_ci_exists_only_where_it_is_allowed(self):
+        for name in ("python-module-dev-release", "app-dev-release", "app-snapshot"):
+            with self.subTest(workflow=name):
+                spec = declared_inputs(name)["skip-ci"]
+                self.assertEqual((spec["type"], spec["default"]), ("boolean", False))
+        self.assertNotIn("skip-ci", declared_inputs("app-distribution"))
+
+    def test_app_ci_is_opt_in(self):
+        for name in ("app-dev-release", "app-snapshot", "app-distribution"):
+            with self.subTest(workflow=name):
+                spec = declared_inputs(name)["ci"]
+                self.assertEqual((spec["type"], spec["default"]), ("boolean", False))
+
+    def test_app_ci_inputs_keep_the_names_and_defaults_of_pyqt_app_ci(self):
+        source = declared_inputs("pyqt-app-ci")
+        for name in ("app-dev-release", "app-snapshot", "app-distribution"):
+            exposed = declared_inputs(name)
+            for key, spec in source.items():
+                with self.subTest(workflow=name, input=key):
+                    self.assertEqual(exposed[key]["type"], spec["type"])
+                    # The two required inputs become optional: only a caller that turns ci on needs them.
+                    if not spec.get("required"):
+                        self.assertEqual(exposed[key]["default"], spec["default"])
+
+    def test_ci_job_forwards_each_input_unchanged(self):
+        source = declared_inputs("pyqt-app-ci")
+        for name in ("app-dev-release", "app-distribution"):
+            forwarded = load(name)["jobs"]["ci"]["with"]
+            with self.subTest(workflow=name):
+                self.assertEqual(forwarded, {key: f"${{{{ inputs.{key} }}}}" for key in source})
+
+    def test_python_module_ci_job_forwards_the_module_inputs(self):
+        forwarded = load("python-module-dev-release")["jobs"]["ci"]["with"]
+        self.assertEqual(forwarded, {key: f"${{{{ inputs.{key} }}}}" for key in declared_inputs("python-module-ci")})
+
+    def test_app_snapshot_forwards_every_input_of_app_dev_release(self):
+        inputs = declared_inputs("app-dev-release")
+        self.assertEqual(set(declared_inputs("app-snapshot")), set(inputs))
+        forwarded = load("app-snapshot")["jobs"]["dev-release"]["with"]
+        self.assertEqual(forwarded, {key: f"${{{{ inputs.{key} }}}}" for key in inputs})
+
+    def test_app_ci_inputs_are_checked_before_any_build(self):
+        for name, first in (("app-dev-release", "dev-version"), ("app-distribution", "validation")):
+            steps = load(name)["jobs"][first]["steps"]
+            with self.subTest(workflow=name):
+                self.assertTrue(any("actions/app-ci-inputs@" in step.get("uses", "") for step in steps))
+
+
+class ModuleDevReleaseScenarios(unittest.TestCase):
+    def run_module(self, skip_ci, ci_outcome, cancelled=False):
+        return run_graph(
+            "python-module-dev-release",
+            inputs={"skip-ci": skip_ci},
+            outcomes={"ci": ci_outcome},
+            cancelled=cancelled,
+        )
+
+    def test_green_ci_releases(self):
+        self.assertEqual(self.run_module(False, "success"), {"ci": "success", "dev-release": "success"})
+
+    def test_failed_or_cancelled_ci_never_releases(self):
+        for outcome in ("failure", "cancelled"):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(self.run_module(False, outcome)["dev-release"], "skipped")
+
+    def test_skip_ci_skips_the_ci_and_releases_anyway(self):
+        results = self.run_module(True, "failure")
+        self.assertEqual(results, {"ci": "skipped", "dev-release": "success"})
+
+    def test_a_cancelled_run_never_releases(self):
+        for skip_ci in (False, True):
+            with self.subTest(skip_ci=skip_ci):
+                self.assertEqual(self.run_module(skip_ci, "cancelled", cancelled=True)["dev-release"], "skipped")
+
+
+class AppDevReleaseScenarios(unittest.TestCase):
+    def run_app(self, ci, skip_ci, ci_outcome="success", cancelled=False):
+        return run_graph(
+            "app-dev-release",
+            inputs={"ci": ci, "skip-ci": skip_ci},
+            outcomes={"ci": ci_outcome},
+            cancelled=cancelled,
+        )
+
+    def published(self, results):
+        return results["release-publish"] == "success"
+
+    def test_without_ci_nothing_changes(self):
+        # A caller that does not opt in builds and publishes as before, whatever skip-ci says.
+        for skip_ci in (False, True):
+            with self.subTest(skip_ci=skip_ci):
+                results = self.run_app(False, skip_ci)
+                self.assertEqual(results["ci"], "skipped")
+                self.assertTrue(self.published(results))
+
+    def test_green_ci_builds_and_publishes(self):
+        results = self.run_app(True, False)
+        self.assertEqual(results["ci"], "success")
+        self.assertTrue(self.published(results))
+
+    def test_failed_or_cancelled_ci_never_builds(self):
+        for outcome in ("failure", "cancelled"):
+            with self.subTest(outcome=outcome):
+                results = self.run_app(True, False, outcome)
+                self.assertEqual((results["app-build"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_skip_ci_builds_and_publishes_anyway(self):
+        results = self.run_app(True, True, "failure")
+        self.assertEqual(results["ci"], "skipped")
+        self.assertTrue(self.published(results))
+
+    def test_a_cancelled_run_never_publishes(self):
+        self.assertFalse(self.published(self.run_app(True, True, "cancelled", cancelled=True)))
+
+
+class AppDistributionScenarios(unittest.TestCase):
+    def run_dist(self, ci, changed, ci_outcome="success", cancelled=False):
+        return run_graph(
+            "app-distribution",
+            inputs={"ci": ci},
+            outcomes={"ci": ci_outcome},
+            outputs={"validation": {"changed": changed}},
+            cancelled=cancelled,
+        )
+
+    def test_unchanged_version_spends_no_ci_and_publishes_nothing(self):
+        for ci in (False, True):
+            with self.subTest(ci=ci):
+                results = self.run_dist(ci, "false")
+                self.assertEqual(
+                    (results["ci"], results["app-distribution"], results["release-publish"]),
+                    ("skipped", "skipped", "skipped"),
+                )
+
+    def test_changed_version_without_ci_publishes_as_before(self):
+        results = self.run_dist(False, "true")
+        self.assertEqual((results["ci"], results["release-publish"]), ("skipped", "success"))
+
+    def test_changed_version_with_green_ci_publishes(self):
+        results = self.run_dist(True, "true")
+        self.assertEqual((results["ci"], results["release-publish"]), ("success", "success"))
+
+    def test_failed_or_cancelled_ci_never_publishes(self):
+        for outcome in ("failure", "cancelled"):
+            with self.subTest(outcome=outcome):
+                results = self.run_dist(True, "true", outcome)
+                self.assertEqual((results["app-distribution"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_a_cancelled_run_never_publishes(self):
+        self.assertEqual(self.run_dist(True, "true", "cancelled", cancelled=True)["release-publish"], "skipped")
+
+
+class EvaluatorTests(unittest.TestCase):
+    """The simulation is only as good as the evaluator: pin it on the shapes the workflows use."""
+
+    def test_status_function_and_comparison(self):
+        needs = {"ci": {"result": "skipped", "outputs": {}}}
+        self.assertTrue(evaluate("${{ !cancelled() && (inputs.a || needs.ci.result == 'success') }}", {"a": True}, needs, False))
+        self.assertFalse(evaluate("${{ !cancelled() && (inputs.a || needs.ci.result == 'success') }}", {"a": False}, needs, False))
+        self.assertFalse(evaluate("${{ !cancelled() }}", {}, needs, True))
+
+    def test_not_equal_is_not_negation(self):
+        self.assertTrue(evaluate("${{ inputs.x != 'a' }}", {"x": "b"}, {}, False))
+
+
+class ReleaseNotesTests(unittest.TestCase):
+    base = {"title": "Dev build, not a release.", "actor": "octocat", "branch": "feat/x", "commit": "abc123", "run_url": "https://x/runs/1"}
+
+    def test_normal_notes_have_no_warning(self):
+        notes = notes_script.build_notes(ci_skipped=False, **self.base)
+        self.assertNotIn("Warning", notes)
+        self.assertTrue(notes.startswith("Dev build, not a release."))
+        self.assertIn("- Branch: `feat/x`", notes)
+        self.assertIn("- Commit: `abc123`", notes)
+        self.assertIn("- Run: https://x/runs/1", notes)
+
+    def test_skipped_ci_opens_with_a_warning_naming_who_started_the_run(self):
+        notes = notes_script.build_notes(ci_skipped=True, **self.base)
+        first = notes.splitlines()[0]
+        self.assertTrue(first.startswith("**Warning: CI was skipped for this build.**"))
+        self.assertIn("`octocat`", first)
+        self.assertNotIn("@octocat", notes)
+        self.assertIn("Dev build, not a release.", notes)
+
+    def run_main(self, ci_skipped):
+        env = {
+            "NOTES_TITLE": "Validation dev release, not a release.",
+            "NOTES_CI_SKIPPED": ci_skipped,
+            "NOTES_ACTOR": "octocat",
+            "NOTES_BRANCH": "main",
+            "NOTES_COMMIT": "abc",
+            "NOTES_RUN_URL": "https://x/runs/2",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "output"
+            with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), mock.patch("builtins.print"):
+                notes_script.main()
+            return out.read_text(encoding="utf-8")
+
+    def test_main_writes_the_notes_as_a_multiline_output(self):
+        written = self.run_main("true")
+        header, *_, delimiter_end = written.rstrip("\n").split("\n")
+        self.assertTrue(header.startswith("notes<<notes_"))
+        self.assertEqual(delimiter_end, header.removeprefix("notes<<"))
+        self.assertIn("CI was skipped", written)
+
+    def test_main_accepts_the_string_false(self):
+        self.assertNotIn("CI was skipped", self.run_main("false"))
+
+    def test_both_dev_workflows_publish_the_notes_the_action_wrote(self):
+        for name, job in (("python-module-dev-release", "dev-release"), ("app-dev-release", "release-publish")):
+            steps = {step.get("name"): step for step in load(name)["jobs"][job]["steps"]}
+            with self.subTest(workflow=name):
+                self.assertEqual(steps["release-publish"]["with"]["notes"], "${{ steps.notes.outputs.notes }}")
+                self.assertIn("dev-release-notes@", steps["dev-release-notes"]["uses"])
+
+    def test_the_warning_flag_means_ci_was_on_and_skipped(self):
+        module = {step.get("name"): step for step in load("python-module-dev-release")["jobs"]["dev-release"]["steps"]}
+        self.assertEqual(module["dev-release-notes"]["with"]["ci-skipped"], "${{ inputs.skip-ci }}")
+        app = {step.get("name"): step for step in load("app-dev-release")["jobs"]["release-publish"]["steps"]}
+        # With ci off there was no CI to skip, so no warning.
+        self.assertEqual(app["dev-release-notes"]["with"]["ci-skipped"], "${{ inputs.ci && inputs.skip-ci }}")
+
+
+class CiInputsTests(unittest.TestCase):
+    def test_off_needs_nothing(self):
+        self.assertEqual(ci_inputs_script.missing({"APP_CI": "false"}), [])
+
+    def test_on_needs_the_runner_and_the_package(self):
+        self.assertEqual(
+            ci_inputs_script.missing({"APP_CI": "true", "APP_CI_RUNS_ON": " ", "APP_CI_PACKAGE": ""}),
+            ["the runs-on input", "the package input"],
+        )
+
+    def test_on_with_both_is_fine(self):
+        self.assertEqual(ci_inputs_script.missing({"APP_CI": "true", "APP_CI_RUNS_ON": "windows-2025", "APP_CI_PACKAGE": "app"}), [])
+
+    def test_main_fails_naming_what_is_missing(self):
+        env = {"APP_CI": "true", "APP_CI_RUNS_ON": "windows-2025", "APP_CI_PACKAGE": ""}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("sys.stderr") as err, self.assertRaises(SystemExit):
+            ci_inputs_script.main()
+        self.assertIn("::error title=ci::ci needs the package input", "".join(c.args[0] for c in err.write.call_args_list))
+
+
+if __name__ == "__main__":
+    unittest.main()

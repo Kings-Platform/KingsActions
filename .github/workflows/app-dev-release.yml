@@ -58,6 +58,71 @@ on:
         required: false
         type: string
         default: ''
+      ci:
+        description: "Run the app's CI (`pyqt-app-ci`) before the build; a failing CI never builds. Off by default: callers that do not opt in behave as before. Needs `runs-on` and `package` (the dev release can skip it, see `skip-ci`)"
+        required: false
+        type: boolean
+        default: false
+      skip-ci:
+        description: "With `ci`: skip it and build the pre-release anyway, for a build that has to reach QA before its tests are ready. The release notes then start with a warning that says so and who started the run"
+        required: false
+        type: boolean
+        default: false
+      runs-on:
+        description: "ci: runner label, pinned by the caller (e.g. windows-2025)"
+        required: false
+        type: string
+        default: ''
+      package:
+        description: "ci: importable name of the app package (e.g. my_app)"
+        required: false
+        type: string
+        default: ''
+      timeout:
+        description: "ci: job timeout in minutes"
+        required: false
+        type: number
+        default: 15
+      python-version:
+        description: "ci: Python version. Empty = the one in .python-version, else 3.13"
+        required: false
+        type: string
+        default: ''
+      install:
+        description: "ci: pip install target; use '.[test]' when the project has a test extra"
+        required: false
+        type: string
+        default: '.'
+      import-exclude:
+        description: "ci: module globs the import check skips, one per line"
+        required: false
+        type: string
+        default: ''
+      smoke-tests:
+        description: "ci: smoke test folder, run on the real Qt platform. Skipped when it does not exist"
+        required: false
+        type: string
+        default: tests/smoke
+      smoke-timeout:
+        description: "ci: seconds before the smoke tests are killed and fail"
+        required: false
+        type: string
+        default: '300'
+      tests:
+        description: "ci: unit test folder (the smoke folder is left out). Skipped when it does not exist"
+        required: false
+        type: string
+        default: tests
+      ruff:
+        description: "ci: run `ruff check` on the package"
+        required: false
+        type: boolean
+        default: true
+      ruff-version:
+        description: "ci: pinned ruff version"
+        required: false
+        type: string
+        default: '0.17.7'
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
@@ -67,6 +132,10 @@ on:
         required: false
 
 permissions: {}
+
+# Delivery graph: dev-version -> ci -> app-build -> release-publish. ci is opt-in (`ci`) and
+# `skip-ci` turns it off for one run; app-build and release-publish test their ancestors by hand
+# because a skipped ci would otherwise skip them too.
 
 jobs:
   dev-version:
@@ -83,6 +152,13 @@ jobs:
           app-id: ${{ inputs.app-id }}
           signing-key: ${{ secrets.release-signing-key }}
 
+      - name: app-ci-inputs
+        uses: Kings-Platform/KingsActions/actions/app-ci-inputs@v2
+        with:
+          ci: ${{ inputs.ci }}
+          runs-on: ${{ inputs.runs-on }}
+          package: ${{ inputs.package }}
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -93,8 +169,29 @@ jobs:
         with:
           bump: ${{ inputs.bump }}
 
-  app-build:
+  ci:
     needs: dev-version
+    if: ${{ inputs.ci && !inputs.skip-ci }}
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pyqt-app-ci.yml@v2
+    with:
+      runs-on: ${{ inputs.runs-on }}
+      timeout: ${{ inputs.timeout }}
+      python-version: ${{ inputs.python-version }}
+      install: ${{ inputs.install }}
+      package: ${{ inputs.package }}
+      import-exclude: ${{ inputs.import-exclude }}
+      smoke-tests: ${{ inputs.smoke-tests }}
+      smoke-timeout: ${{ inputs.smoke-timeout }}
+      tests: ${{ inputs.tests }}
+      ruff: ${{ inputs.ruff }}
+      ruff-version: ${{ inputs.ruff-version }}
+
+  app-build:
+    needs: [dev-version, ci]
+    # !cancelled() keeps a skipped ci from skipping this job too; a failed or cancelled ci never builds.
+    if: ${{ !cancelled() && needs.dev-version.result == 'success' && (!inputs.ci || inputs.skip-ci || needs.ci.result == 'success') }}
     runs-on: windows-latest
     permissions:
       contents: read
@@ -138,6 +235,8 @@ jobs:
 
   release-publish:
     needs: [dev-version, app-build]
+    # Its ancestor ci may be skipped, and the implicit success() would skip this job with it.
+    if: ${{ !cancelled() && needs.app-build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -184,6 +283,13 @@ jobs:
           channel: dev
           signing-key: ${{ secrets.release-signing-key }}
 
+      - id: notes
+        name: dev-release-notes
+        uses: Kings-Platform/KingsActions/actions/dev-release-notes@v2
+        with:
+          title: Validation dev release, not a release.
+          ci-skipped: ${{ inputs.ci && inputs.skip-ci }}
+
       # A published pre-release (not a draft) so whoever validates can download it. The tag is
       # created on the commit that produced the build, not on the default branch tip.
       - name: release-publish
@@ -196,12 +302,7 @@ jobs:
             ${{ steps.manifest.outputs.manifest-path }}
           prerelease: 'true'
           target: ${{ github.sha }}
-          notes: |
-            Validation dev release, not a release.
-
-            - Branch: `${{ github.ref_name }}`
-            - Commit: `${{ github.sha }}`
-            - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          notes: ${{ steps.notes.outputs.notes }}
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 

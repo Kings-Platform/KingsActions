@@ -215,7 +215,25 @@ accepted (the Windows file version, the Apple `CFBundleVersion`) use the numeric
 `source` picks the base: `pyproject` (the static `project.version`), `tags` (the highest release
 tag, ignoring pre-release and suffixed tags) or `auto` (pyproject when it has a static version, the
 tags otherwise).
-Its input `bump` (`patch` by default, `minor` or `major`) picks how the next version is derived
+Its input `skip-ci` (boolean, `false` by default) skips the `ci` job and makes the pre-release anyway, for a build
+that has to reach QA before its tests are ready. The pre-release notes then **start with a warning**
+that CI was skipped and who started the run (`github.actor`), so whoever installs it knows. Without
+it, a failed or cancelled `ci` never builds. The caller can offer it as a `workflow_dispatch` input:
+
+```yaml
+# <consumer>/.github/workflows/dev-release.yml
+on:
+  workflow_dispatch:
+    inputs:
+      skip-ci:
+        description: Make the dev release without running the CI first
+        type: boolean
+        default: false
+```
+
+and pass `skip-ci: ${{ inputs.skip-ci }}` in the `with:` of the job below.
+
+`bump` (`patch` by default, `minor` or `major`) picks how the next version is derived
 from the base: `1.2.3` gives `1.2.4`, `1.3.0` or `2.0.0`. `app-dev-release` (and its alias
 `app-snapshot`) and `python-module-dev-release` take the same `bump` input. A dev release of a branch
 that will become a major, e.g. an epic, uses `bump: major` → `2.0.0-dev.N`.
@@ -285,15 +303,15 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
-    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead. See <a href="#example-windows-installer-and-signed-manifest">the example</a>.</td>
+    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead. See <a href="#example-windows-installer-and-signed-manifest">the example</a>. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> before the build, only when the version changed, and a failing CI never publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-dev-release.yml">app-dev-release</a></td>
-    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing. Same <code>installer</code> option, with a <code>dev</code> channel manifest.</td>
+    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing. Same <code>installer</code> option, with a <code>dev</code> channel manifest. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> first; <code>skip-ci</code> builds anyway and the release notes then open with a warning (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
-    <td>Old name of <code>app-dev-release</code>: same inputs and secret, calls it. Alias kept until the next major.</td>
+    <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code> and <code>skip-ci</code> included) and secret, calls it. Alias kept until the next major.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
@@ -357,7 +375,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/python-module-dev-release.yml">python-module-dev-release</a></td>
-    <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. Never published to PyPI: consumers install it from the pre-release (see <a href="#dev-release">Python modules</a>).</td>
+    <td>Runs <code>python-module-ci</code> on a manual run, then tags the commit <code>X.Y.Z-dev.&lt;run&gt;</code>, creates a GitHub pre-release, builds the package from that tag, checks its version, attaches the files and uploads them as the <code>python-dist</code> artifact. <code>skip-ci</code> makes the pre-release without the CI, with a warning at the top of its notes. Never published to PyPI: consumers install it from the pre-release (see <a href="#dev-release">Python modules</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title-recheck.yml">pr-title-recheck</a></td>
@@ -507,6 +525,14 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/installer-inputs/action.yml">installer-inputs</a></td>
     <td>Fails early when an installer release lacks the <code>app-id</code> or the signing-key secret. Used by the app workflows when <code>installer</code> is true.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/app-ci-inputs/action.yml">app-ci-inputs</a></td>
+    <td>Fails early when the app's CI is on (<code>ci: true</code>) but <code>runs-on</code> or <code>package</code> is empty. Does nothing while the CI is off.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/dev-release-notes/action.yml">dev-release-notes</a></td>
+    <td>Writes the release notes of a dev build (branch, commit, run). With <code>ci-skipped: true</code> they open with a warning that CI was skipped and who started the run (<code>github.actor</code>). Output <code>notes</code>, for <code>git/release-publish</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
@@ -869,7 +895,7 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 
 | Workflow | Caller permissions | Inputs |
 |---|---|---|
-| `app-dev-release` | `contents: write`, `actions: write` | `bump` (`patch`, `minor` or `major`) and the same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
+| `app-dev-release` | `contents: write`, `actions: write` | `bump` (`patch`, `minor` or `major`) and the same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`), plus `ci`, `skip-ci` and the CI inputs ([below](#app-ci-before-the-build)). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
 | `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
@@ -926,6 +952,82 @@ jobs:
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
 | `installer` | `false` | Ships an installer and a signed manifest instead of the bare `.exe` (see [below](#example-windows-installer-and-signed-manifest)) |
 | `app-id` | `''` | Stable GUID of the app for the installer. Required when `installer` is `true` |
+| `ci` | `false` | Runs `pyqt-app-ci` before the build, when the version changed. Cannot be skipped. Also takes the CI inputs (`runs-on` and `package` required then, [details](#app-ci-before-the-build)) |
+
+### App CI before the build
+
+`app-distribution`, `app-dev-release` and `app-snapshot` can run [`pyqt-app-ci`](#pyqt-apps) before the
+build. It is **opt-in** with `ci: true` and off by default, so a caller that does not set it behaves as
+before; turning it on by default would add a CI run (and a way to fail) to every consumer. `ci` is a job
+between the first one and the build, so the graph reads `validation` → `ci` → build → publish (the dev
+release calls its first job `dev-version`). The CI inputs keep the names, types and defaults of
+`pyqt-app-ci` (`timeout`, `python-version`, `install`, `import-exclude`, `smoke-tests`, `smoke-timeout`,
+`tests`, `ruff`, `ruff-version`); its two required ones, `runs-on` and `package`, are empty by default
+and required **when `ci` is true** (the first job fails before any build when one is missing). The runner
+is the caller's choice: use a Windows one (`windows-2025`), where Qt has its real platform.
+
+| Workflow | CI | Skipping it |
+|---|---|---|
+| `app-distribution` | Only when the version changed: with nothing to publish, no CI is spent. A failing or cancelled CI never builds or publishes | Not possible once `ci` is on |
+| `app-dev-release`, `app-snapshot` | Before the build. A failing or cancelled CI never builds | `skip-ci: true` skips the CI and builds anyway. The pre-release notes then start with a warning that CI was skipped and who started the run |
+
+`skip-ci` does nothing while `ci` is off (there was no CI to skip, so there is no warning either).
+`pyqt-app-ci` replaces an older run of the same workflow and ref only on a pull request, so on `main` a
+merge's CI finishes; GitHub still drops a run that is *pending* behind two newer ones.
+
+```yaml
+# <consumer>/.github/workflows/dev-release.yml
+on:
+  workflow_dispatch:
+    inputs:
+      skip-ci:
+        description: Build the dev release without running the CI first
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  dev-release:
+    permissions:
+      contents: write
+      actions: write
+    uses: Kings-Platform/KingsActions/.github/workflows/app-dev-release.yml@v2
+    with:
+      tag-prefix: v
+      plugins: pyqt6
+      ci: true
+      skip-ci: ${{ inputs.skip-ci }}
+      runs-on: windows-2025
+      package: my_app
+      install: .[test]
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+```yaml
+# <consumer>/.github/workflows/release.yml (the official version: no skip option)
+jobs:
+  release:
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v2
+    with:
+      tag-prefix: v
+      plugins: pyqt6
+      ci: true
+      runs-on: windows-2025
+      package: my_app
+      install: .[test]
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+The `ci` job's permissions are `contents: read`; the caller's are the same or wider, so nothing else
+changes. A job after a skipped `ci` would be skipped too by GitHub's implicit `success()`, so every job
+after `ci` tests its ancestors with `!cancelled()` instead (as in `plugin-release`'s `deploy`).
 
 ### Example: Windows installer
 
@@ -1084,6 +1186,7 @@ cancels a release in flight; where the group sits differs:
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
 | `python-module-dev-release` | none: a manual run, and the run number keeps each pre-release unique | n/a |
+| `app-dev-release` | none: a manual run, same reason | n/a |
 
 The `release` and `deploy` groups also set `queue: max`, so consecutive runs wait in order instead of a
 pending one being replaced. actionlint 1.7.12 rejects the key, so `.github/actionlint.yaml` ignores
@@ -1105,8 +1208,10 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `main` (this repo) | `ci` ([`pr`](.github/workflows/pr.yml)) → `release` → `deploy` (`major-tag-move`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
-| `python-module-dev-release` | `ci` → `dev-release` (tag, pre-release, package); no PyPI deploy |
-| `publish-release`, `app-distribution`, `app-dev-release`, `pr-release` | Not on the standard yet: they are the app flow (check, build and publish in one job, or a release branch), a separate decision |
+| `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
+| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
+| `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `release-publish`. Same caveat |
+| `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
 
 The nested `ci` call runs on the same commit and counts toward the caller's check names
 (`release / ci / ...`). GitHub allows up to ten levels of nested reusable workflows, and a nested
@@ -1446,6 +1551,8 @@ jobs:
     permissions:
       contents: write
     # with: the same as python-module-release (tag-prefix, working-directory, ruff, qt, ...)
+    with:
+      skip-ci: ${{ inputs.skip-ci }}
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
