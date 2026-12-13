@@ -30,5 +30,21 @@ Name: "{autoprograms}\@@APP_NAME@@"; Filename: "{app}\@@EXE_NAME@@"
 @@DESKTOP_ICON@@
 [Run]
 ; Silent installs relaunch the app (in-place updates); interactive ones offer it on the last page.
-Filename: "{app}\@@EXE_NAME@@"; Flags: nowait skipifnotsilent
+Filename: "{app}\@@EXE_NAME@@"; @@RELAUNCH_PARAMS@@Flags: nowait skipifnotsilent
 Filename: "{app}\@@EXE_NAME@@"; Description: "Launch @@APP_LABEL@@"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// A silent install launched by the running app starts while it is still exiting. AppMutex alone
+// aborts under /SUPPRESSMSGBOXES instead of waiting, so wait here until the app releases it.
+function InitializeSetup(): Boolean;
+var
+  Tries: Integer;
+begin
+  Tries := 0;
+  while CheckForMutexes('@@MUTEX_CODE@@') and (Tries < @@WAIT_TRIES@@) do
+  begin
+    Sleep(100);
+    Tries := Tries + 1;
+  end;
+  Result := True;
+end;

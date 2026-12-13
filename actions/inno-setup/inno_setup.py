@@ -65,6 +65,8 @@ def render_iss(
     output_dir: str,
     icon: str = "",
     desktop_icon: bool = True,
+    mutex_wait_seconds: int = 15,
+    relaunch_args: str = "--relaunched",
     template: str | None = None,
 ) -> tuple[str, str]:
     """Returns (.iss text, installer file name)."""
@@ -74,6 +76,10 @@ def render_iss(
     for label, value in (("output-dir", output_dir), ("icon", icon)):
         if "{" in value:
             fail(f"'{label}' must not contain '{{': Inno Setup does not expand it in this value.")
+    if mutex_wait_seconds < 0:
+        fail("'mutex-wait-seconds' must be a non-negative number of seconds.")
+    if INVALID_VALUE_CHARS.search(relaunch_args):
+        fail("'relaunch-args' must not contain double quotes or control characters.")
     base = f"{safe_file_name(app_name)}-{safe_file_name(version)}-setup"
     values = {
         "SETUP_ICON": f'SetupIconFile="{icon}"\n' if icon else "",
@@ -86,6 +92,10 @@ def render_iss(
         "VERSION": escape(version),
         "PUBLISHER": escape(publisher),
         "MUTEX": escape(f"{app_name}Mutex"),
+        # Pascal string literal: a quote is doubled; braces are not constants in [Code].
+        "MUTEX_CODE": f"{app_name}Mutex".replace("'", "''"),
+        "WAIT_TRIES": str(mutex_wait_seconds * 10),
+        "RELAUNCH_PARAMS": f'Parameters: "{escape(relaunch_args)}"; ' if relaunch_args else "",
         "EXE_NAME": escape(exe_name),
         "DIST_PATH": escape(dist_path),
         "OUTPUT_DIR": output_dir,
@@ -141,6 +151,13 @@ def iscc_command(iscc: Path, iss: Path) -> list[str]:
     return [str(iscc), "/Qp", str(iss)]
 
 
+def parse_seconds(value: str) -> int:
+    try:
+        return int(value.strip() or "15")
+    except ValueError:
+        fail(f"'mutex-wait-seconds' must be a whole number, got '{value}'.")
+
+
 def parse_bool(value: str) -> bool:
     return value.strip().lower() not in ("false", "0", "no", "off")
 
@@ -174,6 +191,8 @@ def main() -> None:
         output_dir=str(output_dir),
         icon=str(Path(icon).resolve()) if icon else "",
         desktop_icon=parse_bool(env.get("INNO_DESKTOP_ICON") or "true"),
+        mutex_wait_seconds=parse_seconds(env.get("INNO_MUTEX_WAIT_SECONDS", "")),
+        relaunch_args=env.get("INNO_RELAUNCH_ARGS", "--relaunched").strip(),
     )
     iss = output_dir / "installer.iss"
     # Inno Setup reads a BOM-less file as the ANSI code page: the BOM keeps non-ASCII names intact.

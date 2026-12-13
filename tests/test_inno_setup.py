@@ -49,6 +49,35 @@ class RenderIssTests(unittest.TestCase):
         self.assertIn('Flags: nowait skipifnotsilent', text)
         self.assertIn('Flags: nowait postinstall skipifsilent', text)
 
+    def test_code_section_waits_for_the_mutex(self):
+        text = render()
+        self.assertIn("[Code]", text)
+        self.assertIn("function InitializeSetup(): Boolean;", text)
+        self.assertIn("CheckForMutexes('DemoMutex') and (Tries < 150)", text)
+        self.assertIn('AppMutex="DemoMutex"', text)
+
+    def test_mutex_wait_seconds_sets_the_poll_count(self):
+        self.assertIn("(Tries < 300)", render(mutex_wait_seconds=30))
+        self.assertIn("(Tries < 0)", render(mutex_wait_seconds=0))
+        self.fails(mutex_wait_seconds=-1)
+
+    def test_mutex_name_is_a_pascal_literal_in_code(self):
+        text = render(app_name="Bob's {App}")
+        self.assertIn("CheckForMutexes('Bob''s {App}Mutex')", text)
+        self.assertIn('AppMutex="Bob\'s {{App}Mutex"', text)
+
+    def test_silent_run_passes_the_relaunch_args(self):
+        text = render()
+        self.assertIn('Filename: "{app}\\Demo.exe"; Parameters: "--relaunched"; Flags: nowait skipifnotsilent', text)
+        self.assertIn('Filename: "{app}\\Demo.exe"; Description: "Launch Demo"; Flags: nowait postinstall skipifsilent', text)
+        self.assertIn('Parameters: "--updated {{x}"', render(relaunch_args="--updated {x}"))
+
+    def test_empty_relaunch_args_drop_the_parameters(self):
+        text = render(relaunch_args="")
+        self.assertNotIn("Parameters:", text)
+        self.assertIn('Filename: "{app}\\Demo.exe"; Flags: nowait skipifnotsilent', text)
+        self.fails(relaunch_args='--a "b"')
+
     def test_desktop_icon_on_adds_task_and_shortcut(self):
         text = render()
         self.assertIn("[Tasks]", text)
@@ -142,6 +171,12 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(inno.choco_command("6.4.3", force=True)[-1], "--force")
         self.assertIn(3010, inno.CHOCO_OK_CODES)
         self.assertIn(1641, inno.CHOCO_OK_CODES)
+
+    def test_parse_seconds(self):
+        self.assertEqual(inno.parse_seconds(""), 15)
+        self.assertEqual(inno.parse_seconds(" 30 "), 30)
+        with self.assertRaises(SystemExit):
+            inno.parse_seconds("soon")
 
     def test_parse_bool(self):
         self.assertTrue(inno.parse_bool("true"))
