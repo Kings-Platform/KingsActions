@@ -7,6 +7,8 @@
   "MD033": false,
   // A page may start with front matter, a badge or a comment instead of a heading.
   "MD041": false,
+  // Compact `|---|` tables are the house style; column alignment is noise in diffs.
+  "MD060": false,
   // The same heading under different parents (e.g. "Example") is fine.
   "MD024": { "siblings_only": true }
 }
