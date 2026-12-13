@@ -48,9 +48,22 @@ on:
         required: false
         type: boolean
         default: false
+      installer:
+        description: "true to ship a per-user Windows installer: builds standalone, packages it with Inno Setup, zips it and publishes the zip plus a signed latest.json next to it. Needs app-id and the release-signing-key secret"
+        required: false
+        type: boolean
+        default: false
+      app-id:
+        description: "Stable GUID that identifies the app to the installer (the same in every release). Required when installer is true"
+        required: false
+        type: string
+        default: ''
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
+      release-signing-key:
+        description: "Ed25519 private key (PEM or base64 of the raw 32 bytes) that signs latest.json. Required when installer is true"
         required: false
 
 permissions: {}
@@ -64,6 +77,13 @@ jobs:
       changed: ${{ steps.check.outputs.changed }}
       version: ${{ steps.check.outputs.version }}
     steps:
+      - name: installer-inputs
+        if: inputs.installer
+        run: test -n "$APP_ID" -a -n "$SIGNING_KEY" || { echo "::error title=installer::installer needs the app-id input and the release-signing-key secret"; exit 1; }
+        env:
+          APP_ID: ${{ inputs.app-id }}
+          SIGNING_KEY: ${{ secrets.release-signing-key }}
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -96,6 +116,7 @@ jobs:
         name: app-build
         uses: Kings-Platform/KingsActions/actions/app-build@v2
         with:
+          mode: ${{ inputs.installer && 'standalone' || 'onefile' }}
           clear-cache: ${{ inputs.clear-cache }}
           build-args: ${{ inputs.build-args }}
           plugins: ${{ inputs.plugins }}
@@ -104,10 +125,21 @@ jobs:
           include-package-data: ${{ inputs.include-package-data }}
           extra-args: ${{ inputs.extra-args }}
 
+      - id: installer
+        name: inno-setup
+        if: inputs.installer
+        uses: Kings-Platform/KingsActions/actions/inno-setup@v2
+        with:
+          dist-path: ${{ steps.build.outputs.dist-path }}
+          app-name: ${{ steps.build.outputs.app-name }}
+          version: ${{ needs.validation.outputs.version }}
+          publisher: ${{ steps.build.outputs.company }}
+          app-id: ${{ inputs.app-id }}
+
       - uses: actions/upload-artifact@v7
         with:
           name: exe
-          path: ${{ steps.build.outputs.exe-path }}
+          path: ${{ steps.installer.outputs.installer-path || steps.build.outputs.exe-path }}
 
   release-publish:
     needs: [validation, app-distribution]
@@ -134,11 +166,31 @@ jobs:
           name: exe
           path: dist
 
+      # The installer is named after the app and the release so the zip a user downloads says what it is.
+      - name: rename-installer
+        if: inputs.installer
+        run: mv dist/*-setup.exe "dist/$APP_NAME $APP_VERSION.exe"
+        env:
+          APP_NAME: ${{ needs.app-distribution.outputs.app-name }}
+          APP_VERSION: ${{ needs.validation.outputs.version }}
+
       - id: zip
         name: to-zip
         uses: Kings-Platform/KingsActions/actions/to-zip@v2
         with:
-          path: dist/${{ needs.app-distribution.outputs.app-name }}.exe
+          path: ${{ inputs.installer && format('dist/{0} {1}.exe', needs.app-distribution.outputs.app-name, needs.validation.outputs.version) || format('dist/{0}.exe', needs.app-distribution.outputs.app-name) }}
+
+      # {file} becomes the name GitHub gives the uploaded asset (spaces turn into dots).
+      - id: manifest
+        name: release-manifest
+        if: inputs.installer
+        uses: Kings-Platform/KingsActions/actions/release-manifest@v2
+        with:
+          asset-path: ${{ steps.zip.outputs.zip-path }}
+          version: ${{ needs.validation.outputs.version }}
+          asset-url: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ inputs.tag-prefix }}${{ needs.validation.outputs.version }}/{file}
+          channel: stable
+          signing-key: ${{ secrets.release-signing-key }}
 
       - name: release-publish
         uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
@@ -146,7 +198,9 @@ jobs:
           version: ${{ needs.validation.outputs.version }}
           tag-prefix: ${{ inputs.tag-prefix }}
           target: ${{ github.sha }}
-          asset-path: ${{ steps.zip.outputs.zip-path }}
+          asset-path: |
+            ${{ steps.zip.outputs.zip-path }}
+            ${{ steps.manifest.outputs.manifest-path }}
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 

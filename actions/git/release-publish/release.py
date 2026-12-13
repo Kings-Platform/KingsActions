@@ -42,10 +42,15 @@ def current_notes(tag: str) -> str:
     return json.loads(result.stdout).get("body") or ""
 
 
+def asset_list(value: str) -> list[str]:
+    """One path per line; a single path (the original form) is a list of one."""
+    return [line.strip() for line in value.splitlines() if line.strip()]
+
+
 def main() -> None:
     env = os.environ
     tag = env.get("RELEASE_TAG_PREFIX", "") + env["RELEASE_VERSION"] + env.get("RELEASE_TAG_SUFFIX", "")
-    asset_path = env.get("RELEASE_ASSET_PATH", "")
+    assets = asset_list(env.get("RELEASE_ASSET_PATH", ""))
     draft = env.get("RELEASE_DRAFT", "").lower() == "true"
     prerelease = env.get("RELEASE_PRERELEASE", "").lower() == "true"
     target = env.get("RELEASE_TARGET", "")
@@ -67,10 +72,10 @@ def main() -> None:
         else:
             print("No PR found for this commit; notes stay empty.")
 
-    if asset_path:
-        print(f"Uploading {asset_path} to release {tag}...")
-        gh("release", "upload", tag, asset_path, "--clobber")
-        print(f"Asset uploaded to release {tag}.")
+    if assets:
+        print(f"Uploading {', '.join(assets)} to release {tag}...")
+        gh("release", "upload", tag, *assets, "--clobber")
+        print(f"Asset(s) uploaded to release {tag}.")
     else:
         print("No asset given; release has no attached file.")
 

@@ -50,9 +50,22 @@ on:
         required: false
         type: boolean
         default: false
+      installer:
+        description: "true to ship a per-user Windows installer: builds standalone, packages it with Inno Setup, zips it and publishes the zip plus a signed latest.json next to it. Needs app-id and the release-signing-key secret"
+        required: false
+        type: boolean
+        default: false
+      app-id:
+        description: "Stable GUID that identifies the app to the installer (the same in every release). Required when installer is true"
+        required: false
+        type: string
+        default: ''
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
+        required: false
+      release-signing-key:
+        description: "Ed25519 private key (PEM or base64 of the raw 32 bytes) that signs latest.json. Required when installer is true"
         required: false
 
 permissions: {}
@@ -73,5 +86,8 @@ jobs:
       include-package-data: ${{ inputs.include-package-data }}
       extra-args: ${{ inputs.extra-args }}
       clear-cache: ${{ inputs.clear-cache }}
+      installer: ${{ inputs.installer }}
+      app-id: ${{ inputs.app-id }}
     secrets:
       actions-bot-private-key: ${{ secrets.actions-bot-private-key }}
+      release-signing-key: ${{ secrets.release-signing-key }}

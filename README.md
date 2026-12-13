@@ -278,11 +278,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
-    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs.</td>
+    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead. See <a href="#example-windows-installer-and-signed-manifest">the example</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-dev-release.yml">app-dev-release</a></td>
-    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing.</td>
+    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing. Same <code>installer</code> option, with a <code>dev</code> channel manifest.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
@@ -447,7 +447,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
-    <td>Creates or reuses a release, fills its notes and uploads an optional asset. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
+    <td>Creates or reuses a release, fills its notes and uploads optional assets (one path per line). Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
@@ -468,6 +468,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/inno-setup/action.yml">inno-setup</a></td>
     <td>Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6 (no admin rights, in-place upgrades by <code>app-id</code>, Start menu and optional desktop shortcut, uninstaller in Apps &amp; features). Installs Inno Setup when missing. The app must hold the mutex <code>&lt;app-name&gt;Mutex</code>. Output <code>installer-path</code>. See <a href="#example-windows-installer">Example: Windows installer</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/release-manifest/action.yml">release-manifest</a></td>
+    <td>Writes <code>latest.json</code> for a release asset: version, channel, URL, sha256, size, time, notes and an Ed25519 signature over the canonical JSON of the other fields. Signs with <code>openssl</code>; the key comes from a secret. Output <code>manifest-path</code>. See <a href="#example-windows-installer-and-signed-manifest">Example: Windows installer and signed manifest</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
@@ -801,6 +805,8 @@ jobs:
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
 | `extra-args` | `''` | Extra Nuitka arguments, POSIX shell-quoted on every OS: quote values with spaces and use forward slashes in paths |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
+| `installer` | `false` | Ships an installer and a signed manifest instead of the bare `.exe` (see [below](#example-windows-installer-and-signed-manifest)) |
+| `app-id` | `''` | Stable GUID of the app for the installer. Required when `installer` is `true` |
 
 ### Example: Windows installer
 
@@ -839,6 +845,80 @@ install (`/SILENT`) relaunches the app afterwards; an interactive one offers to 
 The installer closes the running app before an upgrade through `CloseApplications` and
 `AppMutex=<app-name>Mutex`: the app must create a mutex with that name at startup, otherwise the
 installer cannot tell it is running. Output: `installer-path`.
+
+### Example: Windows installer and signed manifest
+
+`app-distribution`, `app-dev-release` (and its alias `app-snapshot`) take `installer: true`. The
+default `false` keeps today's behaviour. With it, the workflow:
+
+1. builds with Nuitka `mode: standalone` and packages the folder with `inno-setup` (publisher is the
+   entry module's `__company__`, `app-id` is the input);
+2. zips the installer as `<app-name> <version>.zip`;
+3. writes `latest.json` with `release-manifest`;
+4. publishes both files as assets of the release.
+
+```yaml
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v2
+    with:
+      installer: true
+      app-id: A1B2C3D4-0000-4000-8000-000000000000
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+      release-signing-key: ${{ secrets.RELEASE_SIGNING_KEY }}
+```
+
+`app-id` and the secret `release-signing-key` are required when `installer` is `true`; the
+workflow fails in its first job otherwise. `app-distribution` writes the `stable` channel manifest.
+`app-dev-release` writes a `dev` one and attaches it to the pre-release only: GitHub's `latest`
+release ignores pre-releases, so `releases/latest/download/latest.json` keeps serving the stable
+manifest.
+
+`latest.json`:
+
+```json
+{
+  "version": "1.2.3",
+  "channel": "stable",
+  "url": "https://github.com/<owner>/<repo>/releases/download/v1.2.3/My.App.1.2.3.zip",
+  "sha256": "<hex>",
+  "size": 12345678,
+  "published_at": "2026-01-02T03:04:05Z",
+  "notes": "",
+  "signature": "<base64>"
+}
+```
+
+**Signature rule (what the app verifies).** `signature` is the base64 of the Ed25519 signature
+over the UTF-8 bytes of the canonical JSON of **all the other fields**: the object without
+`signature`, keys sorted, no spaces (`separators=(",", ":")`), non-ASCII characters written as is
+(`ensure_ascii=False`). In Python:
+
+```python
+fields = {k: v for k, v in manifest.items() if k != "signature"}
+message = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+public_key.verify(base64.b64decode(manifest["signature"]), message)  # cryptography Ed25519PublicKey
+```
+
+The app embeds the public key; after verifying, it compares the downloaded asset with `sha256`
+and `size`.
+
+`release-manifest` inputs:
+
+| Input | Default | What it does |
+|---|---|---|
+| `asset-path` | required | The zip: hashed for `sha256` and `size`. `latest.json` is written next to it |
+| `version` | required | Release version |
+| `asset-url` | required | Public download URL of the asset. `{file}` stands for the asset name as GitHub serves it (spaces become dots) |
+| `channel` | `stable` | Update channel |
+| `notes` | `''` | Notes shown by the app |
+| `signing-key` | required | Ed25519 private key, PEM or base64 of the raw 32-byte seed. Pass it from a secret |
+
+The key goes through a `0600` temp file to `openssl pkeyutl -sign -rawin` (OpenSSL 3+, on every
+GitHub-hosted runner): no `pip install`, so no network or extra dependency in the signing step. A
+missing or invalid key fails with `::error title=release-manifest::`. Generate a key with
+`openssl genpkey -algorithm ed25519`; the public key is `openssl pkey -in key.pem -pubout`.
 
 </br>
 

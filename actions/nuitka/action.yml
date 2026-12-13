@@ -50,6 +50,9 @@ outputs:
   app-name:
     description: App name (from __app_name__ in the entry module)
     value: ${{ steps.run.outputs.app-name }}
+  company:
+    description: Company name (from __company__ in the entry module), the publisher of the installer
+    value: ${{ steps.run.outputs.company }}
   exe-path:
     description: Path of the generated .exe (inside the folder in standalone mode)
     value: ${{ steps.run.outputs.exe-path }}

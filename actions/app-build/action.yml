@@ -50,6 +50,9 @@ outputs:
   dist-path:
     description: Folder with the build (standalone), or the folder that holds the .exe (onefile)
     value: ${{ steps.dist.outputs.dist-path }}
+  company:
+    description: Company name (from __company__ in the entry module)
+    value: ${{ steps.dist.outputs.company }}
   exe-path:
     description: Path of the generated .exe
     value: ${{ steps.dist.outputs.exe-path }}

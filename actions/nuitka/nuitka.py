@@ -144,6 +144,7 @@ def main() -> None:
     if github_output:
         with open(github_output, "a", encoding="utf-8") as f:
             f.write(f"app-name={app_name}\n")
+            f.write(f"company={module.__company__}\n")
             f.write(f"exe-path={exe_path}\n")
             f.write(f"dist-path={dist_path}\n")
 
