@@ -83,6 +83,13 @@ def locate_dist(output_dir: Path, entry: str, app_name: str, mode: str) -> tuple
     if mode == "onefile":
         return output_dir, output_dir / f"{app_name}.exe"
     built = output_dir / f"{entry}.dist"
+    if not built.is_dir():
+        print(
+            f"::error title=nuitka::standalone build folder not found: expected {built}. "
+            "Check that 'extra-args' does not change the output (--output-dir, --onefile, --standalone).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     final = output_dir / app_name
     if final.exists():
         shutil.rmtree(final)

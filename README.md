@@ -466,6 +466,10 @@ consumer, never directly in a production repo.
     <td>Builds the <code>.exe</code> with Nuitka from the entry module metadata (<code>__app_name__</code>, <code>__version__</code>, ...). Plugins, console mode, data and extra arguments are inputs. <code>mode</code>: <code>onefile</code> (default) or <code>standalone</code> (folder <code>dist/&lt;app-name&gt;</code> with <code>&lt;app-name&gt;.exe</code> inside). Outputs <code>exe-path</code>, <code>dist-path</code>, <code>app-name</code>.</td>
   </tr>
   <tr>
+    <td><a href="actions/inno-setup/action.yml">inno-setup</a></td>
+    <td>Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6 (no admin rights, in-place upgrades by <code>app-id</code>, Start menu and optional desktop shortcut, uninstaller in Apps &amp; features). Installs Inno Setup when missing. The app must hold the mutex <code>&lt;app-name&gt;Mutex</code>. Output <code>installer-path</code>. See <a href="#example-windows-installer">Example: Windows installer</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/snapshot-report/action.yml">snapshot-report</a></td>
     <td>Works on the UI snapshot report: <code>classify</code> (outputs and step summary), <code>verify</code> (every story is <code>same</code>), <code>publish</code> (images to the orphan branch <code>snapshots-preview</code> and the sticky PR comment, optional label), <code>guard</code> (may the accept flow run?) and <code>accepted</code> (closes the comment). See <a href="#ui-snapshot-tests">UI snapshot tests</a>.</td>
   </tr>
@@ -797,6 +801,44 @@ jobs:
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
 | `extra-args` | `''` | Extra Nuitka arguments, POSIX shell-quoted on every OS: quote values with spaces and use forward slashes in paths |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
+
+### Example: Windows installer
+
+`inno-setup` turns the standalone folder from `nuitka` into a per-user installer: no admin rights,
+installed under `%LOCALAPPDATA%\Programs\<app-name>`, registered in Apps & features. A silent
+install (`/SILENT`) relaunches the app afterwards; an interactive one offers to launch it.
+
+```yaml
+- id: nuitka
+  uses: Kings-Platform/KingsActions/actions/nuitka@v2
+  with:
+    mode: standalone
+
+- id: installer
+  uses: Kings-Platform/KingsActions/actions/inno-setup@v2
+  with:
+    dist-path: ${{ steps.nuitka.outputs.dist-path }}
+    app-name: My App
+    version: 1.2.3
+    publisher: Acme
+    app-id: A1B2C3D4-0000-4000-8000-000000000000
+    icon: assets/icon.ico
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `dist-path` | required | Folder to package |
+| `app-name`, `version`, `publisher` | required | Shown by the installer and in Apps & features |
+| `app-id` | required | Stable GUID, the same in every release: it is what makes a new installer upgrade the old one in place |
+| `exe-name` | `<app-name>.exe` | Main executable inside the folder |
+| `icon` | `''` | `.ico` of the installer |
+| `output-dir` | `dist/installer` | Where the installer is written |
+| `desktop-icon` | `true` | Offers a desktop shortcut |
+| `inno-version` | `''` | Inno Setup version to install when missing (empty = latest) |
+
+The installer closes the running app before an upgrade through `CloseApplications` and
+`AppMutex=<app-name>Mutex`: the app must create a mutex with that name at startup, otherwise the
+installer cannot tell it is running. Output: `installer-path`.
 
 </br>
 

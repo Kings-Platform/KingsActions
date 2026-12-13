@@ -39,7 +39,7 @@ inputs:
     required: false
     default: ''
   extra-args:
-    description: "Extra Nuitka arguments, POSIX shell-quoted (quote values with spaces, use forward slashes in paths), appended before the entry module. Empty = none"
+    description: "Extra Nuitka arguments, POSIX shell-quoted (quote values with spaces, use forward slashes in paths), appended before the entry module. Must not contain --onefile or --standalone (the 'mode' input sets it). Empty = none"
     required: false
     default: ''
 
