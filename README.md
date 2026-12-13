@@ -467,7 +467,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/inno-setup/action.yml">inno-setup</a></td>
-    <td>Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6 (no admin rights, in-place upgrades by <code>app-id</code>, Start menu and optional desktop shortcut, uninstaller in Apps &amp; features). Installs Inno Setup when missing. The app must hold the mutex <code>&lt;app-name&gt;Mutex</code>. Output <code>installer-path</code>. See <a href="#example-windows-installer">Example: Windows installer</a>.</td>
+    <td>Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6 (no admin rights, in-place upgrades by <code>app-id</code>, Start menu and optional desktop shortcut, uninstaller in Apps &amp; features). Installs Inno Setup when missing. The app must hold the mutex <code>&lt;app-name&gt;Mutex</code>; silent updates wait for it. Output <code>installer-path</code>. See <a href="#example-windows-installer">Example: Windows installer</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/release-manifest/action.yml">release-manifest</a></td>
@@ -844,11 +844,27 @@ install (`/SILENT`) relaunches the app afterwards; an interactive one offers to 
 | `icon` | `''` | `.ico` of the installer |
 | `output-dir` | `dist/installer` | Where the installer is written |
 | `desktop-icon` | `true` | Offers a desktop shortcut |
+| `mutex-wait-seconds` | `15` | How long a silent install waits for the running app to release its mutex |
+| `relaunch-args` | `--relaunched` | Arguments of the relaunch after a silent install (empty = none) |
 | `inno-version` | `''` | Inno Setup version to install when missing (empty = latest) |
 
-The installer closes the running app before an upgrade through `CloseApplications` and
-`AppMutex=<app-name>Mutex`: the app must create a mutex with that name at startup, otherwise the
-installer cannot tell it is running. Output: `installer-path`.
+Output: `installer-path`.
+
+**What the app must do for in-place updates.** `AppMutex=<app-name>Mutex` alone is not enough:
+under `/SUPPRESSMSGBOXES` Setup aborts when it finds the app running instead of waiting. The
+installer therefore has a `[Code]` `InitializeSetup` that polls the mutex for `mutex-wait-seconds`,
+and the app has to cooperate:
+
+1. At startup, create the mutex `<app-name>Mutex` with `CreateMutexW` and keep it for the life of
+   the process.
+2. To update, launch the downloaded installer with
+   `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=<file>` through
+   `CreateProcess` (not ShellExecute) with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Try
+   `CREATE_BREAKAWAY_FROM_JOB` first and repeat without it on `OSError` (it is denied inside some
+   job objects).
+3. Remove the `Zone.Identifier` stream (`path + ":Zone.Identifier"`, ignoring "not found") before
+   launching, then quit right away. Setup waits for the mutex, installs and relaunches the app with
+   `relaunch-args`.
 
 ### Example: Windows installer and signed manifest
 

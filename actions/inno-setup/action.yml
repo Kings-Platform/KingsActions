@@ -3,7 +3,7 @@ description: >
   Packages a Nuitka standalone folder into a per-user Windows installer with Inno Setup 6
   (no admin rights, installs under %LOCALAPPDATA%\Programs, registered in Apps & features).
   Installs Inno Setup when missing. Needs a Windows runner. The app must hold a named mutex
-  "<app-name>Mutex" so the installer can detect and close it during an upgrade.
+  "<app-name>Mutex" so the installer can detect it during an upgrade; silent updates wait for it.
 
 inputs:
   dist-path:
@@ -39,6 +39,16 @@ inputs:
     description: "'true' offers a desktop shortcut, 'false' creates only the Start menu one"
     required: false
     default: 'true'
+  mutex-wait-seconds:
+    description: >
+      Seconds a silent install waits for the running app to release its mutex before going on
+      (the app is usually still exiting when it launches its own updater)
+    required: false
+    default: '15'
+  relaunch-args:
+    description: "Arguments the silent install passes when it relaunches the app. Empty = none"
+    required: false
+    default: '--relaunched'
   inno-version:
     description: "Inno Setup version to install when it is missing (e.g. '6.4.3'). Empty = latest"
     required: false
@@ -67,4 +77,6 @@ runs:
         INNO_ICON: ${{ inputs.icon }}
         INNO_OUTPUT_DIR: ${{ inputs.output-dir }}
         INNO_DESKTOP_ICON: ${{ inputs.desktop-icon }}
+        INNO_MUTEX_WAIT_SECONDS: ${{ inputs.mutex-wait-seconds }}
+        INNO_RELAUNCH_ARGS: ${{ inputs.relaunch-args }}
         INNO_INNO_VERSION: ${{ inputs.inno-version }}
