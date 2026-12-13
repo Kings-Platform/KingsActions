@@ -47,7 +47,8 @@ def main() -> None:
     if not root.is_dir():
         fail(f"working-directory '{root}' does not exist")
 
-    env = {**os.environ, **parse_env(os.environ.get("EXTRA_ENV", ""))}
+    # PYTHONUTF8: on Windows a Python build would otherwise read and print in the system code page.
+    env = {"PYTHONUTF8": "1", **os.environ, **parse_env(os.environ.get("EXTRA_ENV", ""))}
     if os.environ.get("QT", "false") == "true":
         env["QT_QPA_PLATFORM"] = "offscreen"
 

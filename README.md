@@ -1419,6 +1419,10 @@ The build command's exit code is the verdict: a generator that exits non-zero on
 warning fails the job (and the PR). The check that `site-dir` exists and is not empty catches a command
 that exits `0` without building.
 
+The build runs on Linux by default. `runs-on` picks another runner, for a generator that draws images whose
+fonts must match others already made there (e.g. `windows-2025`); on Windows the command runs in `cmd`.
+The check and the deploy of `site-publish` stay on Linux.
+
 ### Texts from the wiki
 
 With `wiki: true` the build clones `<repository>.wiki.git` and exports the folder in the variable
@@ -1456,6 +1460,7 @@ jobs:
       wiki: true
       # env: |                   # extra environment, one KEY=value per line
       #   SOME_FLAG=1
+      # runs-on: windows-2025
       # python-version: '3.13'
       # working-directory: .
       # artifact-name: site      # retention-days: '3'
