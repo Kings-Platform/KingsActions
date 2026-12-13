@@ -43,6 +43,10 @@ composite actions and reusable workflows, written once and consumed by tag.
 
 ## Structure
 
+> [!NOTE]
+> When each workflow runs in a repository (pre-merge, `develop`/epic, `main`, dev version):
+> [the four flows](.github/workflows/README.md).
+
 | Path | What it is |
 |---|---|
 | `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `main.yml` (release), `pr-title-check.yml` and `validate.yml` are this repo's own CI, not for consumers |
@@ -971,6 +975,10 @@ missing or invalid key fails with `::error title=release-manifest::`. Generate a
 ---
 
 ## Delivery graph standard
+
+> [!NOTE]
+> This is the detail of flows 3 and 4 of [the four flows](.github/workflows/README.md), the standard every
+> repository follows.
 
 Every workflow that delivers on a push to `main` shows the same boxes, in this order:
 `ci` → `release` → `deploy`.
