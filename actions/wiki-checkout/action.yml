@@ -1,0 +1,56 @@
+name: wiki-checkout
+description: >
+  Clones a repository's GitHub wiki and exports the folder in an environment variable, for builds that
+  read their texts from the wiki. With `pr-number`, the wiki branch `<branch-prefix><pr-number>` is used
+  when it exists (a PR's unpublished texts), else the published default branch. Fails with a clear
+  error when the wiki cannot be cloned. Run it without a checkout; it needs only git and `python3`.
+
+inputs:
+  pr-number:
+    description: Pull request number whose wiki branch is preferred. Empty = the published branch. Defaults to the number of the pull request that triggered the run
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  repository:
+    description: Repository whose wiki is cloned, as owner/name
+    required: false
+    default: ${{ github.repository }}
+  branch-prefix:
+    description: Prefix of the wiki branch; the branch is the prefix followed by the PR number
+    required: false
+    default: 'pr-'
+  env-name:
+    description: Name of the environment variable that receives the folder path, for the later steps of the job
+    required: false
+    default: DOCS_WIKI
+  destination:
+    description: Folder to clone into. Must not exist or must be empty
+    required: false
+    default: ${{ runner.temp }}/wiki
+  token:
+    description: Token that can read the wiki; needed for a private repository. Never printed
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  path:
+    description: Absolute path of the cloned wiki
+    value: ${{ steps.clone.outputs.path }}
+  branch:
+    description: The wiki branch that was used when the PR's own branch exists, empty for the published branch
+    value: ${{ steps.clone.outputs.branch }}
+
+runs:
+  using: composite
+  steps:
+    - id: clone
+      name: Clone the wiki
+      run: python3 "${{ github.action_path }}"/wiki_checkout.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        REPOSITORY: ${{ inputs.repository }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        ENV_NAME: ${{ inputs.env-name }}
+        DESTINATION: ${{ inputs.destination }}
+        WIKI_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}

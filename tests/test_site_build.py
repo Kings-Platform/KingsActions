@@ -1,0 +1,136 @@
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from loader import load
+
+build = load("site-build/site_build.py")
+
+
+class ParseEnvTests(unittest.TestCase):
+    def test_key_value_lines_with_comments_and_blanks(self):
+        text = "A=1\n\n# note\n  B = two words \nC=a=b\nD="
+        self.assertEqual(build.parse_env(text), {"A": "1", "B": " two words", "C": "a=b", "D": ""})
+
+    def test_a_line_without_equals_or_with_a_bad_name_is_an_error(self):
+        for text in ("JUST_A_NAME", "1BAD=x", "A B=x"):
+            with self.subTest(text=text), redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+                build.parse_env(text)
+            self.assertIn("::error", out.getvalue())
+
+
+class SiteBuildTests(unittest.TestCase):
+    """Runs the real script against a tiny project: the command is a Python one-liner."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name, "project")
+        self.root.mkdir()
+        self.output = Path(self.tmp.name, "output")
+
+    def run_main(self, **overrides):
+        py = f'"{sys.executable}"'
+        env = {
+            "WORKING_DIRECTORY": str(self.root),
+            "INSTALL": "",
+            "COMMAND": f"{py} -c \"import pathlib; p = pathlib.Path('out'); p.mkdir(); (p / 'index.html').write_text('hello')\"",
+            "SITE_DIR": "out",
+            "QT": "false",
+            "EXTRA_ENV": "",
+            "GITHUB_OUTPUT": str(self.output),
+            **overrides,
+        }
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.dict(os.environ, env):
+            try:
+                build.main()
+                code = 0
+            except SystemExit as exit_:
+                code = exit_.code
+        written = self.output.read_text() if self.output.exists() else ""
+        return code, out.getvalue(), written
+
+    def test_a_successful_build_reports_the_folder_and_its_size(self):
+        code, out, written = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn(f"path={(self.root / 'out').resolve()}", written)
+        self.assertIn("size=5\n", written)
+        self.assertIn("Built", out)
+
+    def test_a_failing_command_fails_the_step_with_its_exit_code(self):
+        code, out, written = self.run_main(COMMAND=f'"{sys.executable}" -c "raise SystemExit(3)"')
+        self.assertEqual(code, 1)
+        self.assertIn("exit code 3", out)
+        self.assertEqual(written, "")
+
+    def test_a_missing_site_dir_is_an_error(self):
+        code, out, _ = self.run_main(SITE_DIR="nowhere")
+        self.assertEqual(code, 1)
+        self.assertIn("missing or empty", out)
+
+    def test_an_empty_site_dir_is_an_error(self):
+        (self.root / "out").mkdir()
+        code, out, _ = self.run_main(COMMAND=f'"{sys.executable}" -c "pass"')
+        self.assertEqual(code, 1)
+        self.assertIn("missing or empty", out)
+
+    def test_the_extra_environment_reaches_the_command(self):
+        command = f"{sys.executable!r} -c \"import os, pathlib; p = pathlib.Path('out'); p.mkdir(); (p / 'v').write_text(os.environ['MY_FLAG'])\""
+        code, _, _ = self.run_main(COMMAND=command, EXTRA_ENV="MY_FLAG=on")
+        self.assertEqual(code, 0)
+        self.assertEqual((self.root / "out" / "v").read_text(), "on")
+
+    def test_qt_sets_the_offscreen_platform_and_otherwise_leaves_it_alone(self):
+        command = f"{sys.executable!r} -c \"import os, pathlib; p = pathlib.Path('out'); p.mkdir(); (p / 'v').write_text(os.environ.get('QT_QPA_PLATFORM', 'unset'))\""
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("QT_QPA_PLATFORM", None)
+            self.run_main(COMMAND=command, QT="true")
+            self.assertEqual((self.root / "out" / "v").read_text(), "offscreen")
+            (self.root / "out" / "v").unlink()
+            (self.root / "out").rmdir()
+            self.run_main(COMMAND=command, QT="false")
+            self.assertEqual((self.root / "out" / "v").read_text(), "unset")
+
+    def test_install_runs_pip_with_the_split_arguments_before_the_command(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if kwargs.get("shell"):
+                (self.root / "out").mkdir()
+                (self.root / "out" / "index.html").write_text("x")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(build.subprocess, "run", fake_run):
+            code, _, _ = self.run_main(INSTALL='-e ".[docs]"')
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][1:], ["-m", "pip", "install", "-e", ".[docs]"])
+        self.assertEqual(len(calls), 2)
+
+    def test_a_failed_install_stops_before_the_command(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            return mock.Mock(returncode=1)
+
+        with mock.patch.object(build.subprocess, "run", fake_run):
+            code, out, _ = self.run_main(INSTALL=".")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("pip install failed", out)
+
+    def test_a_missing_working_directory_is_an_error(self):
+        code, out, _ = self.run_main(WORKING_DIRECTORY=str(self.root / "gone"))
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

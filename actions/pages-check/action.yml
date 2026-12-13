@@ -1,0 +1,27 @@
+name: pages-check
+description: >
+  Fails with a message that says what to enable when GitHub Pages is off for the repository or is
+  published from a branch instead of GitHub Actions. Read-only: it never enables or changes Pages.
+  Needs a token with `pages: read` (`pages: write` also works). Run it without a checkout.
+
+inputs:
+  repository:
+    description: Repository to check, as owner/name
+    required: false
+    default: ${{ github.repository }}
+  token:
+    description: Token that can read the Pages settings. Never printed
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check GitHub Pages
+      run: python3 "${{ github.action_path }}"/pages_check.py
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+        GITHUB_API_URL: ${{ github.api_url }}

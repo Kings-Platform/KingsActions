@@ -1,0 +1,54 @@
+name: wiki-wait
+description: >
+  Waits until the wiki branch of a merged pull request (`<branch-prefix><number>`) is gone, which means
+  the wiki sync published its texts, so a build that reads the published wiki sees them. A missing
+  branch returns at once (nothing to wait for). Bounded: after `timeout-seconds` it fails with a message
+  that says what to check. The pull request is `pr-number`, or the merged pull request of `sha` (needs
+  `pull-requests: read`); a commit with no pull request is a notice. Run it without a checkout.
+
+inputs:
+  pr-number:
+    description: Number of the merged pull request. Empty = look it up from `sha`
+    required: false
+    default: ''
+  sha:
+    description: Commit that landed on the default branch, used to find the pull request
+    required: false
+    default: ${{ github.sha }}
+  repository:
+    description: Repository whose wiki is read, as owner/name
+    required: false
+    default: ${{ github.repository }}
+  branch-prefix:
+    description: Prefix of the wiki branch; the branch is the prefix followed by the PR number
+    required: false
+    default: 'pr-'
+  timeout-seconds:
+    description: How long to wait before failing
+    required: false
+    default: '600'
+  interval-seconds:
+    description: Time between two checks
+    required: false
+    default: '10'
+  token:
+    description: "Token that can read the wiki and the pull requests (`contents: read`, `pull-requests: read`). Never printed"
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Wait for the wiki sync
+      run: python3 "${{ github.action_path }}"/wiki_wait.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        SHA: ${{ inputs.sha }}
+        REPOSITORY: ${{ inputs.repository }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+        INTERVAL_SECONDS: ${{ inputs.interval-seconds }}
+        TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+        GITHUB_API_URL: ${{ github.api_url }}

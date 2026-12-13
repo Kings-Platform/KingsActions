@@ -1,0 +1,139 @@
+name: site-build
+description: >
+  Builds a static site: sets up Python, installs the project, optionally clones the repository's wiki
+  (and waits for the wiki of the merged PR to be published), runs the build command with the given
+  environment and checks that `site-dir` holds files. The command's exit code is the verdict, so a site
+  generator that exits non-zero on a broken link or a warning fails the job. The built folder is
+  uploaded as a normal short-lived artifact for a person to look at, and/or as the GitHub Pages
+  artifact that `actions/deploy-pages` deploys. Needs the project checked out (full history when the
+  version comes from git tags). Never publishes.
+
+inputs:
+  command:
+    description: Shell command that builds the site, run from `working-directory`, e.g. 'python -m docs_site'
+    required: true
+  site-dir:
+    description: Folder the command writes the site to, relative to `working-directory`
+    required: true
+  python-version:
+    description: Python version for actions/setup-python
+    required: false
+    default: '3.13'
+  working-directory:
+    description: Folder of the project (where pyproject.toml lives)
+    required: false
+    default: '.'
+  install:
+    description: "`pip install` arguments, e.g. '-e \".[docs]\"'. Empty = skip"
+    required: false
+    default: '.'
+  qt:
+    description: "'true' when the build uses Qt: installs the Qt runtime libraries on Linux and sets QT_QPA_PLATFORM=offscreen"
+    required: false
+    default: 'false'
+  env:
+    description: Extra environment for the build command, one KEY=value per line
+    required: false
+    default: ''
+  wiki:
+    description: "'true' clones the repository's wiki before the build and exports its folder in `wiki-env`. In a pull request it uses the wiki branch of the PR when there is one"
+    required: false
+    default: 'false'
+  wiki-env:
+    description: Name of the environment variable that receives the wiki folder
+    required: false
+    default: DOCS_WIKI
+  wiki-wait:
+    description: "'true' first waits for the wiki branch of the merged PR of `sha` to be gone, so the build reads the published texts (a release build on main)"
+    required: false
+    default: 'false'
+  wiki-wait-timeout:
+    description: Seconds to wait for the wiki sync before failing
+    required: false
+    default: '600'
+  sha:
+    description: Commit used to find the merged PR for `wiki-wait`
+    required: false
+    default: ${{ github.sha }}
+  upload:
+    description: "'true' uploads the built folder as a normal artifact"
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the normal artifact
+    required: false
+    default: site
+  retention-days:
+    description: Days the normal artifact is kept
+    required: false
+    default: '3'
+  pages-artifact:
+    description: "'true' also uploads the built folder as the GitHub Pages artifact (named github-pages) for actions/deploy-pages"
+    required: false
+    default: 'false'
+  token:
+    description: "Token that reads the wiki and the pull requests (`contents: read`, `pull-requests: read`). Never printed"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  path:
+    description: Absolute path of the built site
+    value: ${{ steps.build.outputs.path }}
+  size:
+    description: Size of the built site in bytes
+    value: ${{ steps.build.outputs.size }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Qt runtime libraries
+      if: inputs.qt == 'true' && runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      shell: bash
+
+    - name: Wait for the wiki sync
+      if: inputs.wiki-wait == 'true'
+      uses: Kings-Platform/KingsActions/actions/wiki-wait@v2
+      with:
+        sha: ${{ inputs.sha }}
+        timeout-seconds: ${{ inputs.wiki-wait-timeout }}
+        token: ${{ inputs.token }}
+
+    - name: Clone the wiki
+      if: inputs.wiki == 'true'
+      uses: Kings-Platform/KingsActions/actions/wiki-checkout@v2
+      with:
+        env-name: ${{ inputs.wiki-env }}
+        token: ${{ inputs.token }}
+
+    - id: build
+      name: Build the site
+      run: python "${{ github.action_path }}"/site_build.py
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        SITE_DIR: ${{ inputs.site-dir }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INSTALL: ${{ inputs.install }}
+        QT: ${{ inputs.qt }}
+        EXTRA_ENV: ${{ inputs.env }}
+
+    - name: Upload the site
+      if: inputs.upload == 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.build.outputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error
+
+    - name: Upload the Pages artifact
+      if: inputs.pages-artifact == 'true'
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: ${{ steps.build.outputs.path }}

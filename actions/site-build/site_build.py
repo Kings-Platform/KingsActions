@@ -1,0 +1,78 @@
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+
+def fail(message: str) -> None:
+    print(f"::error title=site-build::{message}")
+    sys.exit(1)
+
+
+def parse_env(text: str) -> dict[str, str]:
+    """`KEY=value` lines; blank lines and lines starting with # are skipped."""
+    values: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        key = key.strip()
+        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            fail(f"env line {number} is not KEY=value: '{line}'")
+        values[key] = value
+    return values
+
+
+def write_output(name: str, value: str) -> None:
+    target = os.environ.get("GITHUB_OUTPUT")
+    if target:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(f"{name}={value}\n")
+
+
+def folder_size(folder: Path) -> int:
+    return sum(path.stat().st_size for path in folder.rglob("*") if path.is_file())
+
+
+def main() -> None:
+    root = Path(os.environ.get("WORKING_DIRECTORY") or ".")
+    install = os.environ.get("INSTALL", "").strip()
+    command = os.environ["COMMAND"].strip()
+    site_dir = os.environ["SITE_DIR"].strip()
+    if not command or not site_dir:
+        fail("`command` and `site-dir` are required")
+    if not root.is_dir():
+        fail(f"working-directory '{root}' does not exist")
+
+    env = {**os.environ, **parse_env(os.environ.get("EXTRA_ENV", ""))}
+    if os.environ.get("QT", "false") == "true":
+        env["QT_QPA_PLATFORM"] = "offscreen"
+
+    if install:
+        print(f"::group::pip install {install}")
+        result = subprocess.run([sys.executable, "-m", "pip", "install", *shlex.split(install)], cwd=root, env=env)
+        print("::endgroup::")
+        if result.returncode != 0:
+            fail(f"pip install failed: {install}")
+
+    print(f"::group::{command}")
+    result = subprocess.run(command, shell=True, cwd=root, env=env)
+    print("::endgroup::")
+    if result.returncode != 0:
+        fail(f"The build command failed with exit code {result.returncode}: {command}")
+
+    site = (root / site_dir).resolve()
+    if not site.is_dir() or not any(site.iterdir()):
+        fail(f"The build command succeeded but site-dir '{site_dir}' is missing or empty (looked in {site})")
+
+    size = folder_size(site)
+    print(f"Built {site} ({size / 1_000_000:.1f} MB)")
+    write_output("path", str(site))
+    write_output("size", str(size))
+
+
+if __name__ == "__main__":
+    main()
