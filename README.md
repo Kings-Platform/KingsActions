@@ -1152,7 +1152,7 @@ anyway. When `SNAPSHOT_IDS` (comma-separated) is set, it must test only those id
 | any `changed` or `error` | Generates nothing, fails the job, and upserts one sticky comment (marker `<!-- ui-snapshot -->`) with before, after and diff images, the new ones and the checkbox `- [ ] Aceitar as alterações acima` that carries the ids in a hidden `<!-- snapshot-ids: ... -->` |
 
 It always writes the job summary, and uploads the images of anything not `same` as the artifact
-`ui-snapshot` (7 days). The comment images are committed to the orphan branch `snapshots-preview`
+`ui-snapshot` (7 days; a re-run of the job replaces it). The comment images are committed to the orphan branch `snapshots-preview`
 under `<pr>/<run>/<id>/`, read through `raw.githubusercontent.com` (private repos do not render
 them). PRs from forks are only compared and reported: nothing is pushed or commented.
 

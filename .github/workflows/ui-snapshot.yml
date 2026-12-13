@@ -98,11 +98,14 @@ jobs:
           report: ${{ inputs.report }}
           test-outcome: ${{ steps.test.outcome }}
 
+      # A re-run of this job (or of the pipeline that calls it) happens in the same run: without
+      # overwrite, the second upload fails because the first attempt's artifact still has the name.
       - name: Upload the images
         if: steps.report.outputs.outcome != 'same'
         uses: actions/upload-artifact@v7
         with:
           name: ui-snapshot
+          overwrite: true
           path: ${{ steps.report.outputs.artifact-paths }}
           retention-days: 7
 
