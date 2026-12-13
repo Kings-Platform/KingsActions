@@ -1,0 +1,120 @@
+name: site-publish
+
+# Builds the site from a release tag and deploys it to GitHub Pages. It never enables Pages: when
+# the repository's Pages is off, `check` fails first and says what an owner must set.
+#
+# Delivery graph: this is the `deploy` box of the caller, after its `release` job.
+#   check   Pages is on and uses the GitHub Actions source (read-only).
+#   build   site-build on the release tag, after the wiki sync of the merged PR finished.
+#   deploy  actions/deploy-pages in the `github-pages` environment of the caller's repository.
+#
+# The caller's job needs: contents: read, pull-requests: read, pages: write, id-token: write.
+
+on:
+  workflow_call:
+    inputs:
+      released:
+        description: "The release job's `released` output. Anything but 'true' skips every job"
+        type: string
+        required: true
+      tag:
+        description: "The release tag to build (the release job's `tag` output)"
+        type: string
+        required: true
+      command:
+        description: "Shell command that builds the site, run from working-directory"
+        type: string
+        required: true
+      site-dir:
+        description: "Folder the command writes the site to, relative to working-directory"
+        type: string
+        required: true
+      python-version:
+        type: string
+        default: '3.13'
+      working-directory:
+        type: string
+        default: '.'
+      install:
+        description: "pip install arguments, e.g. '-e \".[docs]\"'; empty = skip"
+        type: string
+        default: '.'
+      qt:
+        type: boolean
+        default: false
+      env:
+        description: "Extra environment for the command, one KEY=value per line"
+        type: string
+        default: ''
+      wiki:
+        description: "Clone the published wiki before the build and export its folder in wiki-env"
+        type: boolean
+        default: false
+      wiki-env:
+        type: string
+        default: DOCS_WIKI
+      wiki-wait:
+        description: "Wait for the wiki branch of the merged PR to be published before the build. Needs wiki: true to matter"
+        type: boolean
+        default: true
+      wiki-wait-timeout:
+        description: "Seconds to wait for the wiki sync before failing"
+        type: string
+        default: '600'
+    outputs:
+      page-url:
+        description: URL of the deployed site
+        value: ${{ jobs.deploy.outputs.page-url }}
+
+permissions: {}
+
+jobs:
+  check:
+    if: inputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    steps:
+      - uses: Kings-Platform/KingsActions/actions/pages-check@v2
+
+  build:
+    needs: check
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
+    with:
+      ref: refs/tags/${{ inputs.tag }}
+      command: ${{ inputs.command }}
+      site-dir: ${{ inputs.site-dir }}
+      python-version: ${{ inputs.python-version }}
+      working-directory: ${{ inputs.working-directory }}
+      install: ${{ inputs.install }}
+      qt: ${{ inputs.qt }}
+      env: ${{ inputs.env }}
+      wiki: ${{ inputs.wiki }}
+      wiki-env: ${{ inputs.wiki-env }}
+      wiki-wait: ${{ inputs.wiki && inputs.wiki-wait }}
+      wiki-wait-timeout: ${{ inputs.wiki-wait-timeout }}
+      upload: false
+      pages-artifact: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # Deployments of one site go in order: a later merge must not be overtaken by an earlier one.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+      queue: max
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page-url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

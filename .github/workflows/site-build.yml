@@ -1,0 +1,110 @@
+name: site-build
+
+# Builds a static site and uploads it as a short-lived artifact; it never publishes. Meant as one
+# job of a pull request pipeline, so a person can open the result and a broken link fails the PR.
+# site-publish reuses it for the release build (`ref` is the release tag, `pages-artifact` is on).
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: "Shell command that builds the site, run from working-directory, e.g. 'python -m docs_site'"
+        type: string
+        required: true
+      site-dir:
+        description: "Folder the command writes the site to, relative to working-directory"
+        type: string
+        required: true
+      ref:
+        description: "Branch, tag or SHA to build. Empty = the ref of the run (the merge commit in a pull request)"
+        type: string
+        default: ''
+      python-version:
+        type: string
+        default: '3.13'
+      working-directory:
+        description: "Folder of the project (where pyproject.toml lives)"
+        type: string
+        default: '.'
+      install:
+        description: "pip install arguments, e.g. '-e \".[docs]\"'; empty = skip"
+        type: string
+        default: '.'
+      qt:
+        description: "Qt build: Qt runtime libraries on Linux and the offscreen platform"
+        type: boolean
+        default: false
+      env:
+        description: "Extra environment for the command, one KEY=value per line"
+        type: string
+        default: ''
+      wiki:
+        description: "Clone the repository's wiki before the build (the PR's wiki branch when it exists) and export its folder in wiki-env"
+        type: boolean
+        default: false
+      wiki-env:
+        type: string
+        default: DOCS_WIKI
+      wiki-wait:
+        description: "Wait for the wiki branch of the merged PR of the pushed commit to be published before the build"
+        type: boolean
+        default: false
+      wiki-wait-timeout:
+        description: "Seconds to wait for the wiki sync before failing"
+        type: string
+        default: '600'
+      upload:
+        description: "Upload the site as a normal artifact"
+        type: boolean
+        default: true
+      artifact-name:
+        type: string
+        default: site
+      retention-days:
+        type: string
+        default: '3'
+      pages-artifact:
+        description: "Also upload the site as the GitHub Pages artifact, for site-publish"
+        type: boolean
+        default: false
+    outputs:
+      size:
+        description: Size of the built site in bytes
+        value: ${{ jobs.site-build.outputs.size }}
+
+permissions: {}
+
+jobs:
+  site-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      size: ${{ steps.build.outputs.size }}
+    steps:
+      # Full history: a git-versioned backend (hatch-vcs) reads the tags to name the version.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: build
+        uses: Kings-Platform/KingsActions/actions/site-build@v2
+        with:
+          command: ${{ inputs.command }}
+          site-dir: ${{ inputs.site-dir }}
+          python-version: ${{ inputs.python-version }}
+          working-directory: ${{ inputs.working-directory }}
+          install: ${{ inputs.install }}
+          qt: ${{ inputs.qt }}
+          env: ${{ inputs.env }}
+          wiki: ${{ inputs.wiki }}
+          wiki-env: ${{ inputs.wiki-env }}
+          wiki-wait: ${{ inputs.wiki-wait }}
+          wiki-wait-timeout: ${{ inputs.wiki-wait-timeout }}
+          upload: ${{ inputs.upload }}
+          artifact-name: ${{ inputs.artifact-name }}
+          retention-days: ${{ inputs.retention-days }}
+          pages-artifact: ${{ inputs.pages-artifact }}

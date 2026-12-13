@@ -26,6 +26,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 - [Workflows and actions](#workflows-and-actions)
 - [UI snapshot tests](#ui-snapshot-tests)
 - [Wiki sync](#wiki-sync)
+- [Static sites (GitHub Pages)](#static-sites-github-pages)
 - [Python modules](#python-modules)
 - [PyQt apps](#pyqt-apps)
 - [Script repositories](#script-repositories)
@@ -390,6 +391,14 @@ consumer, never directly in a production repo.
     <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/site-build.yml">site-build</a></td>
+    <td>Builds a static site (command, site folder, install, Qt, wiki texts as inputs) and uploads it as a short-lived artifact; never publishes. One job of a PR pipeline. See <a href="#static-sites-github-pages">Static sites</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/site-publish.yml">site-publish</a></td>
+    <td>The <code>deploy</code> box for a static site: checks Pages is on, builds the release tag after the wiki sync and deploys it with <code>actions/deploy-pages</code>. Never enables Pages. See <a href="#static-sites-github-pages">Static sites</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/ui-snapshot.yml">ui-snapshot</a></td>
     <td>Runs the UI snapshot tests of a PR and reads their JSON report: new images become baselines automatically (proved by a second run), changed ones fail the job and wait for an accept checkbox in a sticky PR comment. See <a href="#ui-snapshot-tests">UI snapshot tests</a>.</td>
   </tr>
@@ -489,6 +498,22 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/git/bot-token/action.yml">git/bot-token</a></td>
     <td>Mints a Kings Actions Bot installation token (default token when no private key is given). See <a href="#writing-as-the-kings-actions-bot">Writing as the Kings Actions Bot</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/pages-check/action.yml">pages-check</a></td>
+    <td>Fails with what to enable when GitHub Pages is off or published from a branch instead of GitHub Actions. Read-only: never enables or changes Pages.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/site-build/action.yml">site-build</a></td>
+    <td>Builds a static site: Python, Qt libraries, install, optional wiki checkout and wait, the build command with extra environment, a check that <code>site-dir</code> has files, then a normal artifact and/or the GitHub Pages artifact. See <a href="#static-sites-github-pages">Static sites</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/wiki-checkout/action.yml">wiki-checkout</a></td>
+    <td>Clones the repository's wiki and exports its path in an environment variable (<code>DOCS_WIKI</code>); with a PR number it prefers the wiki branch <code>pr-&lt;number&gt;</code> when it exists.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/wiki-wait/action.yml">wiki-wait</a></td>
+    <td>Waits, bounded, until the wiki branch of a merged PR is gone (its texts were published); fails after <code>timeout-seconds</code> saying which PR and run to check.</td>
   </tr>
   <tr>
     <td><a href="actions/wiki-merge/action.yml">wiki-merge</a></td>
@@ -1209,6 +1234,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
+| `site-publish` | The `deploy` box of a caller, after its `release` job: `check` (Pages is on) → `build` ([`site-build`](.github/workflows/site-build.yml) on the release tag) → `deploy` (Pages). Skipped unless `released` is `'true'` |
 | `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
 | `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `release-publish`. Same caveat |
 | `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
@@ -1373,6 +1399,140 @@ jobs:
 
 The workflow checks out nothing, so no PR code runs. The wiki must be enabled and have at least one
 page. The bot token comes from [`git/bot-token`](actions/git/bot-token/action.yml).
+
+## Static sites (GitHub Pages)
+
+Two reusable workflows build a static site and publish it to GitHub Pages; nothing in them is specific
+to a site generator. The command, the folder it writes and the install are inputs, Python is the only
+runtime, and `qt: true` makes a Qt-based generator run headless.
+
+| Piece | What it does |
+|---|---|
+| [`site-build`](.github/workflows/site-build.yml) | One job of a pull request pipeline: checks out the full history, builds, uploads the site as a normal artifact (3 days) for a person to open. Never publishes |
+| [`site-publish`](.github/workflows/site-publish.yml) | The `deploy` box after a release: `check` (Pages is on) → `build` (the release tag, after the wiki sync) → `deploy` (`actions/deploy-pages`) |
+| [`site-build`](actions/site-build/action.yml) (action) | The build behind both: Python, Qt libraries, install, wiki, command, check that the folder has files, uploads |
+| [`wiki-checkout`](actions/wiki-checkout/action.yml) | Clones the wiki and exports its path; in a PR it prefers the wiki branch `pr-<number>` |
+| [`wiki-wait`](actions/wiki-wait/action.yml) | Waits, bounded, until the wiki branch of the merged PR is gone (`wiki-sync` published it) |
+| [`pages-check`](actions/pages-check/action.yml) | Fails with what to enable when Pages is off; read-only |
+
+The build command's exit code is the verdict: a generator that exits non-zero on a broken link or a
+warning fails the job (and the PR). The check that `site-dir` exists and is not empty catches a command
+that exits `0` without building.
+
+### Texts from the wiki
+
+With `wiki: true` the build clones `<repository>.wiki.git` and exports the folder in the variable
+`wiki-env` (default `DOCS_WIKI`), so the generator reads the texts from there:
+
+- **In a PR** the wiki branch `pr-<number>` is used when it exists, else the published branch. That is the
+  branch where [Wiki sync](#wiki-sync) expects the PR's wiki changes, so the PR's site already shows the
+  texts the PR brings.
+- **After a release** `wiki-sync` runs on `pull_request: closed`, in parallel with the release, so the
+  published wiki may still lack the merge's texts. With `wiki-wait: true` (the default of `site-publish`)
+  the build first finds the merged PR of the pushed commit, then polls the wiki until `pr-<number>` is gone.
+  `wiki-merge` pushes the default branch before it deletes the branch, so "gone" means "published". A
+  commit with no PR, or a PR without a wiki branch, returns at once. After `wiki-wait-timeout` seconds
+  (default 600) it fails and names the PR: a wiki merge conflict keeps the branch, and re-running the job
+  after fixing it is enough.
+
+The wiki is cloned with the job's `GITHUB_TOKEN` (`contents: read`), which also works for a private
+repository.
+
+### Pull request job
+
+```yaml
+# <consumer>/.github/workflows/pr.yml (next to verify, tests and result)
+jobs:
+  docs-site:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
+    with:
+      install: -e ".[docs]"
+      command: python -m docs_site
+      site-dir: build/docs-site/site
+      qt: true
+      wiki: true
+      # env: |                   # extra environment, one KEY=value per line
+      #   SOME_FLAG=1
+      # python-version: '3.13'
+      # working-directory: .
+      # artifact-name: site      # retention-days: '3'
+
+  result:
+    needs: [verify, tests, docs-site]
+```
+
+Add the job to the `needs` of `Result`, so a broken site blocks the merge like any other check. The
+site is in the run's artifacts as `site`.
+
+### Publish after the release
+
+```yaml
+# <consumer>/.github/workflows/release.yml (the release job stays as it is)
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-release.yml@v2
+    # ...
+
+  site:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    uses: Kings-Platform/KingsActions/.github/workflows/site-publish.yml@v2
+    with:
+      released: ${{ needs.release.outputs.released }}
+      tag: ${{ needs.release.outputs.tag }}
+      install: -e ".[docs]"
+      command: python -m docs_site
+      site-dir: build/docs-site/site
+      qt: true
+      wiki: true
+```
+
+The workflow builds from `refs/tags/<tag>`, never from `main`, and every job is skipped unless `released`
+is `'true'`. The `release` job here is any job with the outputs `released` and `tag` (the Python module,
+plugin and script flows have them).
+
+### What the owner enables
+
+Nothing here enables Pages, creates an environment or touches a ruleset: the workflow only
+reads the setting and fails when it is wrong. The owner of the **consumer** repository does, once:
+
+| Where | What |
+|---|---|
+| Settings → Pages → Build and deployment → Source | `GitHub Actions` |
+| Environment `github-pages` | Created by GitHub on the first deployment; optionally add a protection rule before it (the default allows the default branch only, which is where the publish runs) |
+
+Without the first, the `check` job fails before any build with a message that names the settings page.
+
+### Why a reusable workflow can deploy to Pages
+
+PyPI trusted publishing cannot run in a reusable workflow, because PyPI matches the workflow file. The
+`deploy-pages` documentation describes no such match for Pages, only the branch or ref claim, so the deploy
+lives here instead of in the caller:
+
+- `actions/deploy-pages` needs `pages: write` and `id-token: write` on the job and, by default, the
+  `github-pages` environment ([deploy-pages README](https://github.com/actions/deploy-pages#security-considerations)).
+  The OIDC token it sends carries the claim of the branch or ref running the workflow, which for a
+  called workflow is the caller's ([OIDC with reusable workflows](https://docs.github.com/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows):
+  "The `workflow`, `ref`, and other attributes describe the caller workflow, while `job_workflow_ref`
+  refers to the called workflow").
+- For a reusable workflow outside the caller's organization, `id-token: write` must be set explicitly at
+  the calling job ([OIDC reference](https://docs.github.com/actions/reference/security/oidc#reusable-workflows)),
+  and a called workflow's permissions can only equal or narrow the caller's. That is why the example grants
+  both Pages permissions on the calling job.
+- A job of a reusable workflow may set `environment`; the environment belongs to the caller's repository
+  ([reuse workflows](https://docs.github.com/actions/how-tos/reuse-automations/reuse-workflows)).
+
+GitHub documents each part, but no page states the combination (a Pages deploy from a reusable workflow
+in another organization). If the first real deployment fails on the deploy step, the fallback is to copy the
+`deploy` job of `site-publish` into the caller after the `site-publish` build.
 
 ## Python modules
 
