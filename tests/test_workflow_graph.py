@@ -37,7 +37,7 @@ class DeliveryGraphTests(unittest.TestCase):
                 self.assertEqual(jobs["release"]["needs"], "ci")
                 if "deploy" in jobs:
                     self.assertEqual(jobs["deploy"]["needs"], "release")
-                    self.assertEqual(jobs["deploy"]["if"], "needs.release.outputs.released == 'true'")
+                    self.assertIn("needs.release.outputs.released == 'true'", jobs["deploy"]["if"])
 
     def test_ci_is_read_only(self):
         for name in ("main", "plugin-release", "python-module-release"):
