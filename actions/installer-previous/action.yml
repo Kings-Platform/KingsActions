@@ -1,0 +1,54 @@
+name: installer-previous
+description: >
+  Finds the latest published release of the repository that ships an installer (a .zip asset next to
+  a latest.json manifest) and downloads the installer .exe from it, so `installer-test` can test an
+  update over it. Without such a release it succeeds with `found: false` and a notice. Needs `gh`
+  (present on GitHub-hosted runners) and `contents: read`.
+
+inputs:
+  github-token:
+    description: Token that reads the repository's releases
+    required: false
+    default: ${{ github.token }}
+  repository:
+    description: Repository whose releases are searched
+    required: false
+    default: ${{ github.repository }}
+  prereleases:
+    description: "'true' to also consider pre-releases (dev versions); the default looks at official releases only"
+    required: false
+    default: 'false'
+  exclude-tag:
+    description: Tag never chosen (the release being built, when it already exists)
+    required: false
+    default: ''
+  output-dir:
+    description: Folder where the installer is saved
+    required: false
+    default: 'previous-installer'
+
+outputs:
+  found:
+    description: "'true' when a previous installer was downloaded"
+    value: ${{ steps.run.outputs.found }}
+  setup-path:
+    description: Path of the previous installer .exe (empty when none was found)
+    value: ${{ steps.run.outputs.setup-path }}
+  version:
+    description: Version of the previous release, from its manifest (empty when none was found)
+    value: ${{ steps.run.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Find the previous installer
+      run: python3 "${{ github.action_path }}"/installer_previous.py
+      shell: bash
+      env:
+        PYTHONUTF8: 1
+        GH_TOKEN: ${{ inputs.github-token }}
+        PREVIOUS_REPOSITORY: ${{ inputs.repository }}
+        PREVIOUS_PRERELEASES: ${{ inputs.prereleases }}
+        PREVIOUS_EXCLUDE_TAG: ${{ inputs.exclude-tag }}
+        PREVIOUS_OUTPUT_DIR: ${{ inputs.output-dir }}

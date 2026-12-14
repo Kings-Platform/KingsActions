@@ -1,0 +1,114 @@
+name: installer-test
+description: >
+  Tests the real Windows installer built by `inno-setup` before anything is published: installs it
+  silently per-user and checks the footprint (folder, exe, HKCU uninstall entry with the expected
+  DisplayVersion, Start menu shortcut, nothing in HKLM or Program Files); starts the installed app
+  and requires it to stay alive with a titled top-level window and no error dialog or Application
+  Error event; optionally installs a previous version and updates it while it runs, with the
+  updater's silent flags; then uninstalls silently and checks the folder and entry are gone and the
+  user data untouched. Always uploads the logs, event log and screenshots and prints a summary
+  table. Needs a Windows runner with an interactive desktop (GitHub-hosted ones have it).
+
+inputs:
+  setup-path:
+    description: The installer .exe to test (the "installer-path" output of "inno-setup")
+    required: true
+  app-name:
+    description: Application name given to "inno-setup" (the install folder and shortcut are named after it)
+    required: true
+  version:
+    description: Version the installer carries; the uninstall entry must show exactly this DisplayVersion
+    required: true
+  app-id:
+    description: The GUID given to "inno-setup", which names the uninstall entry
+    required: true
+  exe-name:
+    description: "Main executable inside the install folder. Empty = <app-name>.exe"
+    required: false
+    default: ''
+  previous-setup:
+    description: "Installer of the previous version. Set: installs it, starts it and updates it to the new one while it runs. Empty = the update test is skipped"
+    required: false
+    default: ''
+  alive-seconds:
+    description: Seconds the started app must stay alive with its window, and not show an error
+    required: false
+    default: '15'
+  window-title:
+    description: "Regular expression the main window title must match. Empty = any titled window that is not a dialog or an error"
+    required: false
+    default: ''
+  allow-dialog:
+    description: "Regular expression of dialog titles that are expected at startup (e.g. a first-run welcome). Any other dialog fails the test"
+    required: false
+    default: ''
+  error-title:
+    description: "Regular expression of window titles and dialog texts that mean an error. Empty = a built-in list (error, fatal, exception, failed, cannot, missing, ...)"
+    required: false
+    default: ''
+  user-data-dir:
+    description: "Folder of the app's user data outside the install folder, %VAR% allowed. Empty = %APPDATA%\\<app-name>. A marker file is put there and must survive the uninstall"
+    required: false
+    default: ''
+  app-log:
+    description: "Path (%VAR% allowed) of a log file the app writes; copied into the report when it exists"
+    required: false
+    default: ''
+  update-args:
+    description: "Silent flags the app's updater passes to the new installer"
+    required: false
+    default: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS'
+  update-exit-delay:
+    description: "Seconds between starting the update installer and closing the running app, as the app does when it quits to be updated"
+    required: false
+    default: '2'
+  update-timeout:
+    description: Seconds the update may take before the test fails
+    required: false
+    default: '120'
+  step-timeout:
+    description: Seconds an install or uninstall may take before the test fails
+    required: false
+    default: '180'
+  report-dir:
+    description: Folder where logs, events and screenshots are written
+    required: false
+    default: 'installer-test-report'
+  artifact-name:
+    description: Name of the uploaded report artifact
+    required: false
+    default: 'installer-test-report'
+
+runs:
+  using: composite
+  steps:
+    - name: Test the installer
+      run: python "${{ github.action_path }}"/installer_test.py
+      shell: bash
+      env:
+        PYTHONUTF8: 1
+        INSTALLER_TEST_SETUP: ${{ inputs.setup-path }}
+        INSTALLER_TEST_APP_NAME: ${{ inputs.app-name }}
+        INSTALLER_TEST_VERSION: ${{ inputs.version }}
+        INSTALLER_TEST_APP_ID: ${{ inputs.app-id }}
+        INSTALLER_TEST_EXE_NAME: ${{ inputs.exe-name }}
+        INSTALLER_TEST_PREVIOUS_SETUP: ${{ inputs.previous-setup }}
+        INSTALLER_TEST_ALIVE_SECONDS: ${{ inputs.alive-seconds }}
+        INSTALLER_TEST_WINDOW_TITLE: ${{ inputs.window-title }}
+        INSTALLER_TEST_ALLOW_DIALOG: ${{ inputs.allow-dialog }}
+        INSTALLER_TEST_ERROR_TITLE: ${{ inputs.error-title }}
+        INSTALLER_TEST_USER_DATA_DIR: ${{ inputs.user-data-dir }}
+        INSTALLER_TEST_APP_LOG: ${{ inputs.app-log }}
+        INSTALLER_TEST_UPDATE_ARGS: ${{ inputs.update-args }}
+        INSTALLER_TEST_UPDATE_EXIT_DELAY: ${{ inputs.update-exit-delay }}
+        INSTALLER_TEST_UPDATE_TIMEOUT: ${{ inputs.update-timeout }}
+        INSTALLER_TEST_STEP_TIMEOUT: ${{ inputs.step-timeout }}
+        INSTALLER_TEST_REPORT_DIR: ${{ inputs.report-dir }}
+
+    - name: Upload the report
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.report-dir }}
+        if-no-files-found: ignore

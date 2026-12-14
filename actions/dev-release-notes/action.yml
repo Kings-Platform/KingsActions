@@ -1,8 +1,8 @@
 name: dev-release-notes
 description: >
   Writes the release notes of a dev build: what it is, the branch, the commit and the run. When CI
-  was skipped on purpose, the notes start with a warning that says so and who started the run, so
-  whoever installs the build knows its tests never ran. Pass the output to `git/release-publish`.
+  was skipped on purpose, or the installer test, the notes start with a warning that says so and who
+  started the run, so whoever installs the build knows what never ran. Pass the output to `git/release-publish`.
 
 inputs:
   title:
@@ -10,6 +10,10 @@ inputs:
     required: true
   ci-skipped:
     description: "'true' when the CI that should have run was skipped on purpose"
+    required: false
+    default: 'false'
+  installer-test-skipped:
+    description: "'true' when the installer test that should have run was skipped on purpose"
     required: false
     default: 'false'
   actor:
@@ -44,6 +48,7 @@ runs:
       env:
         NOTES_TITLE: ${{ inputs.title }}
         NOTES_CI_SKIPPED: ${{ inputs.ci-skipped }}
+        NOTES_INSTALLER_TEST_SKIPPED: ${{ inputs.installer-test-skipped }}
         NOTES_ACTOR: ${{ inputs.actor }}
         NOTES_BRANCH: ${{ inputs.branch }}
         NOTES_COMMIT: ${{ inputs.commit }}

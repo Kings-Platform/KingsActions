@@ -11,6 +11,7 @@ from loader import load as load_action
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 notes_script = load_action("dev-release-notes/dev_release_notes.py")
+
 ci_inputs_script = load_action("app-ci-inputs/app_ci_inputs.py")
 
 STATUS_FUNCTION = re.compile(r"\b(cancelled|always|failure|success)\(\)")
@@ -29,16 +30,22 @@ def as_list(value):
     return [] if value is None else [value] if isinstance(value, str) else list(value)
 
 
-def evaluate(expression, inputs, needs, cancelled):
+def starts_with(text, prefix):
+    return str(text).lower().startswith(str(prefix).lower())
+
+
+def evaluate(expression, inputs, needs, cancelled, github=None):
     """Evaluates the small subset of the expression language the job conditions use."""
     body = re.sub(r"^\s*\$\{\{\s*|\s*\}\}\s*$", "", str(expression))
     body = re.sub(r"\bcancelled\(\)", "cancelled", body)
     body = body.replace("&&", " and ").replace("||", " or ")
     body = re.sub(r"!(?!=)", " not ", body)
+    body = re.sub(r"\bstartsWith\(", "starts_with(", body)
+    body = re.sub(r"\bgithub\.(\w+)", r'github["\1"]', body)
     body = re.sub(r"\binputs\.([\w-]+)", r'inputs["\1"]', body)
     body = re.sub(r"\bneeds\.([\w-]+)\.result", r'needs["\1"]["result"]', body)
     body = re.sub(r"\bneeds\.([\w-]+)\.outputs\.(\w+)", r'needs["\1"]["outputs"]["\2"]', body)
-    return bool(eval(body, {"__builtins__": {}}, {"inputs": inputs, "needs": needs, "cancelled": cancelled}))
+    return bool(eval(body, {"__builtins__": {}}, {"inputs": inputs, "needs": needs, "cancelled": cancelled, "github": github or {}, "starts_with": starts_with}))
 
 
 def run_graph(name, *, inputs=None, outcomes=None, outputs=None, cancelled=False):
@@ -81,8 +88,8 @@ class GraphTests(unittest.TestCase):
     def test_job_order(self):
         expected = {
             "python-module-dev-release": ["ci", "dev-release"],
-            "app-dev-release": ["dev-version", "ci", "app-build", "release-publish"],
-            "app-distribution": ["validation", "ci", "app-distribution", "release-publish"],
+            "app-dev-release": ["dev-version", "ci", "app-build", "installer-test", "release-publish"],
+            "app-distribution": ["validation", "ci", "app-distribution", "installer-test", "release-publish"],
         }
         for name, jobs in expected.items():
             with self.subTest(workflow=name):
@@ -93,9 +100,13 @@ class GraphTests(unittest.TestCase):
         dev = load("app-dev-release")["jobs"]
         self.assertEqual(dev["ci"]["needs"], "dev-version")
         self.assertEqual(dev["app-build"]["needs"], ["dev-version", "ci"])
+        self.assertEqual(dev["installer-test"]["needs"], ["dev-version", "app-build"])
+        self.assertEqual(dev["release-publish"]["needs"], ["dev-version", "app-build", "installer-test"])
         dist = load("app-distribution")["jobs"]
         self.assertEqual(dist["ci"]["needs"], "validation")
         self.assertEqual(dist["app-distribution"]["needs"], ["validation", "ci"])
+        self.assertEqual(dist["installer-test"]["needs"], ["validation", "app-distribution"])
+        self.assertEqual(dist["release-publish"]["needs"], ["validation", "app-distribution", "installer-test"])
 
     def test_ci_calls_the_right_reusable_workflow_read_only(self):
         expected = {
@@ -277,6 +288,191 @@ class AppDistributionScenarios(unittest.TestCase):
         self.assertEqual(self.run_dist(True, "true", "cancelled", cancelled=True)["release-publish"], "skipped")
 
 
+class InstallerTestScenarios(unittest.TestCase):
+    """The installer test sits between the build and the publish: nothing is published without it."""
+
+    def dev(self, *, installer=True, skip_test=False, ci=False, skip_ci=False, outcomes=None, cancelled=False):
+        return run_graph(
+            "app-dev-release",
+            inputs={"installer": installer, "skip-installer-test": skip_test, "ci": ci, "skip-ci": skip_ci},
+            outcomes=outcomes,
+            cancelled=cancelled,
+        )
+
+    def dist(self, *, installer=True, ci=False, changed="true", outcomes=None, cancelled=False):
+        return run_graph(
+            "app-distribution",
+            inputs={"installer": installer, "ci": ci},
+            outcomes=outcomes,
+            outputs={"validation": {"changed": changed}},
+            cancelled=cancelled,
+        )
+
+    def test_without_an_installer_the_test_is_skipped_and_publishing_goes_on(self):
+        for results in (self.dev(installer=False), self.dist(installer=False)):
+            self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "success"))
+
+    def test_with_an_installer_the_test_runs_and_a_green_one_publishes(self):
+        for results in (self.dev(), self.dist()):
+            self.assertEqual((results["installer-test"], results["release-publish"]), ("success", "success"))
+
+    def test_a_failed_or_cancelled_test_never_publishes(self):
+        for outcome in ("failure", "cancelled"):
+            for results in (self.dev(outcomes={"installer-test": outcome}), self.dist(outcomes={"installer-test": outcome})):
+                with self.subTest(outcome=outcome):
+                    self.assertEqual(results["release-publish"], "skipped")
+
+    def test_a_skipped_ci_does_not_skip_the_test(self):
+        # ci is skipped when it is off or on a dev version's skip-ci: the test must still run.
+        self.assertEqual(self.dev(ci=True, skip_ci=True)["installer-test"], "success")
+        self.assertEqual(self.dev(ci=False)["installer-test"], "success")
+        self.assertEqual(self.dist(ci=False)["installer-test"], "success")
+
+    def test_skip_ci_does_not_skip_the_test_and_a_failing_test_still_blocks(self):
+        results = self.dev(ci=True, skip_ci=True, outcomes={"installer-test": "failure"})
+        self.assertEqual((results["ci"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_only_skip_installer_test_skips_it_and_a_dev_build_publishes(self):
+        results = self.dev(skip_test=True, outcomes={"installer-test": "failure"})
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "success"))
+
+    def test_a_failed_ci_never_reaches_the_test(self):
+        for results in (self.dev(ci=True, outcomes={"ci": "failure"}), self.dist(ci=True, outcomes={"ci": "failure"})):
+            self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_a_failed_build_never_reaches_the_test(self):
+        results = self.dev(outcomes={"app-build": "failure"})
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+        results = self.dist(outcomes={"app-distribution": "failure"})
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_an_unchanged_version_spends_no_test(self):
+        results = self.dist(changed="false")
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+
+    def test_a_cancelled_run_never_publishes(self):
+        self.assertEqual(self.dev(cancelled=True)["release-publish"], "skipped")
+        self.assertEqual(self.dist(cancelled=True)["release-publish"], "skipped")
+
+    def test_the_official_workflow_has_no_way_to_skip_the_test(self):
+        self.assertNotIn("skip-installer-test", declared_inputs("app-distribution"))
+
+    def test_the_test_downloads_the_artifact_the_publish_job_downloads(self):
+        for name in ("app-dev-release", "app-distribution"):
+            jobs = load(name)["jobs"]
+            downloads = {
+                job: [step["with"]["name"] for step in jobs[job]["steps"] if "download-artifact" in step.get("uses", "")]
+                for job in ("installer-test", "release-publish")
+            }
+            with self.subTest(workflow=name):
+                self.assertEqual(downloads["installer-test"], ["exe"])
+                self.assertEqual(downloads["release-publish"], ["exe"])
+                self.assertEqual(jobs["installer-test"]["permissions"], {"contents": "read"})
+
+    def test_the_test_gets_the_values_the_installer_was_built_with(self):
+        for name, build, version in (("app-dev-release", "app-build", "dev-version.outputs.tag"), ("app-distribution", "app-distribution", "validation.outputs.version")):
+            steps = {step.get("name"): step for step in load(name)["jobs"]["installer-test"]["steps"]}
+            with self.subTest(workflow=name):
+                with_ = steps["installer-test"]["with"]
+                self.assertEqual(with_["version"], f"${{{{ needs.{version} }}}}")
+                self.assertEqual(with_["app-name"], f"${{{{ needs.{build}.outputs.app-name }}}}")
+                self.assertEqual(with_["app-id"], "${{ inputs.app-id }}")
+                self.assertEqual(with_["previous-setup"], "${{ steps.previous.outputs.setup-path }}")
+
+
+class InstallerInputTests(unittest.TestCase):
+    NAMES = (
+        "installer-test-update",
+        "installer-test-seconds",
+        "installer-test-window-title",
+        "installer-test-allow-dialog",
+        "installer-test-error-title",
+        "installer-test-user-data-dir",
+        "installer-test-app-log",
+    )
+
+    def test_the_test_is_on_by_default_and_configured_the_same_everywhere(self):
+        for name in ("app-distribution", "app-dev-release", "app-snapshot", "installer-check"):
+            exposed = declared_inputs(name)
+            for key in self.NAMES:
+                with self.subTest(workflow=name, input=key):
+                    self.assertEqual(exposed[key]["default"], declared_inputs("app-distribution")[key]["default"])
+                    self.assertEqual(exposed[key]["type"], declared_inputs("app-distribution")[key]["type"])
+        self.assertIs(declared_inputs("app-distribution")["installer-test-update"]["default"], True)
+
+    def test_skip_installer_test_exists_only_on_dev_versions_and_is_off_by_default(self):
+        for name in ("app-dev-release", "app-snapshot"):
+            spec = declared_inputs(name)["skip-installer-test"]
+            self.assertEqual((spec["type"], spec["default"]), ("boolean", False))
+        self.assertNotIn("skip-installer-test", declared_inputs("installer-check"))
+
+    def test_both_dev_workflows_warn_in_the_notes_when_the_test_was_skipped(self):
+        steps = {step.get("name"): step for step in load("app-dev-release")["jobs"]["release-publish"]["steps"]}
+        # With no installer there was no test to skip, so no warning.
+        self.assertEqual(steps["dev-release-notes"]["with"]["installer-test-skipped"], "${{ inputs.installer && inputs.skip-installer-test }}")
+
+
+class InstallerCheckTests(unittest.TestCase):
+    def test_builds_and_tests_without_publishing_or_secrets(self):
+        workflow = load("installer-check")
+        self.assertEqual(list(workflow["jobs"]), ["installer-check"])
+        self.assertNotIn("secrets", (workflow.get("on") or workflow[True])["workflow_call"])
+        job = workflow["jobs"]["installer-check"]
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        uses = [step["uses"].split("@")[0].rsplit("/", 1)[-1] for step in job["steps"] if "uses" in step]
+        self.assertEqual(uses, ["checkout", "app-build", "inno-setup", "installer-previous", "installer-test"])
+        text = (WORKFLOWS / "installer-check.yml").read_text(encoding="utf-8")
+        for forbidden in ("release-publish", "release-manifest", "bot-token", "secrets."):
+            self.assertNotIn(forbidden, text)
+
+    def test_tests_the_installer_it_just_built_with_the_version_it_carries(self):
+        steps = {step.get("name"): step for step in load("installer-check")["jobs"]["installer-check"]["steps"]}
+        self.assertEqual(steps["inno-setup"]["with"]["version"], "${{ inputs.version }}")
+        self.assertEqual(steps["installer-test"]["with"]["version"], "${{ inputs.version }}")
+        self.assertEqual(steps["installer-test"]["with"]["setup-path"], "${{ steps.installer.outputs.installer-path }}")
+        self.assertEqual(steps["app-build"]["with"]["mode"], "standalone")
+
+    def test_build_inputs_match_the_release_workflows(self):
+        release = declared_inputs("app-distribution")
+        for key, spec in declared_inputs("installer-check").items():
+            if key in ("app-id", "version", "timeout") or key.startswith("installer-test"):
+                continue
+            with self.subTest(input=key):
+                self.assertEqual((spec["type"], spec["default"]), (release[key]["type"], release[key]["default"]))
+
+
+class PullRequestResultTests(unittest.TestCase):
+    """How a consumer's pull request pipeline treats the installer job on and off release branches."""
+
+    readme = (WORKFLOWS.parent.parent / "README.md").read_text(encoding="utf-8")
+    condition = re.search(r"^\s+if: (\$\{\{ startsWith\(github\.head_ref.*?\}\})\s*$", readme, re.M).group(1)
+    jobs_result = load_action("jobs-result/jobs_result.py")
+
+    def on(self, head, base):
+        return evaluate(self.condition, {}, {}, False, {"head_ref": head, "base_ref": base})
+
+    def test_the_condition_in_the_readme_selects_release_branches_into_main(self):
+        self.assertTrue(self.on("release/1.2.0", "main"))
+        self.assertFalse(self.on("feat/x", "main"))
+        self.assertFalse(self.on("release/1.2.0", "develop"))
+        self.assertFalse(self.on("hotfix/release/x", "main"))
+
+    def test_a_skipped_installer_job_is_fine_but_a_failed_one_is_not(self):
+        def ok(results):
+            needs = {job: {"result": result} for job, result in results.items()}
+            return all(row[2] for row in self.jobs_result.evaluate(needs, {"installer"}))
+
+        self.assertTrue(ok({"verify": "success", "tests": "success", "installer": "skipped"}))
+        self.assertTrue(ok({"verify": "success", "tests": "success", "installer": "success"}))
+        self.assertFalse(ok({"verify": "success", "tests": "success", "installer": "failure"}))
+        self.assertFalse(ok({"verify": "success", "tests": "success", "installer": "cancelled"}))
+
+    def test_a_skipped_installer_cannot_hide_a_failure_upstream(self):
+        # Verify failing skips the installer (its ancestor failed): Result still goes red through Verify.
+        needs = {"verify": {"result": "failure"}, "tests": {"result": "skipped"}, "installer": {"result": "skipped"}}
+        self.assertFalse(all(row[2] for row in self.jobs_result.evaluate(needs, {"installer"})))
+
+
 class EvaluatorTests(unittest.TestCase):
     """The simulation is only as good as the evaluator: pin it on the shapes the workflows use."""
 
@@ -308,6 +504,26 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("`octocat`", first)
         self.assertNotIn("@octocat", notes)
         self.assertIn("Dev build, not a release.", notes)
+
+    def test_a_skipped_installer_test_opens_with_its_own_warning(self):
+        notes = notes_script.build_notes(ci_skipped=False, installer_test_skipped=True, **self.base)
+        self.assertTrue(notes.startswith("**Warning: the installer was not tested for this build.**"))
+        self.assertIn("`octocat`", notes.splitlines()[0])
+        self.assertNotIn("@octocat", notes)
+        self.assertNotIn("CI was skipped", notes)
+
+    def test_both_warnings_show_when_both_were_skipped(self):
+        notes = notes_script.build_notes(ci_skipped=True, installer_test_skipped=True, **self.base)
+        self.assertIn("CI was skipped", notes)
+        self.assertIn("the installer was not tested", notes)
+
+    def test_main_reads_the_installer_test_flag(self):
+        env = {"NOTES_TITLE": "t", "NOTES_INSTALLER_TEST_SKIPPED": "true", "NOTES_ACTOR": "octocat"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "output"
+            with mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(out)}, clear=True), mock.patch("builtins.print"):
+                notes_script.main()
+            self.assertIn("the installer was not tested", out.read_text(encoding="utf-8"))
 
     def run_main(self, ci_skipped):
         env = {

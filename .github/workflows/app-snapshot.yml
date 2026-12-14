@@ -51,7 +51,7 @@ on:
         type: boolean
         default: false
       installer:
-        description: "true to ship a per-user Windows installer: builds standalone, packages it with Inno Setup, zips it and publishes the zip plus a signed latest.json next to it. Needs app-id and the release-signing-key secret"
+        description: "true to ship a per-user Windows installer: builds standalone, packages it with Inno Setup, tests the real installer (install, start, update, uninstall), zips it and publishes the zip plus a signed latest.json next to it. Needs app-id and the release-signing-key secret"
         required: false
         type: boolean
         default: false
@@ -60,6 +60,46 @@ on:
         required: false
         type: string
         default: ''
+      installer-test-update:
+        description: "installer: test an update over the latest published release that ships an installer (installs it, starts it and updates it while it runs, with the updater's silent flags). Skipped with a notice when there is no such release"
+        required: false
+        type: boolean
+        default: true
+      installer-test-seconds:
+        description: "installer: seconds the installed app must stay alive with its window"
+        required: false
+        type: number
+        default: 15
+      installer-test-window-title:
+        description: "installer: regular expression the main window title must match. Empty = any titled window that is not a dialog or an error"
+        required: false
+        type: string
+        default: ''
+      installer-test-allow-dialog:
+        description: "installer: regular expression of dialog titles that are expected at startup. Any other dialog fails the test"
+        required: false
+        type: string
+        default: ''
+      installer-test-error-title:
+        description: "installer: regular expression of window titles and dialog texts that mean an error. Empty = a built-in list"
+        required: false
+        type: string
+        default: ''
+      installer-test-user-data-dir:
+        description: "installer: the app's user data folder outside the install folder, %VAR% allowed. Empty = %APPDATA%\\<app-name>. It must survive the uninstall"
+        required: false
+        type: string
+        default: ''
+      installer-test-app-log:
+        description: "installer: path of a log file the app writes, %VAR% allowed; copied into the test report when it exists"
+        required: false
+        type: string
+        default: ''
+      skip-installer-test:
+        description: "With `installer`: skip the installer test and publish the pre-release anyway. The release notes then start with a warning that says so and who started the run"
+        required: false
+        type: boolean
+        default: false
       ci:
         description: "Run the app's CI (`pyqt-app-ci`) before the build; a failing CI never builds. Off by default: callers that do not opt in behave as before. Needs `runs-on` and `package` (the dev release can skip it, see `skip-ci`)"
         required: false
@@ -153,6 +193,14 @@ jobs:
       clear-cache: ${{ inputs.clear-cache }}
       installer: ${{ inputs.installer }}
       app-id: ${{ inputs.app-id }}
+      installer-test-update: ${{ inputs.installer-test-update }}
+      installer-test-seconds: ${{ inputs.installer-test-seconds }}
+      installer-test-window-title: ${{ inputs.installer-test-window-title }}
+      installer-test-allow-dialog: ${{ inputs.installer-test-allow-dialog }}
+      installer-test-error-title: ${{ inputs.installer-test-error-title }}
+      installer-test-user-data-dir: ${{ inputs.installer-test-user-data-dir }}
+      installer-test-app-log: ${{ inputs.installer-test-app-log }}
+      skip-installer-test: ${{ inputs.skip-installer-test }}
       ci: ${{ inputs.ci }}
       skip-ci: ${{ inputs.skip-ci }}
       runs-on: ${{ inputs.runs-on }}
