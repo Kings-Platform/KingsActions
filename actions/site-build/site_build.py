@@ -37,6 +37,15 @@ def folder_size(folder: Path) -> int:
     return sum(path.stat().st_size for path in folder.rglob("*") if path.is_file())
 
 
+def empty_pages(folder: Path) -> list[str]:
+    """HTML files with no content: GitHub Pages serves them as a blank page with status 200."""
+    return sorted(
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*.html")
+        if path.is_file() and path.stat().st_size == 0
+    )
+
+
 def main() -> None:
     root = Path(os.environ.get("WORKING_DIRECTORY") or ".")
     install = os.environ.get("INSTALL", "").strip()
@@ -51,6 +60,9 @@ def main() -> None:
     env = {"PYTHONUTF8": "1", **os.environ, **parse_env(os.environ.get("EXTRA_ENV", ""))}
     if os.environ.get("QT", "false") == "true":
         env["QT_QPA_PLATFORM"] = "offscreen"
+        if sys.platform == "win32":
+            # The offscreen platform doesn't look up the system fonts: text would render as boxes.
+            env.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
     if install:
         print(f"::group::pip install {install}")
@@ -68,6 +80,11 @@ def main() -> None:
     site = (root / site_dir).resolve()
     if not site.is_dir() or not any(site.iterdir()):
         fail(f"The build command succeeded but site-dir '{site_dir}' is missing or empty (looked in {site})")
+
+    empty = empty_pages(site)
+    if empty:
+        listed = ", ".join(empty[:10]) + (", ..." if len(empty) > 10 else "")
+        fail(f"The build command succeeded but left {len(empty)} empty HTML page(s): {listed}")
 
     size = folder_size(site)
     print(f"Built {site} ({size / 1_000_000:.1f} MB)")

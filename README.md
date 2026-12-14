@@ -1410,7 +1410,7 @@ runtime, and `qt: true` makes a Qt-based generator run headless.
 |---|---|
 | [`site-build`](.github/workflows/site-build.yml) | One job of a pull request pipeline: checks out the full history, builds, uploads the site as a normal artifact (3 days) for a person to open. Never publishes |
 | [`site-publish`](.github/workflows/site-publish.yml) | The `deploy` box after a release: `check` (Pages is on) → `build` (the release tag, after the wiki sync) → `deploy` (`actions/deploy-pages`) |
-| [`site-build`](actions/site-build/action.yml) (action) | The build behind both: Python, Qt libraries, install, wiki, command, check that the folder has files, uploads |
+| [`site-build`](actions/site-build/action.yml) (action) | The build behind both: Python, Qt libraries, install, wiki, command, check that the folder has files and no HTML page is empty, uploads |
 | [`wiki-checkout`](actions/wiki-checkout/action.yml) | Clones the wiki and exports its path; in a PR it prefers the wiki branch `pr-<number>` |
 | [`wiki-wait`](actions/wiki-wait/action.yml) | Waits, bounded, until the wiki branch of the merged PR is gone (`wiki-sync` published it) |
 | [`pages-check`](actions/pages-check/action.yml) | Fails with what to enable when Pages is off; read-only |

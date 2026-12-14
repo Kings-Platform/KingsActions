@@ -80,6 +80,16 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing or empty", out)
 
+    def test_empty_html_pages_fail_the_build_and_are_listed(self):
+        command = (
+            f"{sys.executable!r} -c \"import pathlib; p = pathlib.Path('out/guide'); p.mkdir(parents=True); "
+            "pathlib.Path('out/index.html').write_text('x'); (p / 'index.html').touch(); (p / '.nojekyll').touch()\""
+        )
+        code, out, written = self.run_main(COMMAND=command)
+        self.assertEqual(code, 1)
+        self.assertIn("1 empty HTML page(s): guide/index.html", out)
+        self.assertEqual(written, "")
+
     def test_the_extra_environment_reaches_the_command(self):
         command = f"{sys.executable!r} -c \"import os, pathlib; p = pathlib.Path('out'); p.mkdir(); (p / 'v').write_text(os.environ['MY_FLAG'])\""
         code, _, _ = self.run_main(COMMAND=command, EXTRA_ENV="MY_FLAG=on")
@@ -105,6 +115,25 @@ class SiteBuildTests(unittest.TestCase):
             (self.root / "out").rmdir()
             self.run_main(COMMAND=command, QT="false")
             self.assertEqual((self.root / "out" / "v").read_text(), "unset")
+
+    def test_qt_on_windows_points_to_the_system_fonts_unless_the_caller_did(self):
+        seen = []
+
+        def fake_run(argv, **kwargs):
+            seen.append(kwargs["env"].get("QT_QPA_FONTDIR"))
+            (self.root / "out").mkdir(exist_ok=True)
+            (self.root / "out" / "index.html").write_text("x")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(build.subprocess, "run", fake_run), mock.patch.dict(os.environ):
+            os.environ.pop("QT_QPA_FONTDIR", None)
+            with mock.patch.object(build.sys, "platform", "win32"):
+                self.run_main(QT="true")
+                self.run_main(QT="true", EXTRA_ENV="QT_QPA_FONTDIR=D:/fonts")
+                self.run_main(QT="false")
+            with mock.patch.object(build.sys, "platform", "linux"):
+                self.run_main(QT="true")
+        self.assertEqual(seen, ["C:/Windows/Fonts", "D:/fonts", None, None])
 
     def test_install_runs_pip_with_the_split_arguments_before_the_command(self):
         calls = []

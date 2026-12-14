@@ -53,6 +53,16 @@ class SitePublishTests(unittest.TestCase):
         self.assertEqual(deploy["environment"]["name"], "github-pages")
         self.assertEqual([s["uses"] for s in deploy["steps"]], ["actions/deploy-pages@v5"])
 
+    def test_a_repeated_build_gets_its_own_pages_artifact_and_deploy_reads_that_one(self):
+        action = yaml.safe_load((WORKFLOWS.parent.parent / "actions" / "site-build" / "action.yml").read_text(encoding="utf-8"))
+        name = next(s for s in action["runs"]["steps"] if s.get("id") == "pages")
+        self.assertIn("$GITHUB_RUN_ATTEMPT", name["run"])
+        upload = next(s for s in action["runs"]["steps"] if "upload-pages-artifact" in s.get("uses", ""))
+        self.assertEqual(upload["with"]["name"], "${{ steps.pages.outputs.name }}")
+        self.assertEqual(
+            self.jobs["deploy"]["steps"][0]["with"]["artifact_name"], "${{ needs.build.outputs.pages-artifact-name }}"
+        )
+
     def test_the_check_is_read_only_and_runs_before_any_build_work(self):
         check = self.jobs["check"]
         self.assertEqual(check["permissions"], {"pages": "read"})

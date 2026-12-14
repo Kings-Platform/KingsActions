@@ -75,6 +75,9 @@ on:
       size:
         description: Size of the built site in bytes
         value: ${{ jobs.site-build.outputs.size }}
+      pages-artifact-name:
+        description: Name of the Pages artifact, for deploy-pages. Empty when pages-artifact is off
+        value: ${{ jobs.site-build.outputs.pages-artifact-name }}
 
 permissions: {}
 
@@ -86,6 +89,7 @@ jobs:
       pull-requests: read
     outputs:
       size: ${{ steps.build.outputs.size }}
+      pages-artifact-name: ${{ steps.build.outputs.pages-artifact-name }}
     steps:
       # Full history: a git-versioned backend (hatch-vcs) reads the tags to name the version.
       - uses: actions/checkout@v7
