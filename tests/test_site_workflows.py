@@ -27,7 +27,7 @@ class SitePublishTests(unittest.TestCase):
         self.publish = load("site-publish")
         self.job = self.publish["jobs"]["site"]
         self.action = action("site-publish")
-        self.steps = self.action["runs"]["steps"]
+        self.guard, *self.steps = self.action["runs"]["steps"]
 
     def test_the_workflow_is_one_job_that_uses_the_action(self):
         self.assertEqual(list(self.publish["jobs"]), ["site"])
@@ -43,17 +43,25 @@ class SitePublishTests(unittest.TestCase):
         self.assertEqual(self.job["runs-on"], "${{ inputs.runs-on }}")
 
     def test_every_input_of_the_action_is_passed_by_the_workflow(self):
-        self.assertEqual(set(self.action["inputs"]), set(self.job["steps"][0]["with"]))
+        # `ref` publishes without a release, and the workflow always has one.
+        self.assertEqual(set(self.action["inputs"]) - {"ref"}, set(self.job["steps"][0]["with"]))
         passed = set(triggers(self.publish)["workflow_call"]["inputs"]) - {"released", "runs-on"}
         self.assertEqual(passed, set(self.job["steps"][0]["with"]))
 
     def test_the_build_is_made_from_the_release_tag_with_the_full_history(self):
         checkout = self.steps[0]
         self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
-        self.assertEqual(checkout["with"]["ref"], "refs/tags/${{ inputs.tag }}")
+        self.assertEqual(
+            checkout["with"]["ref"], "${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || inputs.ref }}"
+        )
         self.assertEqual(checkout["with"]["fetch-depth"], 0)
         self.assertIs(checkout["with"]["persist-credentials"], False)
-        self.assertTrue(self.action["inputs"]["tag"]["required"])
+
+    def test_neither_a_tag_nor_a_ref_stops_before_the_checkout(self):
+        self.assertEqual(self.guard["run"], 'test -n "$TAG$REF"')
+        self.assertEqual(self.guard["env"], {"TAG": "${{ inputs.tag }}", "REF": "${{ inputs.ref }}"})
+        self.assertFalse(self.action["inputs"]["tag"]["required"] or self.action["inputs"]["ref"]["required"])
+        self.assertTrue(triggers(self.publish)["workflow_call"]["inputs"]["tag"]["required"])
 
     def test_the_check_comes_right_after_the_checkout_and_before_any_build_work(self):
         self.assertTrue(self.steps[1]["uses"].startswith("Kings-Platform/KingsActions/actions/pages-check@"))
