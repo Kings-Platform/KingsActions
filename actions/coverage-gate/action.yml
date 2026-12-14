@@ -1,0 +1,54 @@
+name: coverage-gate
+description: >
+  Test coverage gate for a pull request, around a pytest run that happens anyway, so the tests run once.
+  `part: enable` (before the tests) turns pytest-cov on through PYTEST_ADDOPTS when the project configures
+  coverage (a `[tool.coverage]` table in pyproject.toml or a `.coveragerc`); otherwise it skips and the
+  project is left alone. `part: check` (after the tests) judges the lines the pull request adds or changes
+  (diff-cover against the merge base with the base branch) and the total, writes both numbers and the lines
+  without tests to the job summary and annotates them on the pull request. It needs the full git history.
+  A pull request with no changed measured code passes the new-code limit. It writes nothing to the pull
+  request and needs no permission.
+
+inputs:
+  part:
+    description: "`enable` before the tests, `check` after them"
+    required: true
+  base-ref:
+    description: "Base branch of the pull request (`github.base_ref`). Empty (a push) = the check is skipped"
+    required: false
+    default: ''
+  min-new-code:
+    description: Minimum coverage, in percent, of the lines the pull request adds or changes
+    required: false
+    default: '80'
+  min-total:
+    description: Minimum total coverage, in percent
+    required: false
+    default: '80'
+  pytest-cov-version:
+    description: Version of pytest-cov installed by `enable`
+    required: false
+    default: '7.1.0'
+  diff-cover-version:
+    description: Version of diff-cover installed by `check`
+    required: false
+    default: '12.0.0'
+  working-directory:
+    description: Folder of the project, where the coverage data file is
+    required: false
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: Coverage gate
+      run: python "${{ github.action_path }}"/coverage_gate.py
+      shell: bash
+      env:
+        PART: ${{ inputs.part }}
+        BASE_REF: ${{ inputs.base-ref }}
+        MIN_NEW_CODE: ${{ inputs.min-new-code }}
+        MIN_TOTAL: ${{ inputs.min-total }}
+        PYTEST_COV_VERSION: ${{ inputs.pytest-cov-version }}
+        DIFF_COVER_VERSION: ${{ inputs.diff-cover-version }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}

@@ -1,0 +1,136 @@
+import io
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from loader import load
+
+cg = load("coverage-gate/coverage_gate.py")
+
+DIFF = {
+    "total_num_lines": 10,
+    "total_num_violations": 4,
+    "src_stats": {
+        "app/a.py": {"violation_lines": [3, 4, 5, 9]},
+        "app/b.py": {"violation_lines": []},
+    },
+}
+NO_CHANGE = {"total_num_lines": 0, "total_num_violations": 0, "src_stats": {}}
+
+
+class CoverageGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cwd = os.getcwd()
+        self.env_file = self.root / "env"
+        self.summary_file = self.root / "summary"
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        self.tmp.cleanup()
+
+    def run_main(self, **env):
+        env = {"WORKING_DIRECTORY": str(self.root), "GITHUB_ENV": str(self.env_file),
+               "GITHUB_STEP_SUMMARY": str(self.summary_file), "MIN_NEW_CODE": "80", "MIN_TOTAL": "80",
+               "PYTEST_COV_VERSION": "1", "DIFF_COVER_VERSION": "1", **env}
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = cg.main(env)
+            except SystemExit as stop:
+                code = stop.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_line_ranges_join_consecutive_lines(self):
+        self.assertEqual(cg.line_ranges([9, 3, 4, 5, 7]), [(3, 5), (7, 7), (9, 9)])
+
+    def test_enable_skips_a_project_without_coverage_configuration(self):
+        (self.root / "pyproject.toml").write_text("[tool.ruff]\n")
+        with mock.patch.object(cg, "pip_install") as pip:
+            code, out, _ = self.run_main(PART="enable")
+        self.assertEqual(code, 0)
+        self.assertIn("not measured", out)
+        pip.assert_not_called()
+        self.assertFalse(self.env_file.exists())
+
+    def test_enable_turns_pytest_cov_on_for_a_pyproject_table(self):
+        (self.root / "pyproject.toml").write_text("[tool.coverage.run]\nsource = ['app']\n")
+        with mock.patch.object(cg, "pip_install") as pip:
+            code, _, _ = self.run_main(PART="enable", PYTEST_ADDOPTS="-q")
+        self.assertEqual(code, 0)
+        pip.assert_called_once_with("pytest-cov==1")
+        written = self.env_file.read_text()
+        self.assertIn("PYTEST_ADDOPTS=-q --cov --cov-append", written)
+        self.assertIn("COVERAGE_GATE=on", written)
+
+    def test_enable_accepts_a_coveragerc(self):
+        (self.root / ".coveragerc").write_text("[run]\n")
+        with mock.patch.object(cg, "pip_install"):
+            self.run_main(PART="enable")
+        self.assertIn("COVERAGE_GATE=on", self.env_file.read_text())
+
+    def test_check_skips_when_coverage_was_not_enabled(self):
+        with mock.patch.object(cg, "measure") as measure:
+            code, out, _ = self.run_main(PART="check", BASE_REF="develop")
+        self.assertEqual(code, 0)
+        self.assertIn("gate skipped", out)
+        measure.assert_not_called()
+
+    def test_check_skips_outside_a_pull_request(self):
+        with mock.patch.object(cg, "measure") as measure:
+            code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on")
+        self.assertEqual(code, 0)
+        self.assertIn("not a pull request", out)
+        measure.assert_not_called()
+
+    def test_check_passes_when_both_numbers_are_above_the_limits(self):
+        diff = {**DIFF, "total_num_violations": 1}
+        with mock.patch.object(cg, "measure", return_value=(90.5, diff)) as measure:
+            code, out, err = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(code, 0)
+        measure.assert_called_once_with("develop", "1")
+        self.assertIn("90% of 10 lines", out)
+        self.assertIn("90.5%", self.summary_file.read_text())
+        self.assertNotIn("::error", out + err)
+
+    def test_check_fails_on_new_code_and_annotates_each_range(self):
+        with mock.patch.object(cg, "measure", return_value=(95.0, DIFF)):
+            code, out, err = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(code, 1)
+        self.assertIn("60% of 10 lines", out)
+        self.assertIn("| `app/a.py` | 3-5, 9 |", self.summary_file.read_text())
+        self.assertIn("::error file=app/a.py,line=3,endLine=5", out)
+        self.assertIn("::error file=app/a.py,line=9,endLine=9", out)
+        self.assertIn("below the limit", err)
+
+    def test_check_fails_on_total_even_when_the_new_code_is_covered(self):
+        with mock.patch.object(cg, "measure", return_value=(79.9, {**DIFF, "total_num_violations": 0})):
+            code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(code, 1)
+        self.assertIn("79.9%", out)
+
+    def test_a_pull_request_with_no_measured_changes_passes_the_new_code_limit(self):
+        with mock.patch.object(cg, "measure", return_value=(85.0, NO_CHANGE)):
+            code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(code, 0)
+        self.assertIn("no changed line is measured", out)
+
+    def test_annotations_are_capped(self):
+        lines = list(range(1, 60, 2))
+        diff = {"total_num_lines": 30, "total_num_violations": 30, "src_stats": {"a.py": {"violation_lines": lines}}}
+        with mock.patch.object(cg, "measure", return_value=(95.0, diff)):
+            _, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(out.count("::error file="), cg.MAX_ANNOTATIONS)
+
+    def test_unknown_part_fails(self):
+        code, _, err = self.run_main(PART="other")
+        self.assertEqual(code, 1)
+        self.assertIn("enable or check", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
