@@ -905,8 +905,12 @@ On `pull_request` the job evaluates the PR. On `workflow_dispatch` and `schedule
 PRs instead and, for each non-draft PR of the repo (forks are skipped), finds the `pull_request` runs
 of `rerun-workflow` for the PR's head commit and compares the evaluation with their conclusion (the
 conclusion of `rerun-job` in the latest attempt, when set). That is how an approval made in Notion
-reaches the PR. The sweep never fails because a PR is not approved, only on real errors. Skipped,
-with a log line: a run still in progress, a PR with no run yet, a job skipped because an earlier job
+reaches the PR. The sweep never fails because a PR is not approved, only on real errors. A re-run
+needs the run to be complete, so a sweep of one PR (`pr-number`) first waits for its unfinished runs,
+up to `wait-seconds` (default 1200, polling every 15 s), and then judges every run of the commit; a
+run still going after that is a warning (the approval was not applied to it). A sweep of every open
+PR does not wait unless `wait-seconds` is set, and then it waits one PR after the other. Skipped,
+with a log line: a PR with no run yet, a job skipped because an earlier job
 failed (there is no verdict to correct until that is fixed) and a run too old to be re-run (a
 warning). A run with no job of that name is a warning.
 

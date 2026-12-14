@@ -22,6 +22,8 @@ EXPECTED_CONCLUSION = {"pass": "success", "fail": "failure"}
 # A job of a called workflow is named `<caller job> / <called job>` by the jobs API.
 JOB_NAME_SEPARATOR = " / "
 POLL_SECONDS = 15
+# A sweep of one named PR waits this long for an unfinished run unless wait-seconds says otherwise.
+PR_WAIT_SECONDS = 1200
 
 URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 PAGE_ID_RE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
@@ -403,7 +405,12 @@ def sweep_pr(config: dict, evaluator: Evaluator, files: list[str], pr: dict) -> 
     if not runs:
         print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of {', '.join(files)} for {pr['head']['sha'][:7]}")
         return state, "skipped (no run)"
-    if any(run["status"] != "completed" for run in runs):
+    unfinished = [run for run in runs if run["status"] != "completed"]
+    if unfinished:
+        if config["wait_seconds"]:
+            ids = ", ".join(str(run["id"]) for run in unfinished)
+            print(f"::warning title=evidence-check::PR #{pr['number']}: run {ids} still in progress after {config['wait_seconds']}s; "
+                  "the approval was not applied to it")
         return state, "skipped (run in progress)"
     if config["rerun_job"]:
         return state, ", ".join(sorted({sweep_job(config, state, run) for run in runs}))
@@ -473,6 +480,14 @@ def run(config: dict, event_name: str, event_path: str) -> int:
     return 1
 
 
+def wait_seconds(env) -> int:
+    """The explicit wait-seconds (0 included); unset, a sweep of one PR waits and a full sweep does not."""
+    value = env.get("WAIT_SECONDS", "").strip()
+    if value:
+        return int(value)
+    return PR_WAIT_SECONDS if env.get("PR_NUMBER", "").strip() else 0
+
+
 def config_from_env() -> dict:
     env = os.environ
     return {
@@ -492,7 +507,7 @@ def config_from_env() -> dict:
         "rerun_workflow": env.get("RERUN_WORKFLOW", ""),
         "rerun_job": env.get("RERUN_JOB", "").strip(),
         "pr_number": env.get("PR_NUMBER", "").strip(),
-        "wait_seconds": int(env.get("WAIT_SECONDS") or 0),
+        "wait_seconds": wait_seconds(env),
     }
 
 

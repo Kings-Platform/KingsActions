@@ -660,6 +660,61 @@ class SinglePrTests(unittest.TestCase):
         _, _, sleep = self.go(pr(BODY, sha="s1"), {"s1": run_of(None, status="in_progress")}, {})
         sleep.assert_not_called()
 
+    def waiting(self, polls, jobs, error_at=None, **overrides):
+        """Sweeps PR 7 while each run listing returns the next of `polls` (the last one repeats)."""
+        seen = []
+
+        class Scripted(FakeGitHub):
+            def __call__(self, method, url, *args, **kwargs):
+                if "/actions/workflows/" in url:
+                    self.run_queries.append(url)
+                    if error_at is not None and len(self.run_queries) > error_at:
+                        raise ec.HttpError(500, "boom")
+                    return {"workflow_runs": polls[min(len(self.run_queries), len(polls)) - 1]}
+                return super().__call__(method, url, *args, **kwargs)
+
+        fake = Scripted([pr(BODY, sha="s1", number=7)], {}, {ID_A: page()}, jobs=jobs)
+        cfg = config(pr_number="7", rerun_workflow="pr.yml", rerun_job="Evidence", **{"wait_seconds": 60, **overrides})
+        with mock.patch.object(ec, "request", fake), mock.patch.object(ec.time, "sleep") as sleep, \
+                mock.patch("builtins.print") as printed, mock.patch("sys.stderr"):
+            code = ec.run(cfg, "pull_request", "")
+        seen.extend(call.args[0] for call in printed.call_args_list)
+        return code, fake, sleep, seen
+
+    def test_a_run_in_progress_that_ends_with_a_stale_failure_has_its_evidence_job_rerun(self):
+        # Evidence ends in seconds and failed before the approval; the run finishes red later.
+        polls = [[run_of(None, status="in_progress", run_id=5)], [run_of(None, status="in_progress", run_id=5)],
+                 [run_of("failure", run_id=5)]]
+        code, fake, sleep, _ = self.waiting(polls, {5: [job_of(job_id=3, conclusion="failure")]})
+        self.assertEqual(code, 0)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual([u.rsplit("/actions/", 1)[1] for u in fake.reruns], ["jobs/3/rerun"])
+
+    def test_two_runs_of_the_same_commit_are_both_judged_after_the_wait(self):
+        done = [run_of("failure", run_id=5), run_of("failure", run_id=6)]
+        polls = [[run_of("failure", run_id=5), run_of(None, status="in_progress", run_id=6)], done]
+        jobs = {5: [job_of(job_id=3, conclusion="failure")], 6: [job_of(job_id=4, conclusion="failure")]}
+        _, fake, sleep, _ = self.waiting(polls, jobs)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertEqual(sorted(u.rsplit("/actions/", 1)[1] for u in fake.reruns), ["jobs/3/rerun", "jobs/4/rerun"])
+
+    def test_a_run_that_never_finishes_ends_with_a_warning_and_no_rerun(self):
+        code, fake, sleep, printed = self.waiting([[run_of(None, status="in_progress", run_id=5)]], {}, wait_seconds=30)
+        self.assertEqual((code, fake.reruns, sleep.call_count), (0, [], 2))
+        warning = next(line for line in printed if line.startswith("::warning"))
+        self.assertIn("run 5 still in progress after 30s", warning)
+
+    def test_an_api_error_while_waiting_fails_the_job(self):
+        polls = [[run_of(None, status="in_progress", run_id=5)]]
+        code, fake, _, _ = self.waiting(polls, {}, error_at=1)
+        self.assertEqual((code, fake.reruns), (1, []))
+
+    def test_wait_seconds_default_depends_on_the_sweep(self):
+        self.assertEqual(ec.wait_seconds({"PR_NUMBER": "7"}), ec.PR_WAIT_SECONDS)
+        self.assertEqual(ec.wait_seconds({"PR_NUMBER": "7", "WAIT_SECONDS": "0"}), 0)
+        self.assertEqual(ec.wait_seconds({"PR_NUMBER": "", "WAIT_SECONDS": ""}), 0)
+        self.assertEqual(ec.wait_seconds({"WAIT_SECONDS": "90"}), 90)
+
     def test_without_pr_number_a_pull_request_event_still_evaluates_the_gate(self):
         # The default behaviour: inside the PR workflow the job is the gate, not a sweep.
         fake = FakeGitHub([pr(BODY)], notion={ID_A: page(status="In review")})
