@@ -75,9 +75,12 @@ inputs:
     required: false
     default: ''
   wait-seconds:
-    description: How long the sweep waits for an unfinished run of the PR before skipping it
+    description: >
+      The sweep judges every PR whose runs are finished, then waits for the others together, up to
+      this long in all, before skipping them with a warning (a re-run needs the run to be complete).
+      0 = do not wait
     required: false
-    default: '0'
+    default: '1200'
 
   notion-sync:
     description: "'true' to also write the PR on each linked evidence page (second, optional step; never fails the job)"
