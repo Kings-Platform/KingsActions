@@ -17,7 +17,8 @@ jobs:
   recheck:
     name: Recheck title
     # A body edit also fires `edited`; only a title edit can change the verdict.
-    if: ${{ github.event.action != 'edited' || github.event.changes.title != null }}
+    # A draft has no run of pr.yml to re-run.
+    if: ${{ github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.title != null) }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

@@ -1,0 +1,100 @@
+name: pipeline
+
+# One graph for the repo's own CI: Verify (title, actionlint, zizmor) -> Tests -> Result.
+# pr.yml calls it on a PR that is ready for review and main.yml as its `ci` box on every push to main;
+# `pipeline / Result` is the one check to require.
+# This repo's own actions come from the checkout (`./actions/...`): the pipeline must be able to
+# run an action that the latest major tag does not have yet.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    # Every step runs once the checkout worked, so one run lists every problem; any failure fails the job.
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The step name is read by the pr-title-recheck action to tell a title failure from the others.
+      - name: PR title
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
+        uses: ./actions/pr-title-check
+        with:
+          title: ${{ github.event.pull_request.title }}
+          live-title: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+
+      - name: Workflow lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./actions/actionlint
+
+      - name: Workflow audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./actions/zizmor
+        with:
+          min-severity: low
+
+  tests:
+    name: Tests
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      # Only the action.yml parse test needs it; the scripts themselves are stdlib-only.
+      - name: Install PyYAML
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python -m pip install pyyaml
+
+      - name: Compile
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python -m compileall -q actions
+
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python -m unittest discover -s tests
+
+  result:
+    name: Result
+    needs: [verify, tests]
+    # always(): a failed or skipped job upstream must still produce this check, and it must be red.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The checkout is what makes the local action available.
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the jobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./actions/jobs-result
+        with:
+          needs: ${{ toJSON(needs) }}

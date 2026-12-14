@@ -19,11 +19,11 @@
 ## Referências internas
 
 - Dentro de reusable workflow ou composite, citar action deste repo pelo caminho completo: `Kings-Platform/KingsActions/actions/...@v2`. O `./` resolve no checkout do **chamador**, não aqui.
-- Exceção: o CI do próprio repo (`main.yml`, `pr.yml`, `title-recheck.yml`) usa `./actions/...` — a action pode ainda não existir na tag de major (bootstrap).
+- Exceção: o CI do próprio repo (`main.yml`, `pr.yml`, `pipeline.yml`, `title-recheck.yml`) usa `./actions/...` — a action pode ainda não existir na tag de major (bootstrap).
 - Todas as referências internas `@vN` apontam pra **mesma** major (um teste garante). Um PR que lança uma major nova troca todas elas no próprio PR.
 - Consumidor sempre `@vN`, nunca `@main` nem versão exata.
 
-- Todo repo de actions deve rodar o `workflow-audit` nos PRs; este repo trava em `min-severity: low` (passo `Workflow audit` do job `Verify` do `pr.yml`).
+- Todo repo de actions deve rodar o `workflow-audit` nos PRs; este repo trava em `min-severity: low` (passo `Workflow audit` do job `Verify` do `pipeline.yml`).
 
 ## Versionamento
 
@@ -33,7 +33,7 @@
   `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O passo
   `PR title` do `Verify` barra título sem tipo, e no push o `release` falha se o commit veio de um PR sem tipo no assunto e sem label `no-version` (`require-type-on-push: 'false'` desliga; push direto só avisa). O merge é **squash** (o assunto do commit é o título).
 - O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` (padrão em "Delivery graph standard" do README):
-  - `ci`: o `pr.yml` no commit do merge (o passo `PR title` só roda em PR); `release` tem `needs: ci`.
+  - `ci`: o `pipeline.yml` no commit do merge (o passo `PR title` só roda em PR); `release` tem `needs: ci`.
   - `release`: lê o tipo do assunto do commit (`pr-title-check` com `required: 'false'`); com `none` (ou `no-version`) termina verde com `released: false`. Senão calcula a versão a partir da última release publicada e cria `vX.Y.Z` + a GitHub Release no commit do merge.
   - `deploy` (só se `released`): move a major (`git/major-tag-move`), no environment `release`.
   - O workflow inteiro usa o grupo de `concurrency` `release` (`cancel-in-progress: false`), pra dois merges seguidos não calcularem a mesma versão.
