@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -37,6 +38,23 @@ class MainUploadTests(unittest.TestCase):
 
     def test_no_asset_no_upload(self):
         self.assertFalse([c for c in self.run_main("") if c[:2] == ("release", "upload")])
+
+
+class CreatedOutputTests(unittest.TestCase):
+    def created_output(self, exists: bool) -> str:
+        with tempfile.NamedTemporaryFile("r+") as out:
+            env = {"RELEASE_VERSION": "1.0.0", "RELEASE_NOTES": "notes", "GITHUB_OUTPUT": out.name}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(release, "release_exists", return_value=exists), \
+                    mock.patch.object(release, "gh"):
+                release.main()
+            return out.read()
+
+    def test_a_new_release_is_reported_as_created(self):
+        self.assertEqual(self.created_output(False), "created=true\n")
+
+    def test_a_reused_release_is_not_reported_as_created(self):
+        self.assertEqual(self.created_output(True), "created=false\n")
 
 
 if __name__ == "__main__":

@@ -529,7 +529,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
-    <td>Creates or reuses a release, fills its notes and uploads optional assets (one path per line). Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
+    <td>Creates or reuses a release, fills its notes and uploads optional assets (one path per line). Output <code>created</code>: <code>'true'</code> when this run created the release, <code>'false'</code> when it already existed. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
@@ -996,6 +996,13 @@ jobs:
 | `installer-test-update`, `installer-test-seconds`, `installer-test-window-title`, `installer-test-allow-dialog`, `installer-test-error-title`, `installer-test-user-data-dir`, `installer-test-app-log` | see [Installer test](#installer-test) | Tune the installer test; the defaults need nothing from the app |
 | `ci` | `false` | Runs `pyqt-app-ci` before the build, when the version changed. Cannot be skipped. Also takes the CI inputs (`runs-on` and `package` required then, [details](#app-ci-before-the-build)) |
 
+Outputs, for a job that runs after the release (for instance [`site-publish`](#static-sites-github-pages)):
+
+| Output | Value |
+|---|---|
+| `released` | `'true'` only when this run published the release. Empty when nothing was published (version unchanged, CI red, installer test failed or skipped); `'false'` when the release already existed and was reused |
+| `tag` | The tag this run created (`<tag-prefix><version>`); empty when nothing was published |
+
 ### App CI before the build
 
 `app-distribution`, `app-dev-release` and `app-snapshot` can run [`pyqt-app-ci`](#pyqt-apps) before the
@@ -1386,7 +1393,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
 | `site-publish` | The `deploy` box of a caller, after its `release` job: one job, `site`: check Pages is on → [`site-build`](actions/site-build/action.yml) on the release tag → deploy to Pages. Skipped unless `released` is `'true'`. A caller that wants its own job name uses the [`site-publish` action](actions/site-publish/action.yml) instead |
-| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `installer-test` (with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
+| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `installer-test` (with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs; the workflow exposes `released` and `tag` |
 | `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `installer-test` (with `installer`, skippable with `skip-installer-test`) → `release-publish`. Same caveat |
 | `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
 

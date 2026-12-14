@@ -153,6 +153,13 @@ on:
         required: false
         type: string
         default: '0.17.7'
+    outputs:
+      released:
+        description: "'true' only when this run published the release; empty when nothing was published (version unchanged, CI or installer test not green) and 'false' when the release already existed"
+        value: ${{ jobs.release-publish.outputs.released }}
+      tag:
+        description: "Tag this run created (<tag-prefix><version>); empty when nothing was published"
+        value: ${{ jobs.release-publish.outputs.tag }}
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App; pushes and releases are made as the bot, which may bypass the branch rulesets and whose pushes start CI. Empty = the default token"
@@ -315,6 +322,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+    outputs:
+      released: ${{ steps.publish.outputs.created }}
+      tag: ${{ steps.publish.outputs.created == 'true' && format('{0}{1}', inputs.tag-prefix, needs.validation.outputs.version) || '' }}
     steps:
       - id: bot
         name: bot-token
@@ -359,7 +369,8 @@ jobs:
           channel: stable
           signing-key: ${{ secrets.release-signing-key }}
 
-      - name: release-publish
+      - id: publish
+        name: release-publish
         uses: Kings-Platform/KingsActions/actions/git/release-publish@v2
         with:
           version: ${{ needs.validation.outputs.version }}
