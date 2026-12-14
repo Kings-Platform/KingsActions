@@ -680,6 +680,10 @@ consumer, never directly in a production repo.
     <td>Runs pytest on a folder when it exists and has tests; otherwise skips with a <code>::notice::</code> and succeeds. Supports <code>ignore</code> paths, a kill <code>timeout</code> and a real (unset) or chosen <code>QT_QPA_PLATFORM</code>.</td>
   </tr>
   <tr>
+    <td><a href="actions/coverage-gate/action.yml">coverage-gate</a></td>
+    <td>Test coverage gate around a pytest run that happens anyway. <code>part: enable</code> turns pytest-cov on when the project configures coverage; <code>part: check</code> judges the lines a pull request adds or changes (diff-cover, against the merge base) and the total, and writes both numbers and the lines without tests to the job summary and as annotations. See <a href="#example-coverage-gate">Example: coverage gate</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/python-package-build/action.yml">python-package-build</a></td>
     <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or when tags exist but none is reachable from the commit, when the backend reads the version from git (hatch-vcs, setuptools-scm); a repository with no tag at all builds with a warning (its first release, version <code>0.1.dev</code>). Can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
   </tr>
@@ -714,6 +718,51 @@ is the folder that holds the asset folders, and `folders` (default `auto`: every
   with:
     root: resources
 ```
+
+### Example: coverage gate
+
+[`coverage-gate`](actions/coverage-gate/action.yml) wraps the tests the job already runs, so they run once. The
+project opts in by configuring coverage (a `[tool.coverage]` table in `pyproject.toml`, or a `.coveragerc`),
+which also says what to measure and omit; without one, both parts skip with a notice.
+
+```yaml
+- uses: actions/checkout@v7
+  with: {fetch-depth: 0, persist-credentials: false}   # diff-cover needs the history
+- run: python -m pip install -e ".[test]"
+- uses: Kings-Platform/KingsActions/actions/coverage-gate@v2
+  with: {part: enable, base-ref: ${{ github.base_ref }}}                                 # sets PYTEST_ADDOPTS for every pytest run after it
+- uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
+  with: {path: tests}
+- uses: Kings-Platform/KingsActions/actions/coverage-gate@v2
+  with:
+    part: check
+    base-ref: ${{ github.base_ref }}
+    min-new-code: '80'
+    min-total: '80'
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `part` | | `enable` before the tests, `check` after them |
+| `base-ref` | `''` | Base branch of the pull request. Empty (a push) skips the check |
+| `min-new-code` | `80` | Minimum coverage, in percent, of the lines the PR adds or changes |
+| `min-total` | `80` | Minimum total coverage (lines and branches, as coverage.py counts) |
+| `pytest-cov-version`, `diff-cover-version` | pinned | Tool versions installed by `enable` and `check` |
+| `working-directory` | `.` | Folder of the project |
+
+- The new lines are `git diff origin/<base>...HEAD`: the diff against the merge base, so a branch that is behind its
+  base is not judged for the base's lines. On a `pull_request` checkout (the merge commit) that is exactly the PR's
+  own change. A PR that changes no measured file passes the new-code limit.
+- `[tool.coverage.run] relative_files = true` is needed when the tests run on a different OS than the report is read.
+- On a pull request, `enable` fails when the base branch has the coverage configuration and the PR does not (read with
+  `git show origin/<base>:pyproject.toml`), so deleting it cannot switch the gate off; with neither, it skips. `check`
+  fails when the tests left no coverage data (e.g. `--no-cov` or `-p no:cov` in `addopts`): no data is red, never green.
+  Pass `base-ref` to both parts.
+- The limits are only the inputs: the project's `fail_under` and any `[tool.diff_cover]` table are never read, so a
+  project cannot move them (a reusable workflow that hardcodes the inputs keeps them out of the caller's hands too).
+- The summary lists what the project's coverage configuration omits, so a widened `omit` is visible in review.
+- The job summary has both numbers and the new lines without tests; when the gate fails, those lines are annotated on
+  the PR (up to 10 ranges, the summary lists all). It writes nothing to the PR and needs no permission.
 
 ### Example: workflow audit (zizmor)
 
