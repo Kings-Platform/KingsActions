@@ -40,7 +40,7 @@ class DeliveryGraphTests(unittest.TestCase):
                     self.assertIn("needs.release.outputs.released == 'true'", jobs["deploy"]["if"])
 
     def test_ci_is_read_only(self):
-        # main calls pr.yml, whose Verify reads the PR title and labels through the API.
+        # main calls pipeline.yml, whose Verify reads the PR title and labels through the API.
         expected = {"main": {"contents": "read", "pull-requests": "read"}}
         for name in ("main", "plugin-release", "python-module-release"):
             with self.subTest(workflow=name):
@@ -69,28 +69,36 @@ class DeliveryGraphTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn("released", triggers(load(name))["workflow_call"]["outputs"])
 
-    def test_main_calls_the_pr_workflow(self):
-        self.assertIn("workflow_call", triggers(load("pr")))
-        self.assertEqual(load("main")["jobs"]["ci"]["uses"], "./.github/workflows/pr.yml")
+    def test_main_calls_the_pipeline_workflow(self):
+        self.assertIn("workflow_call", triggers(load("pipeline")))
+        self.assertEqual(load("main")["jobs"]["ci"]["uses"], "./.github/workflows/pipeline.yml")
+
+    def test_pr_runs_the_pipeline_only_when_ready(self):
+        workflow = load("pr")
+        self.assertIn("ready_for_review", triggers(workflow)["pull_request"]["types"])
+        job = workflow["jobs"]["pipeline"]
+        self.assertEqual(job["uses"], "./.github/workflows/pipeline.yml")
+        # `!= true`, not `== false`: the condition must also hold when there is no PR payload.
+        self.assertEqual(job["if"], "${{ github.event.pull_request.draft != true }}")
 
 
 class PreMergeGraphTests(unittest.TestCase):
     """The repo's own pre-merge workflow: one file, Verify -> Tests -> Result."""
 
     def test_job_names_and_order(self):
-        jobs = load("pr")["jobs"]
+        jobs = load("pipeline")["jobs"]
         self.assertEqual([job["name"] for job in jobs.values()], ["Verify", "Tests", "Result"])
         self.assertEqual(jobs["tests"]["needs"], "verify")
         self.assertEqual(jobs["result"]["needs"], ["verify", "tests"])
         self.assertEqual(jobs["result"]["if"], "${{ always() }}")
 
     def test_verify_has_the_step_the_recheck_reads(self):
-        steps = load("pr")["jobs"]["verify"]["steps"]
+        steps = load("pipeline")["jobs"]["verify"]["steps"]
         title = next(step for step in steps if step.get("name") == "PR title")
         self.assertEqual(title["with"]["live-title"], "true")
 
     def test_own_actions_come_from_the_checkout(self):
-        for name in ("pr", "title-recheck"):
+        for name in ("pipeline", "title-recheck"):
             for job in load(name)["jobs"].values():
                 for step in job["steps"]:
                     with self.subTest(workflow=name, step=step.get("name")):

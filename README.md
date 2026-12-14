@@ -50,7 +50,7 @@ composite actions and reusable workflows, written once and consumed by tag.
 
 | Path | What it is |
 |---|---|
-| `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `main.yml` (release), `pr.yml` and `title-recheck.yml` are this repo's own CI, not for consumers |
+| `.github/workflows/` | Reusable workflows (`on: workflow_call`) that orchestrate the composite actions. `main.yml` (release), `pr.yml`, `pipeline.yml` and `title-recheck.yml` are this repo's own CI, not for consumers |
 | `actions/` | Composite actions, one folder per action, each with an `action.yml` and its own script |
 | `actions/git/` | Composite actions for git and GitHub operations (branch, tag, commit, PR, release) |
 
@@ -151,7 +151,7 @@ check reads the labels from the API, so it needs `pull-requests: read`.
 
 | Step | What happens |
 |---|---|
-| PR | The `PR title` step of `Verify` in [`pr.yml`](.github/workflows/pr.yml) fails a PR with neither a valid type in the title nor the `no-version` label; [`title-recheck`](.github/workflows/title-recheck.yml) re-runs it when a title edit flips the verdict |
+| PR | The `PR title` step of `Verify` in [`pipeline.yml`](.github/workflows/pipeline.yml) fails a PR with neither a valid type in the title nor the `no-version` label; [`title-recheck`](.github/workflows/title-recheck.yml) re-runs it when a title edit flips the verdict |
 | Merge | Squash-merge, so the commit subject is the PR title (`… (#13)`); a single-commit PR uses its own commit subject unless the repo's squash default is "Pull request title", so keep the two equal. [`main.yml`](.github/workflows/main.yml) reads the type from it |
 | Release | `none`, the `no-version` label of the merged PR (looked up from the commit) or a direct push with no type: nothing is published. A merge from a PR with neither a type in the subject nor the label **fails the release job** (see below). Otherwise the next version is the latest published release plus the type, the release `vX.Y.Z` is created on the merged commit and the major tag moves (or is created, on a new major) |
 
@@ -260,10 +260,12 @@ Breaking changes for consumers that move from `@v1` to `@v2`:
 
 ## Validation
 
-Every PR runs one workflow, [`pr.yml`](.github/workflows/pr.yml): `Verify` (the title carries a
+Every PR that is ready for review runs one workflow, [`pr.yml`](.github/workflows/pr.yml), which calls
+the graph in [`pipeline.yml`](.github/workflows/pipeline.yml): `Verify` (the title carries a
 release type, actionlint over the workflows, a zizmor audit), then `Tests` (`compileall` over the
-actions and the unit tests in `tests/`), then `Result`, the one check to require. `main.yml` calls the
-same file as its `ci` box. [`title-recheck.yml`](.github/workflows/title-recheck.yml) re-runs `Verify`
+actions and the unit tests in `tests/`), then `Result`, reported as `pipeline / Result`, the one check
+to require. Nothing runs on a draft, so that check stays absent until the PR is marked ready.
+`main.yml` calls `pipeline.yml` as its `ci` box. [`title-recheck.yml`](.github/workflows/title-recheck.yml) re-runs `Verify`
 when a title edit changes the verdict. To run the tests locally (standard library only):
 
 ```bash
@@ -1500,7 +1502,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 
 | Workflow | Graph |
 |---|---|
-| `main` (this repo) | `ci` ([`pr`](.github/workflows/pr.yml)) → `release` → `deploy` (`major-tag-move`) |
+| `main` (this repo) | `ci` ([`pipeline`](.github/workflows/pipeline.yml)) → `release` → `deploy` (`major-tag-move`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |

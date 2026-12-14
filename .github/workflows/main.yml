@@ -1,7 +1,7 @@
 name: main
 
 # Delivery graph: ci -> release -> deploy.
-#   ci       the repo's own checks (pr.yml) on the pushed commit.
+#   ci       the repo's own checks (pipeline.yml) on the pushed commit.
 #   release  reads the type from the squash subject first and ends green with released=false when
 #            there is nothing to release; otherwise tags the commit and creates the GitHub Release.
 #   deploy   moves the major tag to the new release.
@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: ./.github/workflows/pr.yml
+    uses: ./.github/workflows/pipeline.yml
 
   release:
     needs: ci

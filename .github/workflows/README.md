@@ -137,6 +137,6 @@ flowchart LR
 |---|---|---|---|---|
 | Scripts | [`scripts-pipeline`](scripts-pipeline.yml) | — | The same pipeline, then release | — |
 | Plugins | [`plugin-pipeline`](plugin-pipeline.yml) | — | The same pipeline, then [`plugin-release`](plugin-release.yml) | — |
-| This repository, workers | Their own `pr.yml`, with the same jobs | — | The same `pr.yml`, then release and deploy | — |
+| This repository, workers | Their own `pr.yml`, which calls a `pipeline.yml` with the same jobs | — | The same `pipeline.yml`, then release and deploy | — |
 | Python modules | Their organization's pipeline, built from these actions | [`code-standardize`](code-standardize.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), `skip-ci` |
 | App | Their organization's pipeline, built from these actions, plus [`installer-check`](installer-check.yml) on the release PR | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml) with `ci: true`, which can't be skipped, and the installer test | [`app-dev-release`](app-dev-release.yml) with `ci: true`, `skip-ci`, `skip-installer-test` |
