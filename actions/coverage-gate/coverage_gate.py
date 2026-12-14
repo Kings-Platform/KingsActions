@@ -62,8 +62,20 @@ def line_ranges(lines: list[int]) -> list[tuple[int, int]]:
     return ranges
 
 
+def omitted() -> list[str]:
+    """What the project's coverage configuration leaves out, so a widened omit shows in the summary."""
+    import coverage
+
+    config = coverage.Coverage().config
+    return [*(config.run_omit or []), *(config.report_omit or [])]
+
+
 def measure(base_ref: str, version: str) -> tuple[float, dict]:
-    """Total coverage of the data file, and diff-cover's report of the lines changed against the base."""
+    """Total coverage of the data file, and diff-cover's report of the lines changed against the base.
+
+    The limits are judged here, never by the project's `fail_under` or a `[tool.diff_cover]` table: coverage is
+    never asked for `report --fail-under`, and diff-cover only reads a config file it is handed with
+    --config-file, which this command never does."""
     pip_install(f"diff-cover=={version}")
     with tempfile.TemporaryDirectory() as folder:
         xml, total, diff = (str(Path(folder) / name) for name in ("coverage.xml", "total.json", "diff.json"))
@@ -79,7 +91,7 @@ def measure(base_ref: str, version: str) -> tuple[float, dict]:
                 json.loads(Path(diff).read_text()))
 
 
-def summary(total: float, min_total: float, diff: dict, min_new: float) -> tuple[str, bool]:
+def summary(total: float, min_total: float, diff: dict, min_new: float, left_out: list[str]) -> tuple[str, bool]:
     lines = diff["total_num_lines"]
     new = 100.0 if not lines else 100.0 * (lines - diff["total_num_violations"]) / lines
     new_ok, total_ok = new >= min_new, total >= min_total
@@ -91,6 +103,8 @@ def summary(total: float, min_total: float, diff: dict, min_new: float) -> tuple
         f"| New code | {new_text} | {min_new:g}% | {word[new_ok]} |",
         f"| Total | {total:.1f}% | {min_total:g}% | {word[total_ok]} |", "",
     ]
+    if left_out:
+        out += ["Left out of the measurement by the project: " + ", ".join(f"`{item}`" for item in left_out), ""]
     missing = {path: stats["violation_lines"] for path, stats in sorted(diff["src_stats"].items())
                if stats["violation_lines"]}
     if missing:
@@ -122,7 +136,7 @@ def check(env: dict[str, str]) -> int:
         notice("not a pull request: gate skipped")
         return 0
     total, diff = measure(base_ref, env["DIFF_COVER_VERSION"])
-    text, passed = summary(total, float(env["MIN_TOTAL"]), diff, float(env["MIN_NEW_CODE"]))
+    text, passed = summary(total, float(env["MIN_TOTAL"]), diff, float(env["MIN_NEW_CODE"]), omitted())
     append(env.get("GITHUB_STEP_SUMMARY"), text)
     print(text)
     if not passed:

@@ -89,7 +89,7 @@ class CoverageGateTests(unittest.TestCase):
 
     def test_check_passes_when_both_numbers_are_above_the_limits(self):
         diff = {**DIFF, "total_num_violations": 1}
-        with mock.patch.object(cg, "measure", return_value=(90.5, diff)) as measure:
+        with mock.patch.object(cg, "omitted", return_value=[]), mock.patch.object(cg, "measure", return_value=(90.5, diff)) as measure:
             code, out, err = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
         self.assertEqual(code, 0)
         measure.assert_called_once_with("develop", "1")
@@ -98,7 +98,7 @@ class CoverageGateTests(unittest.TestCase):
         self.assertNotIn("::error", out + err)
 
     def test_check_fails_on_new_code_and_annotates_each_range(self):
-        with mock.patch.object(cg, "measure", return_value=(95.0, DIFF)):
+        with mock.patch.object(cg, "omitted", return_value=[]), mock.patch.object(cg, "measure", return_value=(95.0, DIFF)):
             code, out, err = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
         self.assertEqual(code, 1)
         self.assertIn("60% of 10 lines", out)
@@ -110,13 +110,13 @@ class CoverageGateTests(unittest.TestCase):
         self.assertIn("below the limit", err)
 
     def test_check_fails_on_total_even_when_the_new_code_is_covered(self):
-        with mock.patch.object(cg, "measure", return_value=(79.9, {**DIFF, "total_num_violations": 0})):
+        with mock.patch.object(cg, "omitted", return_value=[]), mock.patch.object(cg, "measure", return_value=(79.9, {**DIFF, "total_num_violations": 0})):
             code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
         self.assertEqual(code, 1)
         self.assertIn("79.9%", out)
 
     def test_a_pull_request_with_no_measured_changes_passes_the_new_code_limit(self):
-        with mock.patch.object(cg, "measure", return_value=(85.0, NO_CHANGE)):
+        with mock.patch.object(cg, "omitted", return_value=[]), mock.patch.object(cg, "measure", return_value=(85.0, NO_CHANGE)):
             code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
         self.assertEqual(code, 0)
         self.assertIn("no changed line is measured", out)
@@ -124,9 +124,37 @@ class CoverageGateTests(unittest.TestCase):
     def test_annotations_are_capped(self):
         lines = list(range(1, 60, 2))
         diff = {"total_num_lines": 30, "total_num_violations": 30, "src_stats": {"a.py": {"violation_lines": lines}}}
-        with mock.patch.object(cg, "measure", return_value=(95.0, diff)):
+        with mock.patch.object(cg, "omitted", return_value=[]), mock.patch.object(cg, "measure", return_value=(95.0, diff)):
             _, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
         self.assertEqual(out.count("::error file="), cg.MAX_ANNOTATIONS)
+
+    def test_the_summary_lists_what_the_project_leaves_out(self):
+        with mock.patch.object(cg, "omitted", return_value=["app/testing/*"]), \
+                mock.patch.object(cg, "measure", return_value=(95.0, NO_CHANGE)):
+            code, out, _ = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertIn("Left out of the measurement by the project: `app/testing/*`", out)
+
+    def test_limits_come_from_the_command_not_from_project_files(self):
+        # A project's fail_under or diff-cover table must not move the limit: no --fail-under, no --config-file.
+        calls = []
+        (self.root / "pyproject.toml").write_text("[tool.coverage.report]\nfail_under = 0\n[tool.diff_cover]\nfail_under = 0\n")
+        report = self.root / "x.json"
+
+        def fake_run(command, **_):
+            calls.append(command)
+            for index, part in enumerate(command):
+                if part == "-o" or part.startswith("json:"):
+                    path = command[index + 1] if part == "-o" else part[5:]
+                    Path(path).write_text('{"totals": {"percent_covered": 50.0}}' if "total" in path else "{}")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(cg, "pip_install"), mock.patch.object(cg.subprocess, "run", side_effect=fake_run):
+            os.chdir(self.root)
+            cg.measure("develop", "1")
+        flat = " ".join(" ".join(command) for command in calls)
+        self.assertNotIn("fail-under", flat)
+        self.assertNotIn("config-file", flat)
+        self.assertNotIn("report", [command[1] for command in calls])
 
     def test_unknown_part_fails(self):
         code, _, err = self.run_main(PART="other")

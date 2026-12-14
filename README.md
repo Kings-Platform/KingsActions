@@ -754,6 +754,9 @@ which also says what to measure and omit; without one, both parts skip with a no
   base is not judged for the base's lines. On a `pull_request` checkout (the merge commit) that is exactly the PR's
   own change. A PR that changes no measured file passes the new-code limit.
 - `[tool.coverage.run] relative_files = true` is needed when the tests run on a different OS than the report is read.
+- The limits are only the inputs: the project's `fail_under` and any `[tool.diff_cover]` table are never read, so a
+  project cannot move them (a reusable workflow that hardcodes the inputs keeps them out of the caller's hands too).
+- The summary lists what the project's coverage configuration omits, so a widened `omit` is visible in review.
 - The job summary has both numbers and the new lines without tests; when the gate fails, those lines are annotated on
   the PR (up to 10 ranges, the summary lists all). It writes nothing to the PR and needs no permission.
 
