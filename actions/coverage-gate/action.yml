@@ -3,7 +3,8 @@ description: >
   Test coverage gate for a pull request, around a pytest run that happens anyway, so the tests run once.
   `part: enable` (before the tests) turns pytest-cov on through PYTEST_ADDOPTS when the project configures
   coverage (a `[tool.coverage]` table in pyproject.toml or a `.coveragerc`); otherwise it skips and the
-  project is left alone. `part: check` (after the tests) judges the lines the pull request adds or changes
+  project is left alone; but when the base branch has that configuration and the pull request does not,
+  it fails, so removing the configuration cannot switch the gate off. `part: check` (after the tests) judges the lines the pull request adds or changes
   (diff-cover against the merge base with the base branch) and the total, writes both numbers and the lines
   without tests to the job summary and annotates them on the pull request. It needs the full git history.
   A pull request with no changed measured code passes the new-code limit. It writes nothing to the pull
@@ -14,7 +15,7 @@ inputs:
     description: "`enable` before the tests, `check` after them"
     required: true
   base-ref:
-    description: "Base branch of the pull request (`github.base_ref`). Empty (a push) = the check is skipped"
+    description: "Base branch of the pull request (`github.base_ref`). Empty (a push) = the check is skipped, and `enable` does not compare with the base"
     required: false
     default: ''
   min-new-code:

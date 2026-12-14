@@ -28,6 +28,9 @@ class CoverageGateTests(unittest.TestCase):
         self.cwd = os.getcwd()
         self.env_file = self.root / "env"
         self.summary_file = self.root / "summary"
+        patcher = mock.patch.object(cg, "has_data", return_value=True)
+        self.has_data = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         os.chdir(self.cwd)
@@ -72,6 +75,43 @@ class CoverageGateTests(unittest.TestCase):
         with mock.patch.object(cg, "pip_install"):
             self.run_main(PART="enable")
         self.assertIn("COVERAGE_GATE=on", self.env_file.read_text())
+
+    def enable_on_a_pull_request(self, base_files, local_pyproject="[tool.ruff]\n"):
+        (self.root / "pyproject.toml").write_text(local_pyproject)
+        with mock.patch.object(cg, "pip_install"), \
+                mock.patch.object(cg, "read_base", side_effect=lambda ref, name: base_files.get(name)):
+            code, out, err = self.run_main(PART="enable", BASE_REF="develop")
+        return code, out, err
+
+    def test_enable_fails_when_the_pr_removes_the_coverage_configuration_of_its_base(self):
+        code, _, err = self.enable_on_a_pull_request({"pyproject.toml": "[tool.coverage.run]\nsource = ['app']\n"})
+        self.assertEqual(code, 1)
+        self.assertIn("origin/develop configures coverage", err)
+        self.assertFalse(self.env_file.exists())
+
+    def test_enable_fails_when_the_base_has_a_coveragerc_and_the_pr_does_not(self):
+        code, _, err = self.enable_on_a_pull_request({".coveragerc": "[run]\n"})
+        self.assertEqual(code, 1)
+        self.assertIn("no longer does", err)
+
+    def test_enable_skips_when_neither_the_base_nor_the_pr_configures_coverage(self):
+        code, out, _ = self.enable_on_a_pull_request({"pyproject.toml": "[tool.ruff]\n"})
+        self.assertEqual(code, 0)
+        self.assertIn("not measured", out)
+
+    def test_enable_still_turns_coverage_on_when_both_configure_it(self):
+        base = {"pyproject.toml": "[tool.coverage.run]\n"}
+        code, _, _ = self.enable_on_a_pull_request(base, local_pyproject="[tool.coverage.run]\nsource = ['x']\n")
+        self.assertEqual(code, 0)
+        self.assertIn("COVERAGE_GATE=on", self.env_file.read_text())
+
+    def test_check_fails_when_the_tests_left_no_coverage_data(self):
+        self.has_data.return_value = False
+        with mock.patch.object(cg, "measure") as measure:
+            code, _, err = self.run_main(PART="check", COVERAGE_GATE="on", BASE_REF="develop")
+        self.assertEqual(code, 1)
+        self.assertIn("no coverage data", err)
+        measure.assert_not_called()
 
     def test_check_skips_when_coverage_was_not_enabled(self):
         with mock.patch.object(cg, "measure") as measure:

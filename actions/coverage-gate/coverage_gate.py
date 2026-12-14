@@ -33,17 +33,40 @@ def pip_install(requirement: str) -> None:
         fail(f"pip install {requirement} failed")
 
 
-def has_coverage_config(root: Path) -> bool:
-    if (root / ".coveragerc").is_file():
+def configures_coverage(coveragerc: str | None, pyproject: str | None) -> bool:
+    if coveragerc is not None:
         return True
-    pyproject = root / "pyproject.toml"
-    if not pyproject.is_file():
-        return False
-    return "coverage" in tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {})
+    return pyproject is not None and "coverage" in tomllib.loads(pyproject).get("tool", {})
+
+
+def read_local(name: str) -> str | None:
+    path = Path(name)
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def read_base(base_ref: str, name: str) -> str | None:
+    result = subprocess.run(["git", "show", f"origin/{base_ref}:{name}"], capture_output=True, text=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def base_configures_coverage(base_ref: str) -> bool:
+    return bool(base_ref) and configures_coverage(read_base(base_ref, ".coveragerc"), read_base(base_ref, "pyproject.toml"))
+
+
+def has_data() -> bool:
+    """Whether the tests left coverage data; `--no-cov` or `-p no:cov` in the project's addopts leave none."""
+    import coverage
+
+    data = coverage.Coverage()
+    data.load()
+    return bool(data.get_data().measured_files())
 
 
 def enable(env: dict[str, str]) -> int:
-    if not has_coverage_config(Path(".")):
+    if not configures_coverage(read_local(".coveragerc"), read_local("pyproject.toml")):
+        if base_configures_coverage(env.get("BASE_REF", "")):
+            fail(f"origin/{env['BASE_REF']} configures coverage and this branch no longer does: "
+                 "removing it would switch the gate off")
         notice("no coverage configuration in the project: coverage is not measured")
         return 0
     pip_install(f"pytest-cov=={env['PYTEST_COV_VERSION']}")
@@ -135,6 +158,8 @@ def check(env: dict[str, str]) -> int:
     if not base_ref:
         notice("not a pull request: gate skipped")
         return 0
+    if not has_data():
+        fail("the tests left no coverage data (is --no-cov or -p no:cov in addopts?): the gate cannot judge")
     total, diff = measure(base_ref, env["DIFF_COVER_VERSION"])
     text, passed = summary(total, float(env["MIN_TOTAL"]), diff, float(env["MIN_NEW_CODE"]), omitted())
     append(env.get("GITHUB_STEP_SUMMARY"), text)

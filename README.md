@@ -730,7 +730,7 @@ which also says what to measure and omit; without one, both parts skip with a no
   with: {fetch-depth: 0, persist-credentials: false}   # diff-cover needs the history
 - run: python -m pip install -e ".[test]"
 - uses: Kings-Platform/KingsActions/actions/coverage-gate@v2
-  with: {part: enable}                                 # sets PYTEST_ADDOPTS for every pytest run after it
+  with: {part: enable, base-ref: ${{ github.base_ref }}}                                 # sets PYTEST_ADDOPTS for every pytest run after it
 - uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
   with: {path: tests}
 - uses: Kings-Platform/KingsActions/actions/coverage-gate@v2
@@ -754,6 +754,10 @@ which also says what to measure and omit; without one, both parts skip with a no
   base is not judged for the base's lines. On a `pull_request` checkout (the merge commit) that is exactly the PR's
   own change. A PR that changes no measured file passes the new-code limit.
 - `[tool.coverage.run] relative_files = true` is needed when the tests run on a different OS than the report is read.
+- On a pull request, `enable` fails when the base branch has the coverage configuration and the PR does not (read with
+  `git show origin/<base>:pyproject.toml`), so deleting it cannot switch the gate off; with neither, it skips. `check`
+  fails when the tests left no coverage data (e.g. `--no-cov` or `-p no:cov` in `addopts`): no data is red, never green.
+  Pass `base-ref` to both parts.
 - The limits are only the inputs: the project's `fail_under` and any `[tool.diff_cover]` table are never read, so a
   project cannot move them (a reusable workflow that hardcodes the inputs keeps them out of the caller's hands too).
 - The summary lists what the project's coverage configuration omits, so a widened `omit` is visible in review.
