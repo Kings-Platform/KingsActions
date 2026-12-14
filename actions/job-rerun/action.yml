@@ -1,0 +1,46 @@
+name: job-rerun
+description: >
+  Re-runs one job of the latest pull_request run of a workflow for the PR's head commit, so an event
+  the run could not see (a label edit, for instance) is counted without a new commit. A run still in
+  progress is waited for, up to wait-seconds, then left alone: it reads the live PR itself. Does nothing,
+  with a notice, when there is no run, the run has no such job, or the PR comes from a fork (its token
+  cannot re-run workflows). A helper, never a required check. Needs only `actions: write`.
+
+inputs:
+  workflow:
+    description: File name of the workflow whose run is re-run (e.g. pr.yml)
+    required: true
+  job:
+    description: Name of the job to re-run. Inside a called workflow it is matched on the last part of `<caller job> / <job>`
+    required: true
+  head-sha:
+    description: Head commit of the PR. Defaults to the one of the triggering pull request
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  head-repository:
+    description: Repository the PR branch comes from. Defaults to the one of the triggering pull request
+    required: false
+    default: ${{ github.event.pull_request.head.repo.full_name }}
+  wait-seconds:
+    description: How long to wait for a run that is still in progress
+    required: false
+    default: '1200'
+  github-token:
+    description: Token that reads the runs and re-runs the job (actions:write)
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Re-run the job
+      run: python3 "${{ github.action_path }}"/job_rerun.py
+      shell: bash
+      env:
+        WORKFLOW: ${{ inputs.workflow }}
+        JOB: ${{ inputs.job }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        HEAD_REPOSITORY: ${{ inputs.head-repository }}
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+        REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
