@@ -2,7 +2,7 @@ name: pages-check
 description: >
   Fails with a message that says what to enable when GitHub Pages is off for the repository or is
   published from a branch instead of GitHub Actions. Read-only: it never enables or changes Pages.
-  Needs a token with `pages: read` (`pages: write` also works). Run it without a checkout.
+  Needs a token with `pages: read` (`pages: write` also works). Needs Python 3 on the runner; run it without a checkout.
 
 inputs:
   repository:
@@ -17,8 +17,20 @@ inputs:
 runs:
   using: composite
   steps:
+    # GitHub-hosted Windows runners have `python` but no `python3`.
     - name: Check GitHub Pages
+      if: runner.os != 'Windows'
       run: python3 "${{ github.action_path }}"/pages_check.py
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+        GITHUB_API_URL: ${{ github.api_url }}
+
+    - name: Check GitHub Pages (Windows)
+      if: runner.os == 'Windows'
+      run: python "${{ github.action_path }}"/pages_check.py
       shell: bash
       env:
         REPOSITORY: ${{ inputs.repository }}

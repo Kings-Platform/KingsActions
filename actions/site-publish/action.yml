@@ -1,0 +1,98 @@
+name: site-publish
+description: >
+  Builds the static site from a release tag and deploys it to GitHub Pages, as the steps of ONE job, so
+  the caller's job carries its own name, environment and URL in the run graph. Checks out the tag, checks
+  that Pages is on (read-only, it never enables Pages), builds with `site-build` after the wiki sync and
+  deploys with `actions/deploy-pages`. The calling job needs `contents: read`, `pull-requests: read`,
+  `pages: write` and `id-token: write`, and the `github-pages` environment.
+
+inputs:
+  tag:
+    description: The release tag to build (the release job's `tag` output)
+    required: true
+  command:
+    description: Shell command that builds the site, run from working-directory
+    required: true
+  site-dir:
+    description: Folder the command writes the site to, relative to working-directory
+    required: true
+  python-version:
+    description: Python version for actions/setup-python
+    required: false
+    default: '3.13'
+  working-directory:
+    description: Folder of the project (where pyproject.toml lives)
+    required: false
+    default: '.'
+  install:
+    description: "`pip install` arguments, e.g. '-e \".[docs]\"'. Empty = skip"
+    required: false
+    default: '.'
+  qt:
+    description: "'true' when the build uses Qt (Qt runtime libraries on Linux, headless platform)"
+    required: false
+    default: 'false'
+  env:
+    description: Extra environment for the command, one KEY=value per line
+    required: false
+    default: ''
+  wiki:
+    description: "'true' clones the published wiki before the build and exports its folder in `wiki-env`"
+    required: false
+    default: 'false'
+  wiki-env:
+    description: Name of the environment variable that receives the wiki folder
+    required: false
+    default: DOCS_WIKI
+  wiki-wait:
+    description: "'true' waits for the wiki branch of the merged PR to be published before the build. Needs wiki: 'true' to matter"
+    required: false
+    default: 'true'
+  wiki-wait-timeout:
+    description: Seconds to wait for the wiki sync before failing
+    required: false
+    default: '600'
+
+outputs:
+  page-url:
+    description: URL of the deployed site
+    value: ${{ steps.deployment.outputs.page_url }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: refs/tags/${{ inputs.tag }}
+        fetch-depth: 0
+        persist-credentials: false
+
+    - uses: Kings-Platform/KingsActions/actions/pages-check@v2
+
+    - id: build
+      uses: Kings-Platform/KingsActions/actions/site-build@v2
+      with:
+        command: ${{ inputs.command }}
+        site-dir: ${{ inputs.site-dir }}
+        python-version: ${{ inputs.python-version }}
+        working-directory: ${{ inputs.working-directory }}
+        install: ${{ inputs.install }}
+        qt: ${{ inputs.qt }}
+        env: ${{ inputs.env }}
+        wiki: ${{ inputs.wiki }}
+        wiki-env: ${{ inputs.wiki-env }}
+        wiki-wait: ${{ inputs.wiki == 'true' && inputs.wiki-wait }}
+        wiki-wait-timeout: ${{ inputs.wiki-wait-timeout }}
+        upload: 'false'
+        pages-artifact: 'true'
+
+    - id: deployment
+      uses: actions/deploy-pages@v5
+      with:
+        artifact_name: ${{ steps.build.outputs.pages-artifact-name }}
+
+    - name: Announce the published URL
+      run: echo "::notice title=deploy / site::Published at $PAGE_URL"
+      shell: bash
+      env:
+        PAGE_URL: ${{ steps.deployment.outputs.page_url }}

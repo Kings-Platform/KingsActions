@@ -67,7 +67,7 @@ flowchart LR
 | App | The installer on the GitHub Release, published only after the real installer was installed, started and uninstalled (`installer-test`) |
 | Workers | Cloudflare |
 | Actions | Moves the major tag |
-| Static site | GitHub Pages, from the release tag (`site-publish`) |
+| Static site | GitHub Pages, from the release tag (`site-publish` action in the caller's own job, or the one-job workflow) |
 | Plugins, scripts | The GitHub Release |
 
 There is no way to skip CI on an official version, and an app's CI runs only when the version changed, so
