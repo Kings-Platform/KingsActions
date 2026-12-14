@@ -400,7 +400,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/site-publish.yml">site-publish</a></td>
-    <td>The <code>deploy</code> box for a static site: checks Pages is on, builds the release tag after the wiki sync and deploys it with <code>actions/deploy-pages</code>. Never enables Pages. See <a href="#static-sites-github-pages">Static sites</a>.</td>
+    <td>The <code>deploy</code> box for a static site as one job (the <a href="actions/site-publish/action.yml">site-publish</a> action in a single job): checks Pages is on, builds the release tag after the wiki sync and deploys it with <code>actions/deploy-pages</code>. Never enables Pages. See <a href="#static-sites-github-pages">Static sites</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/ui-snapshot.yml">ui-snapshot</a></td>
@@ -510,6 +510,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/site-build/action.yml">site-build</a></td>
     <td>Builds a static site: Python, Qt libraries, install, optional wiki checkout and wait, the build command with extra environment, a check that <code>site-dir</code> has files, then a normal artifact and/or the GitHub Pages artifact. See <a href="#static-sites-github-pages">Static sites</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/site-publish/action.yml">site-publish</a></td>
+    <td>The steps of a static site release in the caller's own job: checkout of the release tag, <code>pages-check</code>, <code>site-build</code>, <code>actions/deploy-pages</code>, and a notice with the published URL. Output <code>page-url</code>. See <a href="#static-sites-github-pages">Static sites</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/wiki-checkout/action.yml">wiki-checkout</a></td>
@@ -1381,7 +1385,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
-| `site-publish` | The `deploy` box of a caller, after its `release` job: `check` (Pages is on) → `build` ([`site-build`](.github/workflows/site-build.yml) on the release tag) → `deploy` (Pages). Skipped unless `released` is `'true'` |
+| `site-publish` | The `deploy` box of a caller, after its `release` job: one job, `site`: check Pages is on → [`site-build`](actions/site-build/action.yml) on the release tag → deploy to Pages. Skipped unless `released` is `'true'`. A caller that wants its own job name uses the [`site-publish` action](actions/site-publish/action.yml) instead |
 | `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `installer-test` (with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
 | `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `installer-test` (with `installer`, skippable with `skip-installer-test`) → `release-publish`. Same caveat |
 | `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
@@ -1549,14 +1553,15 @@ page. The bot token comes from [`git/bot-token`](actions/git/bot-token/action.ym
 
 ## Static sites (GitHub Pages)
 
-Two reusable workflows build a static site and publish it to GitHub Pages; nothing in them is specific
+Reusable workflows and actions build a static site and publish it to GitHub Pages; nothing in them is specific
 to a site generator. The command, the folder it writes and the install are inputs, Python is the only
 runtime, and `qt: true` makes a Qt-based generator run headless.
 
 | Piece | What it does |
 |---|---|
 | [`site-build`](.github/workflows/site-build.yml) | One job of a pull request pipeline: checks out the full history, builds, uploads the site as a normal artifact (3 days) for a person to open. Never publishes |
-| [`site-publish`](.github/workflows/site-publish.yml) | The `deploy` box after a release: `check` (Pages is on) → `build` (the release tag, after the wiki sync) → `deploy` (`actions/deploy-pages`) |
+| [`site-publish`](.github/workflows/site-publish.yml) | The `deploy` box after a release as one job that runs the action below. The job is named `site / site` in the graph; use the action to name it yourself |
+| [`site-publish`](actions/site-publish/action.yml) (action) | The release steps in the caller's job: checkout of the tag → `pages-check` → `site-build` → `actions/deploy-pages` → a notice with the URL. Output `page-url` |
 | [`site-build`](actions/site-build/action.yml) (action) | The build behind both: Python, Qt libraries, install, wiki, command, check that the folder has files and no HTML page is empty, uploads |
 | [`wiki-checkout`](actions/wiki-checkout/action.yml) | Clones the wiki and exports its path; in a PR it prefers the wiki branch `pr-<number>` |
 | [`wiki-wait`](actions/wiki-wait/action.yml) | Waits, bounded, until the wiki branch of the merged PR is gone (`wiki-sync` published it) |
@@ -1568,7 +1573,7 @@ that exits `0` without building.
 
 The build runs on Linux by default. `runs-on` picks another runner, for a generator that draws images whose
 fonts must match others already made there (e.g. `windows-2025`); on Windows the command runs in `cmd`.
-The check and the deploy of `site-publish` stay on Linux.
+`site-publish` is one job, so `runs-on` is the runner of the whole publish, check and deploy included.
 
 ### Texts from the wiki
 
@@ -1621,6 +1626,10 @@ site is in the run's artifacts as `site`.
 
 ### Publish after the release
 
+The recommended shape puts the publishing logic in the caller's own job, through the `site-publish`
+action, so the run graph shows exactly two parallel cards, each one job: `deploy / package` and
+`deploy / site`, each with its published URL (`environment.url`).
+
 ```yaml
 # <consumer>/.github/workflows/release.yml (the release job stays as it is)
 jobs:
@@ -1628,9 +1637,64 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/python-module-release.yml@v2
     # ...
 
-  site:
+  package:
+    name: deploy / package
     needs: release
     if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/<package>/${{ needs.release.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      # download the distribution and publish it with pypa/gh-action-pypi-publish
+      # ...
+
+  site:
+    name: deploy / site
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest        # or windows-2025
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page-url }}
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    steps:
+      - id: site
+        uses: Kings-Platform/KingsActions/actions/site-publish@v2
+        with:
+          tag: ${{ needs.release.outputs.tag }}
+          install: -e ".[docs]"
+          command: python -m docs_site
+          site-dir: build/docs-site/site
+          qt: true
+          wiki: true
+```
+
+The action builds from `refs/tags/<tag>`, never from `main`. The `release` job here is any job with the
+outputs `released` and `tag` (the Python module, plugin and script flows have them). The action ends with
+a notice annotation, `deploy / site: Published at <url>`.
+
+Trade-off of one job: the build runs with the Pages permissions (`pages: write`, `id-token: write`)
+instead of read-only ones, and a deploy that fails re-runs the build with it, because a job re-runs
+whole. The three-job layout (check, build, deploy) kept the build read-only and re-ran only the deploy,
+but its graph shows the nested names (`site / check`, ...) because only a job in the caller can have an
+exact name.
+
+Callers that accept the nested names can still call the reusable workflow, which is one job running this
+action:
+
+```yaml
+  site:
+    needs: release
     permissions:
       contents: read
       pull-requests: read
@@ -1640,16 +1704,9 @@ jobs:
     with:
       released: ${{ needs.release.outputs.released }}
       tag: ${{ needs.release.outputs.tag }}
-      install: -e ".[docs]"
       command: python -m docs_site
       site-dir: build/docs-site/site
-      qt: true
-      wiki: true
 ```
-
-The workflow builds from `refs/tags/<tag>`, never from `main`, and every job is skipped unless `released`
-is `'true'`. The `release` job here is any job with the outputs `released` and `tag` (the Python module,
-plugin and script flows have them).
 
 ### What the owner enables
 
@@ -1661,13 +1718,13 @@ reads the setting and fails when it is wrong. The owner of the **consumer** repo
 | Settings → Pages → Build and deployment → Source | `GitHub Actions` |
 | Environment `github-pages` | Created by GitHub on the first deployment; optionally add a protection rule before it (the default allows the default branch only, which is where the publish runs) |
 
-Without the first, the `check` job fails before any build with a message that names the settings page.
+Without the first, the check step fails before any build with a message that names the settings page.
 
-### Why a reusable workflow can deploy to Pages
+### Why the deploy can live in a shared action
 
 PyPI trusted publishing cannot run in a reusable workflow, because PyPI matches the workflow file. The
 `deploy-pages` documentation describes no such match for Pages, only the branch or ref claim, so the deploy
-lives here instead of in the caller:
+can be shared. The reusable-workflow route (`site-publish.yml`) rests on these points:
 
 - `actions/deploy-pages` needs `pages: write` and `id-token: write` on the job and, by default, the
   `github-pages` environment ([deploy-pages README](https://github.com/actions/deploy-pages#security-considerations)).
@@ -1682,9 +1739,9 @@ lives here instead of in the caller:
 - A job of a reusable workflow may set `environment`; the environment belongs to the caller's repository
   ([reuse workflows](https://docs.github.com/actions/how-tos/reuse-automations/reuse-workflows)).
 
-GitHub documents each part, but no page states the combination (a Pages deploy from a reusable workflow
-in another organization). If the first real deployment fails on the deploy step, the fallback is to copy the
-`deploy` job of `site-publish` into the caller after the `site-publish` build.
+GitHub documents each part, but no page states the combination (a Pages deploy from a composite action
+of another organization). A composite action runs in the caller's job, so the job's permissions,
+environment and OIDC claims are the caller's own; only a real deployment proves it.
 
 ## Python modules
 

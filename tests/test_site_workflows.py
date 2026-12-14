@@ -15,63 +15,95 @@ def triggers(workflow):
     return workflow.get("on") or workflow[True]
 
 
+ACTIONS = WORKFLOWS.parent.parent / "actions"
+
+
+def action(name):
+    return yaml.safe_load((ACTIONS / name / "action.yml").read_text(encoding="utf-8"))
+
+
 class SitePublishTests(unittest.TestCase):
     def setUp(self):
         self.publish = load("site-publish")
-        self.jobs = self.publish["jobs"]
+        self.job = self.publish["jobs"]["site"]
+        self.action = action("site-publish")
+        self.steps = self.action["runs"]["steps"]
 
-    def test_the_graph_is_check_build_deploy(self):
-        self.assertEqual(list(self.jobs), ["check", "build", "deploy"])
-        self.assertEqual(self.jobs["build"]["needs"], "check")
-        self.assertEqual(self.jobs["deploy"]["needs"], "build")
+    def test_the_workflow_is_one_job_that_uses_the_action(self):
+        self.assertEqual(list(self.publish["jobs"]), ["site"])
+        self.assertEqual([s["uses"] for s in self.job["steps"]], ["Kings-Platform/KingsActions/actions/site-publish@v2"])
 
     def test_nothing_runs_unless_the_release_job_released(self):
-        self.assertEqual(self.jobs["check"]["if"], "inputs.released == 'true'")
-        # build and deploy are skipped through `needs`, so they carry no `if` of their own.
+        self.assertEqual(self.job["if"], "inputs.released == 'true'")
         self.assertTrue(triggers(self.publish)["workflow_call"]["inputs"]["released"]["required"])
 
-    def test_only_the_build_follows_the_runner_input(self):
-        for name in ("site-build", "site-publish"):
-            self.assertEqual(triggers(load(name))["workflow_call"]["inputs"]["runs-on"]["default"], "ubuntu-latest")
-        self.assertEqual(load("site-build")["jobs"]["site-build"]["runs-on"], "${{ inputs.runs-on }}")
-        self.assertEqual(self.jobs["build"]["with"]["runs-on"], "${{ inputs.runs-on }}")
-        self.assertEqual({self.jobs[job]["runs-on"] for job in ("check", "deploy")}, {"ubuntu-latest"})
+    def test_the_job_follows_the_runner_input(self):
+        inputs = triggers(self.publish)["workflow_call"]["inputs"]
+        self.assertEqual(inputs["runs-on"]["default"], "ubuntu-latest")
+        self.assertEqual(self.job["runs-on"], "${{ inputs.runs-on }}")
 
-    def test_the_build_is_made_from_the_release_tag(self):
-        self.assertEqual(self.jobs["build"]["with"]["ref"], "refs/tags/${{ inputs.tag }}")
-        self.assertTrue(triggers(self.publish)["workflow_call"]["inputs"]["tag"]["required"])
+    def test_every_input_of_the_action_is_passed_by_the_workflow(self):
+        self.assertEqual(set(self.action["inputs"]), set(self.job["steps"][0]["with"]))
+        passed = set(triggers(self.publish)["workflow_call"]["inputs"]) - {"released", "runs-on"}
+        self.assertEqual(passed, set(self.job["steps"][0]["with"]))
 
-    def test_the_build_uploads_the_pages_artifact_and_waits_for_the_wiki(self):
-        build = self.jobs["build"]
-        self.assertTrue(build["with"]["pages-artifact"])
-        self.assertIs(build["with"]["upload"], False)
-        self.assertIn("inputs.wiki-wait", str(build["with"]["wiki-wait"]))
+    def test_the_build_is_made_from_the_release_tag_with_the_full_history(self):
+        checkout = self.steps[0]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["ref"], "refs/tags/${{ inputs.tag }}")
+        self.assertEqual(checkout["with"]["fetch-depth"], 0)
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertTrue(self.action["inputs"]["tag"]["required"])
 
-    def test_deploy_has_the_pages_permissions_and_the_github_pages_environment(self):
-        deploy = self.jobs["deploy"]
-        self.assertEqual(deploy["permissions"], {"pages": "write", "id-token": "write"})
-        self.assertEqual(deploy["environment"]["name"], "github-pages")
-        self.assertEqual([s["uses"] for s in deploy["steps"]], ["actions/deploy-pages@v5"])
+    def test_the_check_comes_right_after_the_checkout_and_before_any_build_work(self):
+        self.assertTrue(self.steps[1]["uses"].startswith("Kings-Platform/KingsActions/actions/pages-check@"))
+        self.assertTrue(self.steps[2]["uses"].startswith("Kings-Platform/KingsActions/actions/site-build@"))
+
+    def test_the_build_uploads_the_pages_artifact_and_waits_for_the_wiki_only_with_a_wiki(self):
+        build = self.steps[2]["with"]
+        self.assertEqual(build["pages-artifact"], "true")
+        self.assertEqual(build["upload"], "false")
+        self.assertIn("inputs.wiki == 'true'", build["wiki-wait"])
+        self.assertIn("inputs.wiki-wait", build["wiki-wait"])
+
+    def test_the_job_has_the_pages_permissions_and_the_github_pages_environment(self):
+        self.assertEqual(
+            self.job["permissions"],
+            {"contents": "read", "pull-requests": "read", "pages": "write", "id-token": "write"},
+        )
+        self.assertEqual(self.job["environment"]["name"], "github-pages")
+        self.assertEqual(self.job["environment"]["url"], "${{ steps.site.outputs.page-url }}")
+        self.assertEqual(self.job["outputs"]["page-url"], "${{ steps.site.outputs.page-url }}")
+        self.assertEqual(self.job["concurrency"]["group"], "pages-deploy")
+        self.assertIs(self.job["concurrency"]["cancel-in-progress"], False)
 
     def test_a_repeated_build_gets_its_own_pages_artifact_and_deploy_reads_that_one(self):
-        action = yaml.safe_load((WORKFLOWS.parent.parent / "actions" / "site-build" / "action.yml").read_text(encoding="utf-8"))
-        name = next(s for s in action["runs"]["steps"] if s.get("id") == "pages")
+        build = action("site-build")
+        name = next(s for s in build["runs"]["steps"] if s.get("id") == "pages")
         self.assertIn("$GITHUB_RUN_ATTEMPT", name["run"])
-        upload = next(s for s in action["runs"]["steps"] if "upload-pages-artifact" in s.get("uses", ""))
+        upload = next(s for s in build["runs"]["steps"] if "upload-pages-artifact" in s.get("uses", ""))
         self.assertEqual(upload["with"]["name"], "${{ steps.pages.outputs.name }}")
-        self.assertEqual(
-            self.jobs["deploy"]["steps"][0]["with"]["artifact_name"], "${{ needs.build.outputs.pages-artifact-name }}"
-        )
+        deploy = self.steps[3]
+        self.assertEqual(deploy["uses"], "actions/deploy-pages@v5")
+        self.assertEqual(deploy["with"]["artifact_name"], "${{ steps.build.outputs.pages-artifact-name }}")
+        self.assertEqual(self.action["outputs"]["page-url"]["value"], "${{ steps.deployment.outputs.page_url }}")
 
-    def test_the_check_is_read_only_and_runs_before_any_build_work(self):
-        check = self.jobs["check"]
-        self.assertEqual(check["permissions"], {"pages": "read"})
-        self.assertTrue(check["steps"][0]["uses"].startswith("Kings-Platform/KingsActions/actions/pages-check@"))
+    def test_the_published_url_is_announced_after_the_deploy_without_expanding_it_in_the_script(self):
+        notice = self.steps[4]
+        self.assertEqual(notice["shell"], "bash")
+        self.assertEqual(notice["run"], 'echo "::notice title=deploy / site::Published at $PAGE_URL"')
+        self.assertEqual(notice["env"], {"PAGE_URL": "${{ steps.deployment.outputs.page_url }}"})
 
-    def test_pages_is_never_enabled_by_a_step_of_the_workflow(self):
-        text = (WORKFLOWS / "site-publish.yml").read_text(encoding="utf-8")
+    def test_the_check_runs_on_windows_too(self):
+        steps = action("pages-check")["runs"]["steps"]
+        commands = {s["if"]: s["run"] for s in steps}
+        self.assertIn("python3 ", commands["runner.os != 'Windows'"])
+        self.assertTrue(commands["runner.os == 'Windows'"].startswith("python "))
+
+    def test_pages_is_never_enabled_by_a_step(self):
+        text = (ACTIONS / "site-publish" / "action.yml").read_text(encoding="utf-8")
         self.assertNotIn("configure-pages", text)
-        self.assertNotIn("enablement", text.replace("never enables", ""))
+        self.assertNotIn("enablement", text)
 
 
 class SiteBuildTests(unittest.TestCase):
@@ -88,9 +120,9 @@ class SiteBuildTests(unittest.TestCase):
         # `sha` and `token` keep the action's defaults; `ref` is the checkout's.
         self.assertEqual(set(action["inputs"]) - passed, {"sha", "token"})
 
-    def test_the_publish_workflow_calls_the_build_workflow(self):
-        build = load("site-publish")["jobs"]["build"]
-        self.assertTrue(build["uses"].startswith("Kings-Platform/KingsActions/.github/workflows/site-build.yml@"))
+    def test_the_publish_action_calls_the_build_action(self):
+        steps = action("site-publish")["runs"]["steps"]
+        self.assertTrue(any(s.get("uses", "").startswith("Kings-Platform/KingsActions/actions/site-build@") for s in steps))
 
 
 if __name__ == "__main__":
