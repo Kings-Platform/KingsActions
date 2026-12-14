@@ -22,8 +22,9 @@ EXPECTED_CONCLUSION = {"pass": "success", "fail": "failure"}
 # A job of a called workflow is named `<caller job> / <called job>` by the jobs API.
 JOB_NAME_SEPARATOR = " / "
 POLL_SECONDS = 15
-# A sweep of one named PR waits this long for an unfinished run unless wait-seconds says otherwise.
-PR_WAIT_SECONDS = 1200
+# One deadline for the whole sweep, shared by every PR still waiting for a run (wait-seconds overrides it).
+DEFAULT_WAIT_SECONDS = 1200
+IN_PROGRESS = "skipped (run in progress)"
 
 URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 PAGE_ID_RE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
@@ -337,14 +338,8 @@ def head_runs(config: dict, file: str, sha: str, missing_ok: bool = False) -> li
 
 
 def pr_runs(config: dict, files: list[str], sha: str) -> list[dict]:
-    """The runs of every listed workflow for the commit; waits (up to wait_seconds) for unfinished ones."""
-    waited = 0
-    while True:
-        runs = [run for file in files for run in head_runs(config, file, sha, missing_ok=len(files) > 1)]
-        if all(run["status"] == "completed" for run in runs) or waited >= config["wait_seconds"]:
-            return runs
-        time.sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
+    """The runs of every listed workflow for the commit."""
+    return [run for file in files for run in head_runs(config, file, sha, missing_ok=len(files) > 1)]
 
 
 def run_jobs(config: dict, run_id: int) -> list[dict]:
@@ -405,13 +400,8 @@ def sweep_pr(config: dict, evaluator: Evaluator, files: list[str], pr: dict) -> 
     if not runs:
         print(f"::warning title=evidence-check::PR #{pr['number']}: no pull_request run of {', '.join(files)} for {pr['head']['sha'][:7]}")
         return state, "skipped (no run)"
-    unfinished = [run for run in runs if run["status"] != "completed"]
-    if unfinished:
-        if config["wait_seconds"]:
-            ids = ", ".join(str(run["id"]) for run in unfinished)
-            print(f"::warning title=evidence-check::PR #{pr['number']}: run {ids} still in progress after {config['wait_seconds']}s; "
-                  "the approval was not applied to it")
-        return state, "skipped (run in progress)"
+    if any(run["status"] != "completed" for run in runs):
+        return state, IN_PROGRESS
     if config["rerun_job"]:
         return state, ", ".join(sorted({sweep_job(config, state, run) for run in runs}))
     stale = [run for run in runs if run["conclusion"] != EXPECTED_CONCLUSION[state]]
@@ -428,23 +418,69 @@ def sweep_targets(config: dict) -> list[dict]:
     return [pr] if pr.get("state", "open") == "open" else []
 
 
+def settle(config: dict, evaluator: Evaluator, files: list[str], pr: dict, outcomes: dict) -> bool:
+    """Judges one PR into `outcomes`; False when a run of it is still in progress (nothing recorded)."""
+    try:
+        result, action = sweep_pr(config, evaluator, files, pr)
+    except HttpError as error:
+        # One PR failing to evaluate must not hide the others; the job still fails at the end.
+        print(f"::error title=evidence-check::PR #{pr['number']}: {error}", file=sys.stderr)
+        outcomes[pr["number"]] = ("error", "-")
+        return True
+    outcomes[pr["number"]] = (result, action)
+    return action != IN_PROGRESS
+
+
+def wait_for_runs(config: dict, evaluator: Evaluator, files: list[str], pending: dict, outcomes: dict) -> None:
+    """Polls only the PRs still waiting for a run, together, until they finish or the shared deadline ends.
+
+    The PR is read again at each poll: a push brings new runs to judge, and a closed or draft PR is dropped.
+    """
+    waited = 0
+    while pending and waited < config["wait_seconds"]:
+        time.sleep(POLL_SECONDS)
+        waited += POLL_SECONDS
+        for number in list(pending):
+            try:
+                pr = github(config, "GET", f"/pulls/{number}")
+                if pr.get("state", "open") != "open":
+                    outcomes[number] = ("-", "skipped (closed)")
+                    del pending[number]
+                    continue
+                pending[number] = pr
+                runs = pr_runs(config, files, pr["head"]["sha"])
+                if any(run["status"] != "completed" for run in runs):
+                    continue
+            except HttpError as error:
+                print(f"::error title=evidence-check::PR #{number}: {error}", file=sys.stderr)
+                outcomes[number] = ("error", "-")
+                del pending[number]
+                continue
+            if settle(config, evaluator, files, pr, outcomes):
+                del pending[number]
+    for number in pending:
+        print(f"::warning title=evidence-check::PR #{number}: a run is still in progress after {config['wait_seconds']}s; "
+              "the evidence verdict was not applied to it")
+
+
 def run_sweep(config: dict, evaluator: Evaluator) -> int:
     files = workflow_files(config["workflow_ref"], config["rerun_workflow"])
     label = ", ".join(f"`{file}`" for file in files)
+    outcomes: dict[int, tuple[str, str]] = {}
+    pending: dict[int, dict] = {}
+    targets = sweep_targets(config)
+    for pr in targets:
+        if not settle(config, evaluator, files, pr, outcomes):
+            pending[pr["number"]] = pr
+    if config["wait_seconds"]:
+        wait_for_runs(config, evaluator, files, pending, outcomes)
     rows = [f"| PR | Evidence | Run of {label} |", "|---|---|---|"]
-    errors = 0
-    for pr in sweep_targets(config):
-        try:
-            result, action = sweep_pr(config, evaluator, files, pr)
-        except HttpError as error:
-            # One PR failing to evaluate must not hide the others; the job still fails at the end.
-            errors += 1
-            print(f"::error title=evidence-check::PR #{pr['number']}: {error}", file=sys.stderr)
-            result, action = "error", "-"
+    for pr in targets:
+        result, action = outcomes[pr["number"]]
         print(f"PR #{pr['number']}: {result}, {action}")
         rows.append(f"| #{pr['number']} | {result} | {action} |")
     write_summary("\n".join(rows))
-    return 1 if errors else 0
+    return 1 if any(result == "error" for result, _ in outcomes.values()) else 0
 
 
 def run_pull_request(config: dict, evaluator: Evaluator, event_path: str) -> int:
@@ -480,14 +516,6 @@ def run(config: dict, event_name: str, event_path: str) -> int:
     return 1
 
 
-def wait_seconds(env) -> int:
-    """The explicit wait-seconds (0 included); unset, a sweep of one PR waits and a full sweep does not."""
-    value = env.get("WAIT_SECONDS", "").strip()
-    if value:
-        return int(value)
-    return PR_WAIT_SECONDS if env.get("PR_NUMBER", "").strip() else 0
-
-
 def config_from_env() -> dict:
     env = os.environ
     return {
@@ -507,7 +535,7 @@ def config_from_env() -> dict:
         "rerun_workflow": env.get("RERUN_WORKFLOW", ""),
         "rerun_job": env.get("RERUN_JOB", "").strip(),
         "pr_number": env.get("PR_NUMBER", "").strip(),
-        "wait_seconds": wait_seconds(env),
+        "wait_seconds": int(env.get("WAIT_SECONDS", "").strip() or DEFAULT_WAIT_SECONDS),
     }
 
 
