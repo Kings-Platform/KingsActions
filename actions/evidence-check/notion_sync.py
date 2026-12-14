@@ -57,14 +57,16 @@ def sync_page(config: dict, page_id: str, pr: dict) -> str:
         return "skipped (not in the evidence database)"
     properties: dict = {}
     url_property = config["pr_url_property"]
-    if (page.get("properties", {}).get(url_property) or {}).get("url") != pr["html_url"]:
+    current_url = (page.get("properties", {}).get(url_property) or {}).get("url")
+    # The first PR owns the evidence: a later one that only cites it (an epic merged to its base) must not take it.
+    if not current_url:
         properties[url_property] = {"url": pr["html_url"]}
-    outcome = "PR url set"
+    outcome = f"PR url kept ({current_url})" if current_url else "PR url set"
     relation_property = config["pr_relation_property"]
     if relation_property:
         target = find_pr_page(config, relation_property, page, pr)
         if target is None:
-            warn(f"PR #{pr['number']} not in the synced table; only the URL was set on {page_id}")
+            warn(f"PR #{pr['number']} not in the synced table; no relation was set on {page_id}")
             outcome += ", PR not in the synced table"
         else:
             current = relation_ids(page, relation_property)
@@ -73,7 +75,7 @@ def sync_page(config: dict, page_id: str, pr: dict) -> str:
             outcome += ", PR relation set"
     if properties:
         notion(config, "PATCH", f"/pages/{page_id}", {"properties": properties})
-    else:
+    elif current_url == pr["html_url"]:
         outcome = "already up to date"
     return outcome
 

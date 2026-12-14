@@ -97,6 +97,12 @@ class SyncTests(unittest.TestCase):
         self.run_sync(fake)
         self.assertEqual(fake.patches, [])
 
+    def test_url_of_another_pr_is_kept(self):
+        fake = FakeApis(pages={ID_A: evidence_page(url="https://github.com/org/repo/pull/3")})
+        _, summary, _ = self.run_sync(fake)
+        self.assertEqual(fake.patches, [])
+        self.assertIn("PR url kept (https://github.com/org/repo/pull/3)", summary)
+
     def test_relation_is_appended_keeping_the_existing_ones(self):
         fake = FakeApis(pages={ID_A: evidence_page(related=["dddddddd-0000-0000-0000-000000000000"])})
         self.run_sync(fake, pr_relation_property="GitHub")
