@@ -2,7 +2,8 @@ name: installer-check
 
 # Builds the Windows installer exactly as app-distribution and app-dev-release do and runs the real
 # installer test on it, without publishing anything: for a pull request pipeline, next to the tests.
-# It needs no secret. The Nuitka cache is the one the release builds use: a pull request restores the
+# It needs no secret. With `installer-artifact` the tested setup .exe is also kept as an artifact, so a later
+# job can install that very file (its name and sha256 are outputs). The Nuitka cache is the one the release builds use: a pull request restores the
 # one saved on its base branch.
 
 on:
@@ -87,6 +88,18 @@ on:
         required: false
         type: string
         default: ''
+      installer-artifact:
+        description: "Name of the artifact that keeps the tested setup .exe. Empty = nothing is kept"
+        required: false
+        type: string
+        default: ''
+    outputs:
+      installer-sha256:
+        description: "sha256 of the setup .exe that was tested"
+        value: ${{ jobs.installer-check.outputs.installer-sha256 }}
+      installer-name:
+        description: "File name of the setup .exe that was tested"
+        value: ${{ jobs.installer-check.outputs.installer-name }}
 
 concurrency:
   group: installer-check-${{ github.workflow }}-${{ github.ref }}
@@ -99,6 +112,9 @@ jobs:
   installer-check:
     runs-on: windows-latest
     timeout-minutes: ${{ inputs.timeout }}
+    outputs:
+      installer-sha256: ${{ steps.installer.outputs.installer-sha256 }}
+      installer-name: ${{ steps.installer.outputs.installer-name }}
     permissions:
       contents: read
     steps:
@@ -147,3 +163,12 @@ jobs:
           error-title: ${{ inputs.installer-test-error-title }}
           user-data-dir: ${{ inputs.installer-test-user-data-dir }}
           app-log: ${{ inputs.installer-test-app-log }}
+
+      # After the test, so only an installer that passed is kept.
+      - name: installer-artifact
+        if: inputs.installer-artifact != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.installer-artifact }}
+          path: ${{ steps.installer.outputs.installer-path }}
+          if-no-files-found: error

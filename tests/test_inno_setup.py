@@ -1,3 +1,5 @@
+import hashlib
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -181,6 +183,12 @@ class CommandTests(unittest.TestCase):
     def test_parse_bool(self):
         self.assertTrue(inno.parse_bool("true"))
         self.assertFalse(inno.parse_bool("False"))
+
+    def test_file_sha256_reads_the_whole_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "setup.exe"
+            path.write_bytes(b"abc" * 500_000)
+            self.assertEqual(inno.file_sha256(path), hashlib.sha256(b"abc" * 500_000).hexdigest())
 
 
 if __name__ == "__main__":

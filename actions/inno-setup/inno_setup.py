@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import shutil
@@ -151,6 +152,14 @@ def iscc_command(iscc: Path, iss: Path) -> list[str]:
     return [str(iscc), "/Qp", str(iss)]
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def parse_seconds(value: str) -> int:
     try:
         return int(value.strip() or "15")
@@ -208,7 +217,7 @@ def main() -> None:
     github_output = env.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as f:
-            f.write(f"installer-path={installer}\n")
+            f.write(f"installer-path={installer}\ninstaller-name={installer.name}\ninstaller-sha256={file_sha256(installer)}\n")
 
 
 if __name__ == "__main__":
