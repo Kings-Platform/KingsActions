@@ -60,6 +60,9 @@ def main() -> None:
     env = {"PYTHONUTF8": "1", **os.environ, **parse_env(os.environ.get("EXTRA_ENV", ""))}
     if os.environ.get("QT", "false") == "true":
         env["QT_QPA_PLATFORM"] = "offscreen"
+        if sys.platform == "win32":
+            # The offscreen platform doesn't look up the system fonts: text would render as boxes.
+            env.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
     if install:
         print(f"::group::pip install {install}")
