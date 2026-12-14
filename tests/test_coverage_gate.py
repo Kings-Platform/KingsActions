@@ -104,7 +104,9 @@ class CoverageGateTests(unittest.TestCase):
         self.assertIn("60% of 10 lines", out)
         self.assertIn("| `app/a.py` | 3-5, 9 |", self.summary_file.read_text())
         self.assertIn("::error file=app/a.py,line=3,endLine=5", out)
+        self.assertIn("Lines 3-5 are new or changed and no test runs them", out)
         self.assertIn("::error file=app/a.py,line=9,endLine=9", out)
+        self.assertIn("Line 9 is new or changed and no test runs it", out)
         self.assertIn("below the limit", err)
 
     def test_check_fails_on_total_even_when_the_new_code_is_covered(self):

@@ -108,8 +108,9 @@ def annotate(diff: dict) -> None:
             if shown == MAX_ANNOTATIONS:
                 return
             shown += 1
+            where = f"Lines {first}-{last} are" if first != last else f"Line {first} is"
             print(f"::error file={path},line={first},endLine={last},title=No test covers these lines::"
-                  f"Lines {first}-{last} are new or changed and no test runs them")
+                  f"{where} new or changed and no test runs {'them' if first != last else 'it'}")
 
 
 def check(env: dict[str, str]) -> int:
