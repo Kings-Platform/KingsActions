@@ -1686,7 +1686,8 @@ jobs:
           wiki: true
 ```
 
-The action builds from `refs/tags/<tag>`, never from `main`. The `release` job here is any job with the
+With `tag` the action builds from `refs/tags/<tag>`, never from `main`. With `ref` instead (a branch, a tag or
+a SHA) it publishes without a release, for a manual run that fixes a text; one of the two is required. The `release` job here is any job with the
 outputs `released` and `tag` (the Python module, plugin and script flows have them). The action ends with
 a notice annotation, `deploy / site: Published at <url>`.
 

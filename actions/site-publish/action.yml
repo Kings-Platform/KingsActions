@@ -1,6 +1,6 @@
 name: site-publish
 description: >
-  Builds the static site from a release tag and deploys it to GitHub Pages, as the steps of ONE job, so
+  Builds the static site from a release tag (or any `ref`) and deploys it to GitHub Pages, as the steps of ONE job, so
   the caller's job carries its own name, environment and URL in the run graph. Checks out the tag, checks
   that Pages is on (read-only, it never enables Pages), builds with `site-build` after the wiki sync and
   deploys with `actions/deploy-pages`. The calling job needs `contents: read`, `pull-requests: read`,
@@ -8,8 +8,13 @@ description: >
 
 inputs:
   tag:
-    description: The release tag to build (the release job's `tag` output)
-    required: true
+    description: The release tag to build (the release job's `tag` output). Wins over `ref`
+    required: false
+    default: ''
+  ref:
+    description: Branch, tag or SHA to build without a release, e.g. to fix a text. Used when `tag` is empty; one of the two is required
+    required: false
+    default: ''
   command:
     description: Shell command that builds the site, run from working-directory
     required: true
@@ -61,9 +66,17 @@ outputs:
 runs:
   using: composite
   steps:
+    # An empty ref would silently publish whatever the run has checked out.
+    - name: Require a tag or a ref
+      run: test -n "$TAG$REF"
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        REF: ${{ inputs.ref }}
+
     - uses: actions/checkout@v7
       with:
-        ref: refs/tags/${{ inputs.tag }}
+        ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || inputs.ref }}
         fetch-depth: 0
         persist-credentials: false
 
