@@ -2347,6 +2347,18 @@ jobs:
 | `paths` | `**/*.md` | Markdown globs to check, one per line |
 | `exclude` | `''` | Globs to skip, one per line (for the link check they become `--exclude-path` regexes) |
 
+### Plan or API credit
+
+`plugin-eval`, `docs-eval` and `plugin-pipeline` take both credentials and use one:
+
+| `CLAUDE_BILLING` (repository or organization **variable**) | Credential used | Who pays |
+|---|---|---|
+| unset, or anything but `api` | `claude-code-oauth-token`; without it, `anthropic-api-key` | The Claude plan's usage limits |
+| `api` | `anthropic-api-key` | The API credit of its Console organization |
+
+Pass both secrets once and change the variable to switch; no workflow changes. With `api` and no API
+key the eval fails, it never falls back to the plan.
+
 ### Docs eval
 
 [`docs-eval`](.github/workflows/docs-eval.yml) checks that the docs are enough to answer real questions.
@@ -2595,7 +2607,7 @@ the same values to the recheck.
 | `plugins` | `["."]` | JSON list of plugin directories, one `Eval` job each |
 | `eval-max-cost-usd` / `eval-threshold` / `eval-case` / `eval-tag` / `eval-ablation` / `eval-runs` / `eval-model` / `eval-judge-model` | `2` / `''` / `''` / `''` / `none` / `1` / `''` / `''` | The [`plugin-eval`](.github/workflows/plugin-eval.yml) inputs `max-cost-usd`, `threshold`, `case`, `tag`, `ablation`, `runs`, `model` and `judge-model`; the cost ceiling is per plugin |
 | secret `private-names` | none | `plugin-lint` names; skipped when unset |
-| secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential (one of them) |
+| secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential: one of them, or both and [the variable chooses](#plan-or-api-credit) |
 
 #### Migrating from plugin-ci, plugin-eval, pr-title and workflow-audit
 

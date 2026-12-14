@@ -97,8 +97,10 @@ jobs:
           judge-model: ${{ inputs.judge-model }}
           output-dir: ${{ runner.temp }}/plugin-eval-report
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
+          # CLAUDE_BILLING, a variable of the caller's repository or organization: 'api' spends API credit, anything else the plan.
+          # Only one credential reaches the CLI; a caller that passes only the API key needs no variable.
+          ANTHROPIC_API_KEY: ${{ (vars.CLAUDE_BILLING == 'api' || !secrets.claude-code-oauth-token) && secrets.anthropic-api-key || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.CLAUDE_BILLING != 'api' && secrets.claude-code-oauth-token || '' }}
 
       # always(): the cost-ceiling exit and a failing score still spent credit worth reporting.
       - uses: Kings-Platform/KingsActions/actions/plugin-eval-usage@v2
