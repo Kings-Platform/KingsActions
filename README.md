@@ -492,6 +492,10 @@ consumer, never directly in a production repo.
     <td>On a title edit, compares the live title's validity with what the latest pipeline run's <code>PR title</code> step concluded and re-runs that run's <code>Verify</code> job (and its dependents) when they differ. Waits for a run in progress, skips body edits and fork PRs (the evidence recheck of the workflow is separate).</td>
   </tr>
   <tr>
+    <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
+    <td>Re-runs one job (<code>job</code>) of the latest <code>pull_request</code> run of a workflow (<code>workflow</code>) for the PR's head commit, so an event the run could not see, such as a label edit, counts without a new commit. Waits for a run in progress up to <code>wait-seconds</code>; with no run, no such job or a fork PR it only logs a notice. Needs only <code>actions: write</code>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
     <td>Fails the run when it is not on the expected branch.</td>
   </tr>
@@ -735,6 +739,37 @@ jobs:
 | `config` | `''` | zizmor config path. Empty = the repo's own `zizmor.yml` or `.github/zizmor.yml`, else the default policy bundled with the action (first-party actions may use a moving major tag, anything else must be pinned by SHA) |
 | `path` | `.` | Path to audit |
 | `version` | `1.33.1` | zizmor version to install |
+
+### Example: re-run one job
+
+`job-rerun` makes an event the run could not see count without a new commit: it finds the latest
+`pull_request` run of a workflow for the PR's head commit, waits for it to finish and re-runs one job.
+It suits a job that reads live PR data (labels, for instance) when that data changes after the run.
+
+```yaml
+# <consumer>/.github/workflows/recheck.yml
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: ${{ github.event.label.name == 'needs-docs' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: Kings-Platform/KingsActions/actions/job-rerun@v2
+        with:
+          workflow: pr.yml
+          job: Docs
+```
+
+Inside a called workflow a job is named `<caller job> / <job>`; `job` matches the last part. `head-sha`
+and `head-repository` default to the triggering pull request's; the action skips a fork PR, a missing run
+and a missing job with a notice, and fails only on an API error.
 
 ### Example: evidence check
 
