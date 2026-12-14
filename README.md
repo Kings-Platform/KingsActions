@@ -304,15 +304,19 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
-    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead. See <a href="#example-windows-installer-and-signed-manifest">the example</a>. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> before the build, only when the version changed, and a failing CI never publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
+    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead, after testing the real installer: it is installed, started, updated over the previous release and uninstalled, and a failing test never publishes; there is no way to skip it. See <a href="#example-windows-installer-and-signed-manifest">the example</a> and <a href="#installer-test">Installer test</a>. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> before the build, only when the version changed, and a failing CI never publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-dev-release.yml">app-dev-release</a></td>
-    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing. Same <code>installer</code> option, with a <code>dev</code> channel manifest. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> first; <code>skip-ci</code> builds anyway and the release notes then open with a warning (see <a href="#app-ci-before-the-build">the example</a>).</td>
+    <td>Builds the Windows <code>.exe</code> and publishes it as a pre-release tagged <code>X.Y.Z-dev.&lt;run&gt;</code>, to validate a branch without releasing. Same <code>installer</code> option, with a <code>dev</code> channel manifest and the same installer test; <code>skip-installer-test</code> publishes anyway and the release notes then open with a warning. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> first; <code>skip-ci</code> builds anyway and the release notes then open with a warning (see <a href="#app-ci-before-the-build">the example</a>). <code>skip-ci</code> does not skip the installer test.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/installer-check.yml">installer-check</a></td>
+    <td>Builds the installer like the release workflows do and runs the installer test on it, publishing nothing and needing no secret, to put in a pull request pipeline next to the tests (see <a href="#installer-test">Installer test</a>). Uses the Nuitka cache of the release builds.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
-    <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code> and <code>skip-ci</code> included) and secret, calls it. Alias kept until the next major.</td>
+    <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code>, <code>skip-ci</code> and <code>skip-installer-test</code> included) and secret, calls it. Alias kept until the next major.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
@@ -546,6 +550,14 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/release-manifest/action.yml">release-manifest</a></td>
     <td>Writes <code>latest.json</code> for a release asset: version, channel, URL, sha256, size, time, notes and an Ed25519 signature over the canonical JSON of the other fields. Signs with <code>openssl</code>; the key comes from a secret. Output <code>manifest-path</code>. See <a href="#example-windows-installer-and-signed-manifest">Example: Windows installer and signed manifest</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/installer-test/action.yml">installer-test</a></td>
+    <td>Tests the real Windows installer on a Windows runner: silent per-user install and footprint, the installed app started and watched for a titled window and no error dialog, an optional update over a previous installer while the app runs, a silent uninstall that leaves user data alone. Logs, events and screenshots are always uploaded. See <a href="#installer-test">Installer test</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/installer-previous/action.yml">installer-previous</a></td>
+    <td>Finds the latest published release that ships an installer (a <code>.zip</code> next to <code>latest.json</code>), checks the zip against the manifest's sha256 and unpacks the installer for <code>installer-test</code>. Succeeds with <code>found: false</code> when there is none. Outputs <code>found</code>, <code>setup-path</code>, <code>version</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/installer-inputs/action.yml">installer-inputs</a></td>
@@ -975,8 +987,9 @@ jobs:
 | `include-package-data` | `''` | Space-separated packages whose data files to embed |
 | `extra-args` | `''` | Extra Nuitka arguments, POSIX shell-quoted on every OS: quote values with spaces and use forward slashes in paths |
 | `clear-cache` | `false` | Clears the Nuitka cache before building |
-| `installer` | `false` | Ships an installer and a signed manifest instead of the bare `.exe` (see [below](#example-windows-installer-and-signed-manifest)) |
+| `installer` | `false` | Ships an installer and a signed manifest instead of the bare `.exe`, after testing it (see [below](#example-windows-installer-and-signed-manifest)) |
 | `app-id` | `''` | Stable GUID of the app for the installer. Required when `installer` is `true` |
+| `installer-test-update`, `installer-test-seconds`, `installer-test-window-title`, `installer-test-allow-dialog`, `installer-test-error-title`, `installer-test-user-data-dir`, `installer-test-app-log` | see [Installer test](#installer-test) | Tune the installer test; the defaults need nothing from the app |
 | `ci` | `false` | Runs `pyqt-app-ci` before the build, when the version changed. Cannot be skipped. Also takes the CI inputs (`runs-on` and `package` required then, [details](#app-ci-before-the-build)) |
 
 ### App CI before the build
@@ -1115,9 +1128,11 @@ default `false` keeps today's behaviour. With it, the workflow:
 
 1. builds with Nuitka `mode: standalone` and packages the folder with `inno-setup` (publisher is the
    entry module's `__company__`, `app-id` is the input);
-2. zips the installer as `<app-name> <version>.zip`;
-3. writes `latest.json` with `release-manifest`;
-4. publishes both files as assets of the release.
+2. tests that installer for real, on a second Windows runner ([Installer test](#installer-test)); a
+   failure stops here and nothing is published;
+3. zips the installer as `<app-name> <version>.zip`;
+4. writes `latest.json` with `release-manifest`;
+5. publishes both files as assets of the release.
 
 ```yaml
 jobs:
@@ -1182,6 +1197,138 @@ GitHub-hosted runner): no `pip install`, so no network or extra dependency in th
 missing or invalid key fails with `::error title=release-manifest::`. Generate a key with
 `openssl genpkey -algorithm ed25519`; the public key is `openssl pkey -in key.pem -pubout`.
 
+### Installer test
+
+A green Nuitka build says nothing about whether the app starts: package data missing from the `.exe`,
+a DLL that was not bundled or a wrong version in the installer all pass the build. With
+`installer: true`, `app-distribution` and `app-dev-release` add a job, `installer-test`, between the
+build and `release-publish`. It downloads the `exe` artifact, the very file `release-publish` then
+renames, zips and publishes, and runs [`installer-test`](actions/installer-test/action.yml) on it.
+Nothing is published unless it passes, and an official release has no way to skip it.
+
+```text
+validation -> ci -> build -> installer-test -> release-publish      (app-distribution)
+dev-version -> ci -> build -> installer-test -> release-publish     (app-dev-release)
+```
+
+The test runs these steps in order; the first one that fails ends the run (the rest are marked
+skipped), the job names the step in an `::error` and a table with the time of each step goes to the job
+summary:
+
+| Step | What it checks |
+|---|---|
+| `install` | Silent per-user install (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`). The folder `%LOCALAPPDATA%\Programs\<app-name>`, the executable, the uninstall entry in **HKCU** with `DisplayVersion` equal to `version`, the Start menu shortcut. **Nothing** in HKLM (by `app-id` and by `DisplayName`) or in Program Files |
+| `start` | Starts the installed executable. For `alive-seconds` it must stay alive, with at least one top-level window with a title, **no error window** and no hung window, and no `Application Error` event in the Windows log for its executable. A screenshot is saved |
+| `update` | Only with a previous installer. Clears the machine, installs the previous version, starts it, runs the new installer detached with the updater's exact silent flags while the app runs, closes the app as the updater does when it quits, and waits for the `DisplayVersion` to become the new one **and** the app to be running again (relaunched by the installer). The relaunched app goes through the same window checks |
+| `uninstall` | Silent uninstall. The install folder (no file left behind) and the uninstall entry are gone, and the user data outside the install folder is untouched: a marker file put in `%APPDATA%\<app-name>` (or `installer-test-user-data-dir`) and every file that was there still exist |
+
+Every step has a bounded time: `step-timeout` (180 s) for an install or uninstall, `update-timeout`
+(120 s) for the update, `alive-seconds` for the start. The report (`installer-test-report` artifact,
+always uploaded) has the Inno `/LOG` of each install, the Application events (`events.xml`), the list
+of windows seen (`windows-*.json`), the app's stdout and stderr, the app's own log when
+`installer-test-app-log` is set, the screenshots and `installer-test.json`. Processes are stopped and the app
+uninstalled at the end whatever happened.
+
+**Telling an error dialog from the app.** A frozen executable that cannot find its files usually
+does not crash: it shows a message box and waits, so "the process is alive" proves nothing. Each
+visible window of the app (any process started from the install folder) is classified, and a
+Windows Error Reporting window (`WerFault.exe`) is always an error:
+
+| Window | Verdict |
+|---|---|
+| Title matches `installer-test-window-title` | The main window |
+| Title matches `installer-test-allow-dialog` | Expected, ignored |
+| Native dialog (class `#32770`): what Windows and the Nuitka bootstrap show | Error, with the dialog's text in the message |
+| Title or dialog text matches the error list (`error`, `fatal`, `exception`, `traceback`, `failed`, `cannot`, `unable`, `crash`, `stopped working`, `not responding`, `missing`, `not found`, `could not`; replace it with `installer-test-error-title`) | Error |
+| A dialog-like window: owned by another window, a modal frame or no minimise and maximise box (a `QMessageBox` titled with the app name, for one) | Error: an unexpected dialog at startup |
+| Any other window with a title | The main window |
+
+The test needs at least one main window and no error window. The three expected knobs for an app
+with a first-run dialog or an unusual title are `installer-test-window-title` (what the main window
+is called) and `installer-test-allow-dialog` (which dialogs are fine).
+
+**The previous version.** [`installer-previous`](actions/installer-previous/action.yml) takes the
+latest published release that has a `.zip` and a `latest.json` (it checks the zip against the sha256
+in the manifest and unpacks the installer). `app-distribution` looks at official releases only;
+`app-dev-release` also at pre-releases, since a tester updates from whatever was published last. When
+there is none, the step prints a notice and the update test is skipped; `installer-test-update: false`
+turns it off. The previous version must differ from the new one, or the update cannot be proven.
+
+**Turning it off on a dev version.** `app-dev-release` has `skip-installer-test` (off by default). It
+publishes the pre-release without the test, and the release notes then open with a warning that says
+the installer was not tested and who started the run (`skip-ci` has the same warning for the CI).
+`skip-ci` does not skip this test: the two are independent. `app-distribution` has no such input.
+
+```yaml
+# <consumer>/.github/workflows/release.yml: the defaults need nothing more
+jobs:
+  release:
+    uses: Kings-Platform/KingsActions/.github/workflows/app-distribution.yml@v2
+    with:
+      installer: true
+      app-id: A1B2C3D4-0000-4000-8000-000000000000
+      # Only when the defaults do not fit the app:
+      installer-test-window-title: '^My App'
+      installer-test-seconds: 20
+      installer-test-app-log: '%APPDATA%\My App\app.log'
+```
+
+The graph guards against GitHub's implicit `success()`: when `ci` is skipped (off, `skip-ci`, an
+unchanged version), the jobs after it would be skipped too, so `installer-test` and `release-publish`
+test their ancestors by hand with `!cancelled()`. `release-publish` publishes when the build passed and
+either there is no installer, the test was skipped on purpose (`skip-installer-test`) or it passed;
+a failed, cancelled or skipped-by-accident test never publishes. `tests/test_ci_gates.py` runs the
+graphs through every combination.
+
+#### In a pull request: `installer-check`
+
+A Nuitka build takes minutes, so it does not belong on every pull request. The reusable workflow
+[`installer-check.yml`](.github/workflows/installer-check.yml) builds the installer as the release does
+and runs the same test on it, with nothing published and no secret. It restores the Nuitka cache the
+release builds saved on the base branch, so a release PR pays for the changed files only. Run it on the
+release PR (`release/*` into `main`), in parallel with the tests, and let `Result` treat it as skipped
+everywhere else:
+
+```yaml
+# <consumer>/.github/workflows/pr.yml
+jobs:
+  verify: ...
+  tests:
+    needs: verify
+    ...
+  installer:
+    needs: verify
+    if: ${{ startsWith(github.head_ref, 'release/') && github.base_ref == 'main' }}
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/installer-check.yml@v2
+    with:
+      app-id: A1B2C3D4-0000-4000-8000-000000000000
+      plugins: pyqt6
+      include-package-data: tzdata
+  result:
+    needs: [verify, tests, installer]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Kings-Platform/KingsActions/actions/jobs-result@v2
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: installer
+```
+
+`installer-check` takes the same build inputs as the release workflows (`plugins`, `include-data-dir`,
+`include-package-data`, `extra-args`, ...) and the `installer-test-*` ones; copy them from the release
+caller so the PR builds what the release builds. `version` is only what the test installer carries
+(`0.0.0` by default).
+
+`Result` is the one required check, so a skipped job has to count as passing, but only this one:
+`allow-skipped: installer` lists it, while `verify` and `tests` still fail `Result` when skipped. That
+is safe because every ancestor of `installer` (`verify`) is also a `needs` of `Result`: when `verify`
+fails, `installer` is skipped and `Result` still goes red through `verify`. A failed or cancelled
+`installer` fails `Result` as usual. A job that needs `installer` would be skipped with it by the
+implicit `success()`; none does here, and one that should run anyway needs `!cancelled()` in its `if`.
+
 </br>
 
 ---
@@ -1235,8 +1382,8 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
 | `site-publish` | The `deploy` box of a caller, after its `release` job: `check` (Pages is on) → `build` ([`site-build`](.github/workflows/site-build.yml) on the release tag) → `deploy` (Pages). Skipped unless `released` is `'true'` |
-| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
-| `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `release-publish`. Same caveat |
+| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `installer-test` (with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs without the `released` output |
+| `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `installer-test` (with `installer`, skippable with `skip-installer-test`) → `release-publish`. Same caveat |
 | `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
 
 The nested `ci` call runs on the same commit and counts toward the caller's check names

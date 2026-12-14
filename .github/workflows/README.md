@@ -28,10 +28,13 @@ docs repository releases nothing.
 flowchart LR
   V[Verify] --> T[Tests] --> R[Result]
   V --> E[Other CI jobs] --> R
+  V -.->|release PR only| I[Installer check] -.-> R
 ```
 
 A PR starts **one** workflow, never several. `Result` is the only required check of the repository.
-Jobs that cost money or need a person (eval, evidence) don't run on drafts. A job that waits for an outside
+Jobs that cost money or need a person (eval, evidence) don't run on drafts. A job that only some PRs
+need, such as an app's installer build and test (`installer-check`), carries an `if` on the branch and
+is listed in `allow-skipped` of `Result`, which then counts it as passing only when it was skipped. A job that waits for an outside
 approval (evidence) is a job of this workflow like the others; what changes outside is re-run job by job, see
 [What stays outside](#what-stays-outside).
 
@@ -61,7 +64,7 @@ flowchart LR
 |---|---|
 | Python module | PyPI |
 | Swift package | Nothing to upload: the tag is what SPM reads |
-| App | The installer on the GitHub Release |
+| App | The installer on the GitHub Release, published only after the real installer was installed, started and uninstalled (`installer-test`) |
 | Workers | Cloudflare |
 | Actions | Moves the major tag |
 | Static site | GitHub Pages, from the release tag (`site-publish`) |
@@ -80,12 +83,16 @@ flowchart LR
 
 The same path as an official version, started by hand. The run has a **skip CI** option (`skip-ci`), off
 by default, for when a build has to reach QA before its tests are ready. A version made that way opens
-its release notes with a warning that CI was skipped and who started the run. Verify always runs, and
+its release notes with a warning that CI was skipped and who started the run. An app with an installer
+has a second, independent option, `skip-installer-test`, with the same warning in the notes; `skip-ci`
+never skips the installer test. Verify always runs, and
 without the option a failed or cancelled CI never releases.
 
 An app's CI is opt-in (`ci: true`): a caller that does not turn it on behaves as before, and `skip-ci`
 has nothing to skip while `ci` is off. Because a job after a skipped one is skipped too unless its `if`
-has a status function, every job after CI tests its ancestors with `!cancelled()`.
+has a status function, every job after CI tests its ancestors with `!cancelled()`. That includes the
+installer test between the build and the release: the release job publishes only when the test passed
+or was skipped on purpose.
 
 ## What each part is for
 
@@ -132,4 +139,4 @@ flowchart LR
 | Plugins | [`plugin-pipeline`](plugin-pipeline.yml) | — | The same pipeline, then [`plugin-release`](plugin-release.yml) | — |
 | This repository, workers | Their own `pr.yml`, with the same jobs | — | The same `pr.yml`, then release and deploy | — |
 | Python modules | Their organization's pipeline, built from these actions | [`code-standardize`](code-standardize.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), `skip-ci` |
-| App | Their organization's pipeline, built from these actions | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml) with `ci: true`, which can't be skipped | [`app-dev-release`](app-dev-release.yml) with `ci: true`, `skip-ci` |
+| App | Their organization's pipeline, built from these actions, plus [`installer-check`](installer-check.yml) on the release PR | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml) with `ci: true`, which can't be skipped, and the installer test | [`app-dev-release`](app-dev-release.yml) with `ci: true`, `skip-ci`, `skip-installer-test` |

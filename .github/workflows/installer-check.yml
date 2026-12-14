@@ -1,0 +1,149 @@
+name: installer-check
+
+# Builds the Windows installer exactly as app-distribution and app-dev-release do and runs the real
+# installer test on it, without publishing anything: for a pull request pipeline, next to the tests.
+# It needs no secret. The Nuitka cache is the one the release builds use: a pull request restores the
+# one saved on its base branch.
+
+on:
+  workflow_call:
+    inputs:
+      app-id:
+        description: "Stable GUID that identifies the app to the installer (the same as in the release workflow)"
+        required: true
+        type: string
+      version:
+        description: "Version the test installer carries; the uninstall entry must show it. Any value works, it is never published"
+        required: false
+        type: string
+        default: '0.0.0'
+      timeout:
+        description: "Job timeout in minutes (a cold Nuitka build is slow)"
+        required: false
+        type: number
+        default: 60
+      build-args:
+        description: "Argument passed to the repo build script (e.g. a pyproject.toml extras group). Empty = none"
+        required: false
+        type: string
+        default: ''
+      plugins:
+        description: "Space-separated Nuitka plugins to enable (e.g. 'pyqt6'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      console-mode:
+        description: "Value of --windows-console-mode: disable, attach, force or hide"
+        required: false
+        type: string
+        default: disable
+      include-data-dir:
+        description: "Space-separated <source>=<target> data directories to embed; {entry} stands for the entry module name. Empty = none"
+        required: false
+        type: string
+        default: ''
+      include-package-data:
+        description: "Space-separated packages whose data files to embed (e.g. 'tzdata'). Empty = none"
+        required: false
+        type: string
+        default: ''
+      extra-args:
+        description: "Extra shell-quoted Nuitka arguments. Empty = none"
+        required: false
+        type: string
+        default: ''
+      installer-test-update:
+        description: "Test an update over the latest published release that ships an installer. Skipped with a notice when there is no such release"
+        required: false
+        type: boolean
+        default: true
+      installer-test-seconds:
+        description: "Seconds the installed app must stay alive with its window"
+        required: false
+        type: number
+        default: 15
+      installer-test-window-title:
+        description: "Regular expression the main window title must match. Empty = any titled window that is not a dialog or an error"
+        required: false
+        type: string
+        default: ''
+      installer-test-allow-dialog:
+        description: "Regular expression of dialog titles that are expected at startup. Any other dialog fails the test"
+        required: false
+        type: string
+        default: ''
+      installer-test-error-title:
+        description: "Regular expression of window titles and dialog texts that mean an error. Empty = a built-in list"
+        required: false
+        type: string
+        default: ''
+      installer-test-user-data-dir:
+        description: "The app's user data folder outside the install folder, %VAR% allowed. Empty = %APPDATA%\\<app-name>. It must survive the uninstall"
+        required: false
+        type: string
+        default: ''
+      installer-test-app-log:
+        description: "Path of a log file the app writes, %VAR% allowed; copied into the test report when it exists"
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: installer-check-${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces the run: the Nuitka build is too slow to finish a stale one.
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  installer-check:
+    runs-on: windows-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: build
+        name: app-build
+        uses: Kings-Platform/KingsActions/actions/app-build@v2
+        with:
+          mode: standalone
+          build-args: ${{ inputs.build-args }}
+          plugins: ${{ inputs.plugins }}
+          console-mode: ${{ inputs.console-mode }}
+          include-data-dir: ${{ inputs.include-data-dir }}
+          include-package-data: ${{ inputs.include-package-data }}
+          extra-args: ${{ inputs.extra-args }}
+
+      - id: installer
+        name: inno-setup
+        uses: Kings-Platform/KingsActions/actions/inno-setup@v2
+        with:
+          dist-path: ${{ steps.build.outputs.dist-path }}
+          app-name: ${{ steps.build.outputs.app-name }}
+          version: ${{ inputs.version }}
+          publisher: ${{ steps.build.outputs.company }}
+          app-id: ${{ inputs.app-id }}
+
+      - id: previous
+        name: installer-previous
+        if: inputs.installer-test-update
+        uses: Kings-Platform/KingsActions/actions/installer-previous@v2
+
+      - name: installer-test
+        uses: Kings-Platform/KingsActions/actions/installer-test@v2
+        with:
+          setup-path: ${{ steps.installer.outputs.installer-path }}
+          app-name: ${{ steps.build.outputs.app-name }}
+          version: ${{ inputs.version }}
+          app-id: ${{ inputs.app-id }}
+          previous-setup: ${{ steps.previous.outputs.setup-path }}
+          alive-seconds: ${{ inputs.installer-test-seconds }}
+          window-title: ${{ inputs.installer-test-window-title }}
+          allow-dialog: ${{ inputs.installer-test-allow-dialog }}
+          error-title: ${{ inputs.installer-test-error-title }}
+          user-data-dir: ${{ inputs.installer-test-user-data-dir }}
+          app-log: ${{ inputs.installer-test-app-log }}
