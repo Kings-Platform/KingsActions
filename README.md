@@ -988,7 +988,8 @@ The `notion-token` secret is a read-only Notion integration shared with the evid
 
 With `notion-sync: 'true'` a second step runs after the verification (even when it failed: the link
 is useful regardless of approval) and writes the PR on every evidence page found in the PR's
-section. It runs only on `pull_request` events, never in the sweep, and **never fails the job**: a
+section. Only an **empty** property is filled: the first PR keeps the evidence when a later one (an
+epic merged to its base) cites it too. To move an evidence to another PR, clear the property. It runs only on `pull_request` events, never in the sweep, and **never fails the job**: a
 Notion error becomes a `::warning` and a line in the job summary, the verification decides pass or
 fail.
 
@@ -996,7 +997,7 @@ fail.
 |---|---|---|
 | `notion-sync` | `'false'` | `'true'` turns the step on |
 | `pr-url-property` | `PR` | `url` property of the evidence page that receives the PR link |
-| `pr-relation-property` | `''` | Relation property that receives the matching page of a synced PR table; empty = only the URL. The target is read from the evidence database schema and searched by its `PR Number` property (when several repositories share the table, the page whose title equals the PR title wins). Not found: a warning, only the URL is set. Existing relations are kept |
+| `pr-relation-property` | `''` | Relation property that receives the matching page of a synced PR table; empty = only the URL. The target is read from the evidence database schema and searched by its `PR Number` property (when several repositories share the table, the page whose title equals the PR title wins). Not found: a warning, no relation is set. Existing relations are kept |
 | `notion-sync-token` (secret) | none | Notion integration with **write** access to the evidence database; required when `notion-sync` is `'true'` |
 
 ```yaml
