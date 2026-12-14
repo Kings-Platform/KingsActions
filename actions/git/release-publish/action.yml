@@ -39,10 +39,16 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  created:
+    description: "'true' when this run created the release, 'false' when it already existed and was reused"
+    value: ${{ steps.publish.outputs.created }}
+
 runs:
   using: composite
   steps:
-    - name: Publish release
+    - id: publish
+      name: Publish release
       run: python3 "${{ github.action_path }}"/release.py
       shell: bash
       env:

@@ -357,6 +357,20 @@ class InstallerTestScenarios(unittest.TestCase):
     def test_the_official_workflow_has_no_way_to_skip_the_test(self):
         self.assertNotIn("skip-installer-test", declared_inputs("app-distribution"))
 
+    def test_the_outputs_come_only_from_the_publish_job_and_only_when_it_created_the_release(self):
+        # A skipped release-publish (unchanged version, red CI, failed or skipped installer test) exposes
+        # empty outputs; a reused release gives created 'false', so released is never 'true' there.
+        workflow = load("app-distribution")
+        exposed = (workflow.get("on") or workflow[True])["workflow_call"]["outputs"]
+        self.assertEqual(exposed["released"]["value"], "${{ jobs.release-publish.outputs.released }}")
+        self.assertEqual(exposed["tag"]["value"], "${{ jobs.release-publish.outputs.tag }}")
+        job = workflow["jobs"]["release-publish"]
+        self.assertEqual(job["outputs"]["released"], "${{ steps.publish.outputs.created }}")
+        self.assertTrue(job["outputs"]["tag"].startswith("${{ steps.publish.outputs.created == 'true' && format('{0}{1}', inputs.tag-prefix, "))
+        publish = [step for step in job["steps"] if step.get("id") == "publish"]
+        self.assertEqual(len(publish), 1)
+        self.assertTrue(publish[0]["uses"].endswith("/actions/git/release-publish@v2"))
+
     def test_the_test_downloads_the_artifact_the_publish_job_downloads(self):
         for name in ("app-dev-release", "app-distribution"):
             jobs = load(name)["jobs"]

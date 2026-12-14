@@ -56,7 +56,8 @@ def main() -> None:
     target = env.get("RELEASE_TARGET", "")
     notes = env.get("RELEASE_NOTES", "")
 
-    if release_exists(tag):
+    created = not release_exists(tag)
+    if not created:
         print(f"Release {tag} already exists, reusing it...")
     else:
         kind = " (draft)" if draft else " (pre-release)" if prerelease else ""
@@ -78,6 +79,11 @@ def main() -> None:
         print(f"Asset(s) uploaded to release {tag}.")
     else:
         print("No asset given; release has no attached file.")
+
+    github_output = env.get("GITHUB_OUTPUT")
+    if github_output:
+        with open(github_output, "a", encoding="utf-8") as f:
+            f.write(f"created={'true' if created else 'false'}\n")
 
 
 if __name__ == "__main__":
