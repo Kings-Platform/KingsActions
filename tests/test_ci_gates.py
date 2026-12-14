@@ -434,7 +434,7 @@ class InstallerCheckTests(unittest.TestCase):
         job = workflow["jobs"]["installer-check"]
         self.assertEqual(job["permissions"], {"contents": "read"})
         uses = [step["uses"].split("@")[0].rsplit("/", 1)[-1] for step in job["steps"] if "uses" in step]
-        self.assertEqual(uses, ["checkout", "app-build", "inno-setup", "installer-previous", "installer-test"])
+        self.assertEqual(uses, ["checkout", "app-build", "inno-setup", "installer-previous", "installer-test", "upload-artifact"])
         text = (WORKFLOWS / "installer-check.yml").read_text(encoding="utf-8")
         for forbidden in ("release-publish", "release-manifest", "bot-token", "secrets."):
             self.assertNotIn(forbidden, text)
@@ -449,10 +449,32 @@ class InstallerCheckTests(unittest.TestCase):
     def test_build_inputs_match_the_release_workflows(self):
         release = declared_inputs("app-distribution")
         for key, spec in declared_inputs("installer-check").items():
-            if key in ("app-id", "version", "timeout") or key.startswith("installer-test"):
+            if key in ("app-id", "version", "timeout", "installer-artifact") or key.startswith("installer-test"):
                 continue
             with self.subTest(input=key):
                 self.assertEqual((spec["type"], spec["default"]), (release[key]["type"], release[key]["default"]))
+
+
+class InstallerCheckArtifactTests(unittest.TestCase):
+    def test_keeps_the_tested_installer_only_when_asked_and_after_the_test(self):
+        job = load("installer-check")["jobs"]["installer-check"]
+        spec = declared_inputs("installer-check")["installer-artifact"]
+        self.assertEqual((spec["type"], spec["default"], spec["required"]), ("string", "", False))
+        names = [step.get("name") for step in job["steps"]]
+        self.assertLess(names.index("installer-test"), names.index("installer-artifact"))
+        step = job["steps"][names.index("installer-artifact")]
+        self.assertEqual(step["if"], "inputs.installer-artifact != ''")
+        self.assertEqual(step["with"]["name"], "${{ inputs.installer-artifact }}")
+        self.assertEqual(step["with"]["path"], "${{ steps.installer.outputs.installer-path }}")
+
+    def test_exposes_the_name_and_sha256_of_the_installer(self):
+        workflow = load("installer-check")
+        outputs = (workflow.get("on") or workflow[True])["workflow_call"]["outputs"]
+        job = workflow["jobs"]["installer-check"]
+        for key in ("installer-sha256", "installer-name"):
+            with self.subTest(output=key):
+                self.assertEqual(outputs[key]["value"], f"${{{{ jobs.installer-check.outputs.{key} }}}}")
+                self.assertEqual(job["outputs"][key], f"${{{{ steps.installer.outputs.{key} }}}}")
 
 
 class PullRequestResultTests(unittest.TestCase):

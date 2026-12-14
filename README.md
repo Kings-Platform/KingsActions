@@ -312,7 +312,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/installer-check.yml">installer-check</a></td>
-    <td>Builds the installer like the release workflows do and runs the installer test on it, publishing nothing and needing no secret, to put in a pull request pipeline next to the tests (see <a href="#installer-test">Installer test</a>). Uses the Nuitka cache of the release builds.</td>
+    <td>Builds the installer like the release workflows do and runs the installer test on it, publishing nothing and needing no secret, to put in a pull request pipeline next to the tests (see <a href="#installer-test">Installer test</a>). Uses the Nuitka cache of the release builds. With <code>installer-artifact</code> it also keeps the tested setup <code>.exe</code> as an artifact of that name and exposes its <code>installer-sha256</code> and <code>installer-name</code>, so a later job can install that very file.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
@@ -1114,7 +1114,7 @@ install (`/SILENT`) relaunches the app afterwards; an interactive one offers to 
 | `relaunch-args` | `--relaunched` | Arguments of the relaunch after a silent install (empty = none) |
 | `inno-version` | `''` | Inno Setup version to install when missing (empty = latest) |
 
-Output: `installer-path`.
+Outputs: `installer-path`, `installer-name` (the file name) and `installer-sha256` (lowercase hex).
 
 **What the app must do for in-place updates.** `AppMutex=<app-name>Mutex` alone is not enough:
 under `/SUPPRESSMSGBOXES` Setup aborts when it finds the app running instead of waiting. The
@@ -1326,6 +1326,27 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: installer
+```
+
+To hand the tested installer to a later job (a regression that installs and drives the app, for instance), set
+`installer-artifact` to the artifact name. The `.exe` is uploaded after the test passed, and the workflow
+outputs `installer-name` and `installer-sha256` (lowercase hex) so the next job can check it downloaded the
+file that was tested. Empty (the default) keeps nothing and the outputs stay filled anyway.
+
+```yaml
+  installer:
+    uses: Kings-Platform/KingsActions/.github/workflows/installer-check.yml@v2
+    with:
+      app-id: A1B2C3D4-0000-4000-8000-000000000000
+      installer-artifact: installer
+  regression:
+    needs: installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+      - run: python check.py "${{ needs.installer.outputs.installer-name }}" "${{ needs.installer.outputs.installer-sha256 }}"
 ```
 
 `installer-check` takes the same build inputs as the release workflows (`plugins`, `include-data-dir`,

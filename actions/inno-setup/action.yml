@@ -58,6 +58,12 @@ outputs:
   installer-path:
     description: Path of the generated installer .exe
     value: ${{ steps.run.outputs.installer-path }}
+  installer-name:
+    description: File name of the generated installer
+    value: ${{ steps.run.outputs.installer-name }}
+  installer-sha256:
+    description: sha256 of the generated installer, in lowercase hex
+    value: ${{ steps.run.outputs.installer-sha256 }}
 
 runs:
   using: composite
