@@ -127,6 +127,16 @@ def file_name(path: str) -> str:
     return re.split(r"[\\/]", path)[-1].lower()
 
 
+MSYS_ROOT = re.compile(r"[A-Za-z]:/Program Files(?: \(x86\))?/Git/")
+
+
+def setup_flags(value: str) -> list[str]:
+    """Splits the updater's flags. Git Bash rewrites an environment value that starts with '/' into
+    'C:/Program Files/Git/...' before Python sees it; the prefix goes back to '/' before splitting,
+    since it has a space in it."""
+    return MSYS_ROOT.sub("/", value).split()
+
+
 def resolve_single(pattern: str) -> str:
     """The one file a glob pattern matches; anything else is returned as written so validation reports it."""
     if not any(char in pattern for char in "*?["):
@@ -512,7 +522,7 @@ class Run:
         self.watch(min(config.alive_seconds, 5), "update-previous", old_app)
 
         log = self.report / "update.log"
-        command = [config.setup, *config.update_args.split(), f"/LOG={log}"]
+        command = [config.setup, *setup_flags(config.update_args), f"/LOG={log}"]
         self.say(f"$ {' '.join(command)}  (while {old} is running)")
         setup = self.api.launch_detached(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # What the app does once it has started its updater: quit.

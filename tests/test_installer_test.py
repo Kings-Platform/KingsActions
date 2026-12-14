@@ -191,6 +191,15 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(script.resolve_single("dist/a.exe"), "dist/a.exe")
 
 
+class FlagsTests(unittest.TestCase):
+    def test_flags_split_on_spaces(self):
+        self.assertEqual(script.setup_flags("/VERYSILENT /NORESTART"), ["/VERYSILENT", "/NORESTART"])
+
+    def test_a_git_bash_rewritten_first_flag_is_restored(self):
+        mangled = "C:/Program Files/Git/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"
+        self.assertEqual(script.setup_flags(mangled), ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
+
+
 class StepsTests(unittest.TestCase):
     def test_the_first_failure_skips_the_rest_and_names_the_step(self):
         steps = script.Steps()
