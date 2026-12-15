@@ -59,27 +59,15 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
     return found
 
 
-def refuse(repository: str, number: str, label: str, why: list[str]) -> None:
-    gh("pr", "merge", number, "--disable-auto", "-R", repository, check=False)
-    gh("api", "-X", "DELETE", f"repos/{repository}/issues/{number}/labels/{label}", check=False)
-    lines = "\n".join(f"- {item}" for item in why)
-    body = f"Auto-merge desligado (se havia) e o label `{label}` removido: este PR não é só de CI.\n\n{lines}"
-    gh("pr", "comment", number, "-R", repository, "--body", body)
-    print(f"::notice title=ci-batch::label removed: {'; '.join(why)}")
-
-
-def process(repository: str, number: str, label: str, method: str, allowed: list[str], prefixes: list[str], check: str) -> None:
+def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], check: str) -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
-    if label not in [item["name"] for item in pull["labels"]]:
-        print(f"::notice title=ci-batch::PR #{number} has no '{label}' label, nothing to do")
-        return
     if pull["draft"]:
         print(f"::notice title=ci-batch::PR #{number} is a draft, it merges once it is ready")
         return
 
     why = reasons(pull, changed_paths(repository, number), allowed, prefixes)
     if why:
-        refuse(repository, number, label, why)
+        print(f"::notice title=ci-batch::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
     sha = pull["head"]["sha"]
     if not check_is_green(repository, sha, check):
@@ -91,7 +79,7 @@ def process(repository: str, number: str, label: str, method: str, allowed: list
 
 
 def main() -> None:
-    repository, label = os.environ["REPOSITORY"], os.environ["LABEL"]
+    repository = os.environ["REPOSITORY"]
     method = os.environ["MERGE_METHOD"]
     if method not in METHODS:
         raise SystemExit(f"::error title=ci-batch::merge-method must be one of {', '.join(METHODS)}, got '{method}'")
@@ -100,7 +88,7 @@ def main() -> None:
         raise SystemExit("::error title=ci-batch::pr-number or head-sha is required")
     allowed, prefixes = split(os.environ["ALLOWED_AUTHORS"]), split(os.environ["ALLOWED_PATHS"])
     for item in pull_numbers(repository, number, sha):
-        process(repository, item, label, method, allowed, prefixes, os.environ["REQUIRED_CHECK"])
+        process(repository, item, method, allowed, prefixes, os.environ["REQUIRED_CHECK"])
 
 
 if __name__ == "__main__":

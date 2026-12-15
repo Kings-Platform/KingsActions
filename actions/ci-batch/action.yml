@@ -1,12 +1,11 @@
 name: ci-batch
 description: >
-  Merges a pull request that carries the opt-in label, directly and only when it is a CI-only
-  change: every changed file (a rename counts both paths) is under one of `allowed-paths`, the author is one of
-  `allowed-authors` and the title does not ask for a release, and the `required-check` already finished
-  successfully on the head commit. Otherwise it turns any auto-merge off, removes the label and comments
-  why. With the check not green yet it does nothing: run it again when the checks finish. A PR without the
-  label, or a draft, is left alone. Give `pr-number` for a pull request event, or `head-sha` to act on the
-  open PRs of a commit (a finished workflow). Needs a token that can write pull requests and
+  Merges a pull request directly when it is a CI-only change: the author is one of `allowed-authors`,
+  every changed file (a rename counts both paths) is under one of `allowed-paths`, the title does not
+  ask for a release, it is not a draft and the `required-check` already finished successfully on the
+  head commit. Anything else is left alone, silently. With the check not green yet it does nothing:
+  run it again when the checks finish. Give `pr-number` for a pull request event, or `head-sha` to act
+  on the open PRs of a commit (a finished workflow). Needs a token that can write pull requests and
   merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
 
 inputs:
@@ -22,16 +21,12 @@ inputs:
     description: Name of the check run that must be successful before the merge
     required: false
     default: pipeline / Result
-  label:
-    description: Label that opts the pull request in
-    required: false
-    default: ci-batch
   allowed-paths:
     description: Comma-separated path prefixes; every changed file must start with one of them
     required: false
     default: .github/
   allowed-authors:
-    description: Comma-separated logins of the authors that may use the label
+    description: Comma-separated logins of the authors whose PRs may be merged
     required: true
   merge-method:
     description: "Merge method: squash, merge or rebase"
@@ -42,7 +37,7 @@ inputs:
     required: false
     default: ${{ github.repository }}
   github-token:
-    description: Token that reads the pull request, edits its labels and merges it
+    description: Token that reads the pull request, and merges it
     required: true
 
 runs:
@@ -55,7 +50,6 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
         REQUIRED_CHECK: ${{ inputs.required-check }}
-        LABEL: ${{ inputs.label }}
         ALLOWED_PATHS: ${{ inputs.allowed-paths }}
         ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
         MERGE_METHOD: ${{ inputs.merge-method }}

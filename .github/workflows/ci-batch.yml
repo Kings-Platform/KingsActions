@@ -4,14 +4,9 @@ on:
   workflow_call:
     inputs:
       allowed-authors:
-        description: Comma-separated logins of the authors that may use the label (e.g. a bot account)
+        description: Comma-separated logins of the authors whose PRs may be merged (e.g. a bot account)
         required: true
         type: string
-      label:
-        description: Label that opts the pull request in
-        required: false
-        type: string
-        default: ci-batch
       allowed-paths:
         description: Comma-separated path prefixes; every changed file must start with one of them
         required: false
@@ -39,8 +34,8 @@ permissions: {}
 
 jobs:
   ci-batch:
-    # A label other than the opt-in one changes nothing; a finished workflow only matters when it succeeded.
-    if: ${{ (github.event.action != 'labeled' || github.event.label.name == inputs.label) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    # A finished workflow only matters when it succeeded.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -60,7 +55,6 @@ jobs:
           pr-number: ${{ github.event.pull_request.number }}
           head-sha: ${{ github.event.workflow_run.head_sha }}
           required-check: ${{ inputs.required-check }}
-          label: ${{ inputs.label }}
           allowed-paths: ${{ inputs.allowed-paths }}
           allowed-authors: ${{ inputs.allowed-authors }}
           merge-method: ${{ inputs.merge-method }}

@@ -11,13 +11,13 @@ from loader import ACTIONS, load
 ci_batch = load("ci-batch/ci_batch.py")
 
 WORKFLOW = ACTIONS.parent / ".github" / "workflows" / "ci-batch.yml"
-ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "LABEL": "ci-batch", "MERGE_METHOD": "squash",
+ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "MERGE_METHOD": "squash",
        "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/",
        "REQUIRED_CHECK": "pipeline / Result", "HEAD_SHA": ""}
 
 
-def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", labels=("ci-batch",), draft=False):
-    return {"user": {"login": author}, "title": title, "labels": [{"name": name} for name in labels], "draft": draft,
+def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False):
+    return {"user": {"login": author}, "title": title, "draft": draft,
             "head": {"sha": "abc"}}
 
 
@@ -101,7 +101,7 @@ class MainTests(unittest.TestCase):
         for checks in ("", "in_progress ", "completed failure", "completed success\ncompleted failure"):
             with self.subTest(checks=checks):
                 gh = run_main(pull(), [".github/a.yml"], checks=checks)
-                self.assertEqual(len(gh.calls), 4 - 1)
+                self.assertEqual(len(gh.calls), 3)
                 self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
 
     def test_required_check_is_an_input(self):
@@ -134,21 +134,16 @@ class MainTests(unittest.TestCase):
         gh = run_main(pull(author="alice"), [".github/a.yml"], ALLOWED_AUTHORS="kings-agent[bot], alice")
         self.assertIn("--match-head-commit", gh.calls[-1])
 
-    def test_no_label_does_nothing(self):
-        gh = run_main(pull(labels=("other",)), ["src/a.py"])
-        self.assertEqual(len(gh.calls), 1)
-
     def test_draft_does_nothing(self):
         gh = run_main(pull(draft=True), [".github/a.yml"])
         self.assertEqual(len(gh.calls), 1)
 
-    def test_ineligible_pr_disables_unlabels_and_comments(self):
-        gh = run_main(pull(), [".github/a.yml", "src/a.py"])
-        self.assertEqual(gh.calls[2], ("pr", "merge", "7", "--disable-auto", "-R", "o/r"))
-        self.assertEqual(gh.calls[3], ("api", "-X", "DELETE", "repos/o/r/issues/7/labels/ci-batch"))
-        self.assertEqual(gh.calls[4][:3], ("pr", "comment", "7"))
-        self.assertIn("src/a.py", gh.calls[4][-1])
-        self.assertFalse(any("--squash" in call for call in gh.calls))
+    def test_ineligible_pr_is_left_alone_silently(self):
+        for p, files in ((pull(), [".github/a.yml", "src/a.py"]), (pull(author="human"), [".github/a.yml"]),
+                         (pull(title="[KTK-1][MINOR] x"), [".github/a.yml"])):
+            with self.subTest(files=files):
+                gh = run_main(p, files)
+                self.assertEqual(len(gh.calls), 2)
 
     def test_files_are_read_with_pagination(self):
         gh = run_main(pull(), [".github/a.yml"])
@@ -188,6 +183,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(call["secrets"]["app-id"]["required"] and call["secrets"]["app-private-key"]["required"])
         self.assertTrue(call["inputs"]["allowed-authors"]["required"])
         self.assertNotIn("default", call["inputs"]["allowed-authors"])
+        self.assertNotIn("label", call["inputs"])
         step = workflow["jobs"]["ci-batch"]["steps"][0]
         self.assertEqual(step["with"]["permission-pull-requests"], "write")
         self.assertNotRegex(text + (ACTIONS / "ci-batch" / "ci_batch.py").read_text(encoding="utf-8"), r"(?i)kings-agent|maria|cacau")
