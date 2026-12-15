@@ -10,10 +10,9 @@ from loader import ACTIONS, load
 
 ci_self_update = load("ci-self-update/ci_self_update.py")
 
-WORKFLOW = ACTIONS.parent / ".github" / "workflows" / "ci-self-update.yml"
+ACTION = ACTIONS / "ci-self-update" / "action.yml"
 ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "MERGE_METHOD": "squash",
-       "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/",
-       "REQUIRED_CHECK": "pipeline / Result", "HEAD_SHA": ""}
+       "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/"}
 
 
 def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False):
@@ -24,27 +23,20 @@ def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False):
 class Gh:
     """Stands in for `gh`: answers the reads and records every call."""
 
-    def __init__(self, pull_data, files, checks="completed success", numbers=""):
-        self.pull_data, self.files, self.checks, self.numbers, self.calls = pull_data, files, checks, numbers, []
+    def __init__(self, pull_data, files):
+        self.pull_data, self.files, self.calls = pull_data, files, []
 
     def __call__(self, *args, check=True):
         self.calls.append(args)
         if args[0] == "api" and args[1] == "--paginate":
-            if "/check-runs" in args[2]:
-                return self.checks
-            if "/pulls?" in args[2]:
-                return self.numbers
             return "\n".join(self.files)
         if args[0] == "api" and len(args) == 2:
             return json.dumps(self.pull_data)
         return ""
 
-    def verbs(self):
-        return [call[:2] for call in self.calls[2:]]
 
-
-def run_main(pull_data, files, checks="completed success", numbers="", **env_extra):
-    gh = Gh(pull_data, files, checks, numbers)
+def run_main(pull_data, files, **env_extra):
+    gh = Gh(pull_data, files)
     with mock.patch.dict(os.environ, {**ENV, **env_extra}), mock.patch.object(ci_self_update, "gh", gh), mock.patch("builtins.print"):
         ci_self_update.main()
     return gh
@@ -91,36 +83,19 @@ class ReasonsTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    def test_eligible_pr_with_green_check_merges_directly(self):
+    def test_eligible_pr_merges_directly(self):
         gh = run_main(pull(), [".github/a.yml"])
         self.assertEqual(gh.calls[-1], ("pr", "merge", "7", "--squash", "--match-head-commit", "abc", "-R", "o/r"))
-        self.assertEqual(len(gh.calls), 4)
+        self.assertEqual(len(gh.calls), 3)
         self.assertFalse(any("--auto" in call for call in gh.calls))
 
-    def test_check_not_green_does_nothing(self):
-        for checks in ("", "in_progress ", "completed failure", "completed success\ncompleted failure"):
-            with self.subTest(checks=checks):
-                gh = run_main(pull(), [".github/a.yml"], checks=checks)
-                self.assertEqual(len(gh.calls), 3)
-                self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
+    def test_no_check_is_read(self):
+        gh = run_main(pull(), [".github/a.yml"])
+        self.assertFalse(any("check-runs" in part for call in gh.calls for part in call))
 
-    def test_required_check_is_an_input(self):
-        gh = run_main(pull(), [".github/a.yml"], REQUIRED_CHECK="ci / Done")
-        self.assertIn('"ci / Done"', gh.calls[2][-1])
-
-    def test_head_sha_finds_the_open_prs_of_the_commit(self):
-        gh = run_main(pull(), [".github/a.yml"], numbers="7\n9", PR_NUMBER="", HEAD_SHA="abc")
-        merges = [call for call in gh.calls if call[:2] == ("pr", "merge")]
-        self.assertEqual([call[2] for call in merges], ["7", "9"])
-        self.assertIn("select(.state", gh.calls[0][-1])
-
-    def test_head_sha_with_no_open_pr_does_nothing(self):
-        gh = run_main(pull(), [], numbers="", PR_NUMBER="", HEAD_SHA="abc")
-        self.assertEqual(len(gh.calls), 1)
-
-    def test_needs_a_number_or_a_sha(self):
+    def test_needs_a_number(self):
         with self.assertRaises(SystemExit):
-            run_main(pull(), [], PR_NUMBER="", HEAD_SHA="")
+            run_main(pull(), [], PR_NUMBER="")
 
     def test_merge_method_is_an_input(self):
         gh = run_main(pull(), [".github/a.yml"], MERGE_METHOD="rebase")
@@ -160,33 +135,18 @@ class GhTests(unittest.TestCase):
             self.assertEqual(ci_self_update.gh("pr", "merge", check=False), "")
 
 
-class WorkflowTests(unittest.TestCase):
-    def test_workflow_has_only_calls_no_inline_script(self):
-        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        steps = workflow["jobs"]["ci-self-update"]["steps"]
-        self.assertTrue(all("run" not in step for step in steps))
-        self.assertEqual(workflow["permissions"], {})
+class ActionTests(unittest.TestCase):
+    def test_the_action_takes_the_pr_number_and_reads_no_check(self):
+        action = yaml.safe_load(ACTION.read_text(encoding="utf-8"))
+        self.assertTrue(action["inputs"]["pr-number"]["required"])
+        self.assertTrue(action["inputs"]["allowed-authors"]["required"])
+        self.assertNotIn("default", action["inputs"]["allowed-authors"])
+        self.assertNotIn("required-check", action["inputs"])
+        self.assertNotIn("head-sha", action["inputs"])
 
-    def test_workflow_passes_the_required_check_and_reacts_to_finished_workflows(self):
-        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        call = (workflow.get("on") or workflow[True])["workflow_call"]
-        self.assertEqual(call["inputs"]["required-check"]["default"], "pipeline / Result")
-        job = workflow["jobs"]["ci-self-update"]
-        self.assertIn("workflow_run", job["if"])
-        self.assertIn("inputs.required-check", job["steps"][1]["with"]["required-check"])
-        self.assertIn("workflow_run.head_sha", job["steps"][1]["with"]["head-sha"])
-
-    def test_the_bot_comes_from_secrets_and_no_organization_is_named(self):
-        text = WORKFLOW.read_text(encoding="utf-8")
-        workflow = yaml.safe_load(text)
-        call = (workflow.get("on") or workflow[True])["workflow_call"]
-        self.assertTrue(call["secrets"]["app-id"]["required"] and call["secrets"]["app-private-key"]["required"])
-        self.assertTrue(call["inputs"]["allowed-authors"]["required"])
-        self.assertNotIn("default", call["inputs"]["allowed-authors"])
-        self.assertNotIn("label", call["inputs"])
-        step = workflow["jobs"]["ci-self-update"]["steps"][0]
-        self.assertEqual(step["with"]["permission-pull-requests"], "write")
-        self.assertNotRegex(text + (ACTIONS / "ci-self-update" / "ci_self_update.py").read_text(encoding="utf-8"), r"(?i)kings-agent|maria|cacau")
+    def test_no_organization_is_named(self):
+        text = ACTION.read_text(encoding="utf-8") + (ACTIONS / "ci-self-update" / "ci_self_update.py").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"(?i)kings-agent|maria|cacau")
 
 
 if __name__ == "__main__":

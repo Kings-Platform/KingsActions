@@ -27,23 +27,6 @@ def changed_paths(repository: str, number: str) -> list[str]:
     return out.split()
 
 
-def check_is_green(repository: str, sha: str, name: str) -> bool:
-    """True when the latest run of the check named `name` on `sha` finished successfully."""
-    jq = f'.check_runs[] | select(.name == "{name}") | "\\(.status) \\(.conclusion)"'
-    out = gh("api", "--paginate", f"repos/{repository}/commits/{sha}/check-runs?per_page=100", "--jq", jq)
-    states = out.split("\n")
-    return states != [""] and all(state.strip() == "completed success" for state in states if state.strip())
-
-
-def pull_numbers(repository: str, number: str, sha: str) -> list[str]:
-    """The PR of the event, or every open PR whose head is `sha` when the event is a finished workflow."""
-    if number:
-        return [number]
-    out = gh("api", "--paginate", f"repos/{repository}/commits/{sha}/pulls?per_page=100",
-             "--jq", '.[] | select(.state == "open" and .head.sha == "' + sha + '") | .number')
-    return out.split()
-
-
 def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str]) -> list[str]:
     """Why the PR is not a CI-only change; empty when it is."""
     found = []
@@ -59,7 +42,7 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
     return found
 
 
-def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], check: str) -> None:
+def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str]) -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
     if pull["draft"]:
         print(f"::notice title=ci-self-update::PR #{number} is a draft, it merges once it is ready")
@@ -70,9 +53,6 @@ def process(repository: str, number: str, method: str, allowed: list[str], prefi
         print(f"::notice title=ci-self-update::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
     sha = pull["head"]["sha"]
-    if not check_is_green(repository, sha, check):
-        print(f"::notice title=ci-self-update::PR #{number}: check '{check}' is not green yet, a later run merges it")
-        return
     # Merging directly (not --auto) is what honors the App's ruleset bypass; the head pin refuses a push that landed meanwhile.
     gh("pr", "merge", number, f"--{method}", "--match-head-commit", sha, "-R", repository)
     print(f"::notice title=ci-self-update::PR #{number} merged ({method})")
@@ -83,12 +63,11 @@ def main() -> None:
     method = os.environ["MERGE_METHOD"]
     if method not in METHODS:
         raise SystemExit(f"::error title=ci-self-update::merge-method must be one of {', '.join(METHODS)}, got '{method}'")
-    number, sha = os.environ.get("PR_NUMBER", ""), os.environ.get("HEAD_SHA", "")
-    if not number and not sha:
-        raise SystemExit("::error title=ci-self-update::pr-number or head-sha is required")
+    number = os.environ.get("PR_NUMBER", "")
+    if not number:
+        raise SystemExit("::error title=ci-self-update::pr-number is required")
     allowed, prefixes = split(os.environ["ALLOWED_AUTHORS"]), split(os.environ["ALLOWED_PATHS"])
-    for item in pull_numbers(repository, number, sha):
-        process(repository, item, method, allowed, prefixes, os.environ["REQUIRED_CHECK"])
+    process(repository, number, method, allowed, prefixes)
 
 
 if __name__ == "__main__":
