@@ -53,8 +53,9 @@ def process(repository: str, number: str, method: str, allowed: list[str], prefi
         print(f"::notice title=ci-self-update::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
     sha = pull["head"]["sha"]
-    # Merging directly (not --auto) is what honors the App's ruleset bypass; the head pin refuses a push that landed meanwhile.
-    gh("pr", "merge", number, f"--{method}", "--match-head-commit", sha, "-R", repository)
+    # gh only applies the App's ruleset bypass with --admin (without it the merge is refused as "base branch policy prohibits");
+    # the head pin still refuses a push that landed meanwhile.
+    gh("pr", "merge", number, f"--{method}", "--admin", "--match-head-commit", sha, "-R", repository)
     print(f"::notice title=ci-self-update::PR #{number} merged ({method})")
 
 

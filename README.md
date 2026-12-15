@@ -829,7 +829,7 @@ and a missing job with a notice, and fails only on an API error.
 ### Example: auto-merge for CI-only pull requests
 
 `ci-self-update` merges a pull request that only touches `.github/` and is written by an allowed author, with no
-label. The GitHub App merges it directly (GitHub's own auto-merge does not honor the ruleset bypass). Run it as the
+label. The GitHub App merges it directly with `--admin` (`gh` applies the ruleset bypass only with it, and GitHub's own auto-merge never does). Run it as the
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
 it). A PR that does not qualify is left alone, silently.
