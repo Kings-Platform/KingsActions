@@ -24,7 +24,7 @@ on:
         default: squash
     secrets:
       app-id:
-        description: ID of the GitHub App that enables the auto-merge, so the merge starts the checks of the target branch
+        description: App ID or client ID of the GitHub App that enables the auto-merge, so the merge starts the checks of the target branch
         required: true
       app-private-key:
         description: Private key of that GitHub App; it needs Pull requests and Contents write on the repository
@@ -44,7 +44,7 @@ jobs:
         name: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
-          app-id: ${{ secrets.app-id }}
+          client-id: ${{ secrets.app-id }}
           private-key: ${{ secrets.app-private-key }}
           permission-pull-requests: write
           permission-contents: write
