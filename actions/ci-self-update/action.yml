@@ -1,0 +1,57 @@
+name: ci-self-update
+description: >
+  Merges a pull request directly when it is a CI-only change: the author is one of `allowed-authors`,
+  every changed file (a rename counts both paths) is under one of `allowed-paths`, the title does not
+  ask for a release, it is not a draft and the `required-check` already finished successfully on the
+  head commit. Anything else is left alone, silently. With the check not green yet it does nothing:
+  run it again when the checks finish. Give `pr-number` for a pull request event, or `head-sha` to act
+  on the open PRs of a commit (a finished workflow). Needs a token that can write pull requests and
+  merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
+
+inputs:
+  pr-number:
+    description: Number of the pull request; empty to find the open PRs of head-sha
+    required: false
+    default: ""
+  head-sha:
+    description: Head commit whose open PRs are handled when pr-number is empty
+    required: false
+    default: ""
+  required-check:
+    description: Name of the check run that must be successful before the merge
+    required: false
+    default: pipeline / Result
+  allowed-paths:
+    description: Comma-separated path prefixes; every changed file must start with one of them
+    required: false
+    default: .github/
+  allowed-authors:
+    description: Comma-separated logins of the authors whose PRs may be merged
+    required: true
+  merge-method:
+    description: "Merge method: squash, merge or rebase"
+    required: false
+    default: squash
+  repository:
+    description: Repository of the pull request
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: Token that reads the pull request, and merges it
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Merge
+      run: python3 "${{ github.action_path }}"/ci_self_update.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        REQUIRED_CHECK: ${{ inputs.required-check }}
+        ALLOWED_PATHS: ${{ inputs.allowed-paths }}
+        ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
+        MERGE_METHOD: ${{ inputs.merge-method }}
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}

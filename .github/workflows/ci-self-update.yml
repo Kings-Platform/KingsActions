@@ -1,30 +1,30 @@
-name: ci-batch
+name: ci-self-update
 
 on:
   workflow_call:
     inputs:
       allowed-authors:
-        description: Comma-separated logins of the authors that may use the label (e.g. a bot account)
+        description: Comma-separated logins of the authors whose PRs may be merged (e.g. a bot account)
         required: true
         type: string
-      label:
-        description: Label that opts the pull request in
-        required: false
-        type: string
-        default: ci-batch
       allowed-paths:
         description: Comma-separated path prefixes; every changed file must start with one of them
         required: false
         type: string
         default: .github/
       merge-method:
-        description: "Merge method of the auto-merge: squash, merge or rebase"
+        description: "Merge method: squash, merge or rebase"
         required: false
         type: string
         default: squash
+      required-check:
+        description: Name of the check run that must be successful before the merge
+        required: false
+        type: string
+        default: pipeline / Result
     secrets:
       app-id:
-        description: App ID or client ID of the GitHub App that enables the auto-merge, so the merge starts the checks of the target branch
+        description: App ID or client ID of the GitHub App that merges (it holds the ruleset bypass), so the merge starts the checks of the target branch
         required: true
       app-private-key:
         description: Private key of that GitHub App; it needs Pull requests and Contents write on the repository
@@ -33,9 +33,9 @@ on:
 permissions: {}
 
 jobs:
-  ci-batch:
-    # A label other than the opt-in one changes nothing.
-    if: ${{ github.event.action != 'labeled' || github.event.label.name == inputs.label }}
+  ci-self-update:
+    # A finished workflow only matters when it succeeded.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -49,11 +49,12 @@ jobs:
           permission-pull-requests: write
           permission-contents: write
 
-      - name: ci-batch
-        uses: Kings-Platform/KingsActions/actions/ci-batch@v2
+      - name: ci-self-update
+        uses: Kings-Platform/KingsActions/actions/ci-self-update@v2
         with:
           pr-number: ${{ github.event.pull_request.number }}
-          label: ${{ inputs.label }}
+          head-sha: ${{ github.event.workflow_run.head_sha }}
+          required-check: ${{ inputs.required-check }}
           allowed-paths: ${{ inputs.allowed-paths }}
           allowed-authors: ${{ inputs.allowed-authors }}
           merge-method: ${{ inputs.merge-method }}
