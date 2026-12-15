@@ -321,6 +321,10 @@ consumer, never directly in a production repo.
     <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code>, <code>skip-ci</code> and <code>skip-installer-test</code> included) and secret, calls it. Alias kept until the next major.</td>
   </tr>
   <tr>
+    <td><a href=".github/workflows/ci-batch.yml">ci-batch</a></td>
+    <td>Lets a CI-only pull request merge itself: when the PR carries the label <code>ci-batch</code> (input <code>label</code>), is written by an author listed in <code>allowed-authors</code> (required, comma-separated logins), changes only files under <code>allowed-paths</code> (<code>.github/</code> by default) and has no <code>[MAJOR]</code>, <code>[MINOR]</code> or <code>[PATCH]</code> in the title, it enables auto-merge (<code>merge-method</code>, <code>squash</code> by default) as the GitHub App given by the required secrets <code>app-id</code> and <code>app-private-key</code>. Otherwise it disables auto-merge, removes the label and comments why. Auto-merge still waits for the required checks. Runs the <a href="actions/ci-batch/action.yml">ci-batch</a> action. See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
     <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
@@ -492,6 +496,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/pr-title-recheck/action.yml">pr-title-recheck</a></td>
     <td>On a title edit, compares the live title's validity with what the latest pipeline run's <code>PR title</code> step concluded and re-runs that run's <code>Verify</code> job (and its dependents) when they differ. Waits for a run in progress, skips body edits and fork PRs (the evidence recheck of the workflow is separate).</td>
+  </tr>
+  <tr>
+    <td><a href="actions/ci-batch/action.yml">ci-batch</a></td>
+    <td>Enables auto-merge (<code>merge-method</code>) on a PR with the opt-in label when it is CI-only: every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code> and the title asks for no release. Otherwise it disables auto-merge, removes the label and comments why (in Portuguese). Does nothing without the label or on a draft. Needs a token that writes pull requests.</td>
   </tr>
   <tr>
     <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
@@ -821,6 +829,40 @@ jobs:
 Inside a called workflow a job is named `<caller job> / <job>`; `job` matches the last part. `head-sha`
 and `head-repository` default to the triggering pull request's; the action skips a fork PR, a missing run
 and a missing job with a notice, and fails only on an API error.
+
+### Example: auto-merge for CI-only pull requests
+
+`ci-batch` is the opt-in for a batch of pull requests that only touch `.github/`. The author puts the
+label `ci-batch` on the PR; if the PR qualifies, the GitHub App enables auto-merge and GitHub
+merges it once the required checks pass. A PR that stops qualifying (a later push adds a file outside
+`.github/`, or the title asks for a release) gets auto-merge turned off, the label removed and a comment.
+
+```yaml
+# <consumer>/.github/workflows/ci-batch.yml
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  ci-batch:
+    uses: Kings-Platform/KingsActions/.github/workflows/ci-batch.yml@v2
+    permissions:
+      pull-requests: read
+    with:
+      allowed-authors: kings-agent[bot]   # required: logins that may use the label
+      # label: ci-batch   allowed-paths: .github/   merge-method: squash
+    secrets:
+      app-id: ${{ secrets.BOT_APP_ID }}
+      app-private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+```
+
+The workflow names no organization or bot: the App comes from the two secrets and the authors from
+`allowed-authors`. The repository needs **Allow auto-merge** on and `pipeline / Result` (or the repo's result job) as a
+required check: without a required check auto-merge merges at once. The bot's App needs `Pull requests`
+and `Contents` write on the repository.
 
 ### Example: evidence check
 
