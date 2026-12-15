@@ -15,9 +15,9 @@ ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "MERGE_METHOD": "squash",
        "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/"}
 
 
-def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False):
+def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False, base="main", default="main"):
     return {"user": {"login": author}, "title": title, "draft": draft,
-            "head": {"sha": "abc"}}
+            "head": {"sha": "abc"}, "base": {"ref": base, "repo": {"default_branch": default}}}
 
 
 class Gh:
@@ -74,6 +74,11 @@ class ReasonsTests(unittest.TestCase):
     def test_none_title_is_fine(self):
         self.assertEqual(self.reasons(pull(title="[NONE] x"), [".github/a.yml"]), [])
 
+    def test_no_changed_files_fails(self):
+        found = self.reasons(pull(), [])
+        self.assertEqual(len(found), 1)
+        self.assertIn("no files", found[0])
+
     def test_every_reason_is_listed(self):
         self.assertEqual(len(self.reasons(pull(author="h", title="[MINOR] x"), ["a.py"])), 3)
 
@@ -120,6 +125,30 @@ class MainTests(unittest.TestCase):
             with self.subTest(files=files):
                 gh = run_main(p, files)
                 self.assertEqual(len(gh.calls), 2)
+
+    def test_pr_into_another_branch_is_skipped_without_reading_files(self):
+        gh = run_main(pull(base="develop"), [".github/a.yml"])
+        self.assertEqual(len(gh.calls), 1)
+        self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
+
+    def test_pr_into_the_default_branch_merges_even_when_it_is_not_main(self):
+        gh = run_main(pull(base="trunk", default="trunk"), [".github/a.yml"])
+        self.assertEqual(gh.calls[-1][:2], ("pr", "merge"))
+
+    def test_empty_file_list_is_skipped(self):
+        gh = run_main(pull(), [])
+        self.assertEqual(len(gh.calls), 2)
+        self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
+
+    def test_unknown_base_is_an_error_and_merges_nothing(self):
+        for data in ({**pull(), "base": None}, {**pull(), "base": {"ref": "main"}},
+                     {**pull(), "base": {"ref": "main", "repo": {}}}, {**pull(), "base": {"repo": {"default_branch": "main"}}}):
+            with self.subTest(base=data["base"]):
+                gh = Gh(data, [".github/a.yml"])
+                with mock.patch.dict(os.environ, ENV), mock.patch.object(ci_self_update, "gh", gh), mock.patch("builtins.print"):
+                    with self.assertRaises(SystemExit):
+                        ci_self_update.main()
+                self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
 
     def test_files_are_read_with_pagination(self):
         gh = run_main(pull(), [".github/a.yml"])

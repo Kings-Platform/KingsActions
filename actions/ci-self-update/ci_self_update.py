@@ -30,6 +30,8 @@ def changed_paths(repository: str, number: str) -> list[str]:
 def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str]) -> list[str]:
     """Why the PR is not a CI-only change; empty when it is."""
     found = []
+    if not paths:
+        found.append("the PR changes no files")
     author = pull["user"]["login"]
     if author not in allowed:
         found.append(f"o autor `{author}` não está entre os permitidos ({', '.join(f'`{a}`' for a in allowed)})")
@@ -44,6 +46,14 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
 
 def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str]) -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
+    # Read before anything else: a PR whose base cannot be told apart from the default branch is never merged.
+    base = (pull.get("base") or {}).get("ref")
+    default = ((pull.get("base") or {}).get("repo") or {}).get("default_branch")
+    if not base or not default:
+        raise SystemExit(f"::error title=ci-self-update::cannot tell the base branch of PR #{number} or the default branch of {repository}, nothing merged")
+    if base != default:
+        print(f"::notice title=ci-self-update::PR #{number} targets `{base}`, not the default branch `{default}`, left alone")
+        return
     if pull["draft"]:
         print(f"::notice title=ci-self-update::PR #{number} is a draft, it merges once it is ready")
         return
