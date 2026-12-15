@@ -495,7 +495,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/ci-self-update/action.yml">ci-self-update</a></td>
-    <td>Merges a PR directly when it is CI-only: every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
+    <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
@@ -828,7 +828,7 @@ and a missing job with a notice, and fails only on an API error.
 
 ### Example: auto-merge for CI-only pull requests
 
-`ci-self-update` merges a pull request that only touches `.github/` and is written by an allowed author, with no
+`ci-self-update` merges a pull request into the default branch that only touches `.github/` and is written by an allowed author, with no
 label. The GitHub App merges it directly with `--admin` (`gh` applies the ruleset bypass only with it, and GitHub's own auto-merge never does). Run it as the
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
