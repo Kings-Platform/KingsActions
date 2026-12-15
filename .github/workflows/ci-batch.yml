@@ -18,13 +18,18 @@ on:
         type: string
         default: .github/
       merge-method:
-        description: "Merge method of the auto-merge: squash, merge or rebase"
+        description: "Merge method: squash, merge or rebase"
         required: false
         type: string
         default: squash
+      required-check:
+        description: Name of the check run that must be successful before the merge
+        required: false
+        type: string
+        default: pipeline / Result
     secrets:
       app-id:
-        description: App ID or client ID of the GitHub App that enables the auto-merge, so the merge starts the checks of the target branch
+        description: App ID or client ID of the GitHub App that merges (it holds the ruleset bypass), so the merge starts the checks of the target branch
         required: true
       app-private-key:
         description: Private key of that GitHub App; it needs Pull requests and Contents write on the repository
@@ -34,8 +39,8 @@ permissions: {}
 
 jobs:
   ci-batch:
-    # A label other than the opt-in one changes nothing.
-    if: ${{ github.event.action != 'labeled' || github.event.label.name == inputs.label }}
+    # A label other than the opt-in one changes nothing; a finished workflow only matters when it succeeded.
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == inputs.label) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -53,6 +58,8 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/ci-batch@v2
         with:
           pr-number: ${{ github.event.pull_request.number }}
+          head-sha: ${{ github.event.workflow_run.head_sha }}
+          required-check: ${{ inputs.required-check }}
           label: ${{ inputs.label }}
           allowed-paths: ${{ inputs.allowed-paths }}
           allowed-authors: ${{ inputs.allowed-authors }}

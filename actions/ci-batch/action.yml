@@ -1,16 +1,27 @@
 name: ci-batch
 description: >
-  Turns on auto-merge for a pull request that carries the opt-in label, only when it is a CI-only
+  Merges a pull request that carries the opt-in label, directly and only when it is a CI-only
   change: every changed file (a rename counts both paths) is under one of `allowed-paths`, the author is one of
-  `allowed-authors` and the title does not ask for a release. Otherwise it turns auto-merge off,
-  removes the label and comments why. Auto-merge only waits for the required checks; it never
-  bypasses them. A PR without the label, or a draft, is left alone. Needs a token that can write
-  pull requests (a GitHub App token: the default token cannot start the checks of the merge).
+  `allowed-authors` and the title does not ask for a release, and the `required-check` already finished
+  successfully on the head commit. Otherwise it turns any auto-merge off, removes the label and comments
+  why. With the check not green yet it does nothing: run it again when the checks finish. A PR without the
+  label, or a draft, is left alone. Give `pr-number` for a pull request event, or `head-sha` to act on the
+  open PRs of a commit (a finished workflow). Needs a token that can write pull requests and
+  merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
 
 inputs:
   pr-number:
-    description: Number of the pull request
-    required: true
+    description: Number of the pull request; empty to find the open PRs of head-sha
+    required: false
+    default: ""
+  head-sha:
+    description: Head commit whose open PRs are handled when pr-number is empty
+    required: false
+    default: ""
+  required-check:
+    description: Name of the check run that must be successful before the merge
+    required: false
+    default: pipeline / Result
   label:
     description: Label that opts the pull request in
     required: false
@@ -23,7 +34,7 @@ inputs:
     description: Comma-separated logins of the authors that may use the label
     required: true
   merge-method:
-    description: "Merge method of the auto-merge: squash, merge or rebase"
+    description: "Merge method: squash, merge or rebase"
     required: false
     default: squash
   repository:
@@ -31,17 +42,19 @@ inputs:
     required: false
     default: ${{ github.repository }}
   github-token:
-    description: Token that reads the pull request, edits its labels and enables auto-merge
+    description: Token that reads the pull request, edits its labels and merges it
     required: true
 
 runs:
   using: composite
   steps:
-    - name: Enable auto-merge
+    - name: Merge
       run: python3 "${{ github.action_path }}"/ci_batch.py
       shell: bash
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        REQUIRED_CHECK: ${{ inputs.required-check }}
         LABEL: ${{ inputs.label }}
         ALLOWED_PATHS: ${{ inputs.allowed-paths }}
         ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
