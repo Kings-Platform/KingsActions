@@ -71,57 +71,14 @@ jobs:
           fetch-depth: 0 # a version read from git tags needs the history
           persist-credentials: false
 
-      - name: Set up Python
-        id: python
-        uses: actions/setup-python@v7
+      - uses: Kings-Platform/KingsActions/actions/pyqt-app-ci@v2
         with:
-          python-version: ${{ inputs.python-version || (hashFiles('.python-version') == '' && '3.13' || '') }}
-          python-version-file: ${{ hashFiles('.python-version') != '' && '.python-version' || '' }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install the project
-        run: python -m pip install -e "$INSTALL"
-        shell: bash
-        env:
-          INSTALL: ${{ inputs.install }}
-
-      - name: Compile the package (syntax errors)
-        uses: Kings-Platform/KingsActions/actions/python-check@v2
-        with:
-          paths: ${{ inputs.package }}
-          python-version: ${{ steps.python.outputs.python-version }}
-
-      - name: Import every module of the package
-        uses: Kings-Platform/KingsActions/actions/import-all@v2
-        with:
+          python-version: ${{ inputs.python-version }}
+          install: ${{ inputs.install }}
           package: ${{ inputs.package }}
-          exclude: ${{ inputs.import-exclude }}
-
-      - name: Smoke tests (skipped while the folder does not exist)
-        uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
-        env:
-          PYTHONFAULTHANDLER: '1'
-        with:
-          path: ${{ inputs.smoke-tests }}
-          timeout: ${{ inputs.smoke-timeout }}
-
-      - name: Install ruff
-        if: inputs.ruff
-        run: python -m pip install "ruff==$RUFF_VERSION"
-        shell: bash
-        env:
-          RUFF_VERSION: ${{ inputs.ruff-version }}
-
-      - name: Lint with ruff
-        if: inputs.ruff
-        run: ruff check "$PACKAGE"
-        shell: bash
-        env:
-          PACKAGE: ${{ inputs.package }}
-
-      - name: Unit tests (skipped while the folder does not exist)
-        uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
-        with:
-          path: ${{ inputs.tests }}
-          ignore: ${{ inputs.smoke-tests }}
+          import-exclude: ${{ inputs.import-exclude }}
+          smoke-tests: ${{ inputs.smoke-tests }}
+          smoke-timeout: ${{ inputs.smoke-timeout }}
+          tests: ${{ inputs.tests }}
+          ruff: ${{ inputs.ruff }}
+          ruff-version: ${{ inputs.ruff-version }}

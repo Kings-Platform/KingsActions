@@ -170,11 +170,11 @@ on:
 
 permissions: {}
 
-# Delivery graph: validation -> ci -> app-distribution (build) -> installer-test -> release-publish. validation says
-# whether the version changed; with nothing to publish, ci and everything after it are skipped, so no
-# CI is spent. ci is opt-in (`ci`) and cannot be skipped once on. The jobs after it test their
-# ancestors by hand because a skipped ci would otherwise skip them too. installer-test only runs with
-# `installer` and has no way to be skipped: a failed one never publishes.
+# Delivery graph: validation -> app-distribution -> release-publish. validation says whether the
+# version changed; with nothing to publish, the rest is skipped, so no CI is spent. app-distribution is
+# one Windows job: the app's CI (opt-in with `ci`, unskippable once on), the build, the installer and
+# its test (with `installer`, unskippable). A step that fails ends the job, so a red CI never builds and
+# nothing is published unless every step passed. release-publish is the only job that can write.
 
 jobs:
   validation:
@@ -212,30 +212,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  ci:
-    needs: validation
-    if: ${{ inputs.ci && needs.validation.outputs.changed == 'true' }}
-    permissions:
-      contents: read
-    uses: Kings-Platform/KingsActions/.github/workflows/pyqt-app-ci.yml@v2
-    with:
-      runs-on: ${{ inputs.runs-on }}
-      timeout: ${{ inputs.timeout }}
-      python-version: ${{ inputs.python-version }}
-      install: ${{ inputs.install }}
-      package: ${{ inputs.package }}
-      import-exclude: ${{ inputs.import-exclude }}
-      smoke-tests: ${{ inputs.smoke-tests }}
-      smoke-timeout: ${{ inputs.smoke-timeout }}
-      tests: ${{ inputs.tests }}
-      ruff: ${{ inputs.ruff }}
-      ruff-version: ${{ inputs.ruff-version }}
-
   app-distribution:
-    needs: [validation, ci]
-    # !cancelled() keeps a skipped ci from skipping this job too; a failed or cancelled ci never builds.
-    if: ${{ !cancelled() && needs.validation.outputs.changed == 'true' && (!inputs.ci || needs.ci.result == 'success') }}
-    runs-on: windows-latest
+    needs: validation
+    if: ${{ needs.validation.outputs.changed == 'true' }}
+    # The CI runs on the runner the caller pins; without ci the build keeps the default Windows runner.
+    runs-on: ${{ inputs.ci && inputs.runs-on || 'windows-latest' }}
     permissions:
       contents: read
       actions: write
@@ -245,7 +226,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # a version read from git tags needs the history
           persist-credentials: false
+
+      # A failing CI stops the job here: nothing is built.
+      - name: pyqt-app-ci
+        if: inputs.ci
+        uses: Kings-Platform/KingsActions/actions/pyqt-app-ci@v2
+        with:
+          python-version: ${{ inputs.python-version }}
+          install: ${{ inputs.install }}
+          package: ${{ inputs.package }}
+          import-exclude: ${{ inputs.import-exclude }}
+          smoke-tests: ${{ inputs.smoke-tests }}
+          smoke-timeout: ${{ inputs.smoke-timeout }}
+          tests: ${{ inputs.tests }}
+          ruff: ${{ inputs.ruff }}
+          ruff-version: ${{ inputs.ruff-version }}
 
       - id: build
         name: app-build
@@ -271,38 +268,21 @@ jobs:
           publisher: ${{ steps.build.outputs.company }}
           app-id: ${{ inputs.app-id }}
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: exe
-          path: ${{ steps.installer.outputs.installer-path || steps.build.outputs.exe-path }}
-
-  installer-test:
-    needs: [validation, app-distribution]
-    # !cancelled() keeps a skipped ci (an ancestor) from skipping this job too.
-    if: ${{ !cancelled() && inputs.installer && needs.validation.outputs.changed == 'true' && needs.app-distribution.result == 'success' }}
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    steps:
-      # The very artifact release-publish downloads, so what is tested is what is published.
-      - uses: actions/download-artifact@v8
-        with:
-          name: exe
-          path: dist
-
       - id: previous
         name: installer-previous
-        if: inputs.installer-test-update
+        if: inputs.installer && inputs.installer-test-update
         uses: Kings-Platform/KingsActions/actions/installer-previous@v2
         with:
           prereleases: 'false'
           exclude-tag: ${{ inputs.tag-prefix }}${{ needs.validation.outputs.version }}
 
+      # Tests the file straight from the build, the very one uploaded below, so what is tested is what is published.
       - name: installer-test
+        if: inputs.installer
         uses: Kings-Platform/KingsActions/actions/installer-test@v2
         with:
-          setup-path: dist/*-setup.exe
-          app-name: ${{ needs.app-distribution.outputs.app-name }}
+          setup-path: ${{ steps.installer.outputs.installer-path }}
+          app-name: ${{ steps.build.outputs.app-name }}
           version: ${{ needs.validation.outputs.version }}
           app-id: ${{ inputs.app-id }}
           previous-setup: ${{ steps.previous.outputs.setup-path }}
@@ -313,11 +293,15 @@ jobs:
           user-data-dir: ${{ inputs.installer-test-user-data-dir }}
           app-log: ${{ inputs.installer-test-app-log }}
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: ${{ steps.installer.outputs.installer-path || steps.build.outputs.exe-path }}
+
   release-publish:
-    needs: [validation, app-distribution, installer-test]
-    # Its ancestor ci may be skipped, and the implicit success() would skip this job with it. Without an
-    # installer the test job is skipped on purpose; with one, nothing is published unless it passed.
-    if: ${{ !cancelled() && needs.validation.outputs.changed == 'true' && needs.app-distribution.result == 'success' && (!inputs.installer || needs.installer-test.result == 'success') }}
+    needs: [validation, app-distribution]
+    # The job before it runs the CI, the build and the installer test: nothing is published unless it passed.
+    if: ${{ needs.validation.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

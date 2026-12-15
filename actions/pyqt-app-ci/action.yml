@@ -1,0 +1,102 @@
+name: pyqt-app-ci
+description: >
+  Fast checks of a PyQt desktop app, cheapest first: install, compile, import every module, a smoke
+  test on the real platform, ruff and the unit tests. The smoke and unit-test steps skip with a
+  notice while their folder does not exist. Expects the checkout to be done by the caller, with the
+  full history when the version is read from git tags. Shared by the `pyqt-app-ci` workflow and
+  `app-distribution`, so both run the very same checks.
+
+inputs:
+  python-version:
+    description: "Python version. Empty = the one in .python-version, else 3.13"
+    required: false
+    default: ''
+  install:
+    description: "pip install target; use '.[test]' when the project has a test extra"
+    required: false
+    default: '.'
+  package:
+    description: Importable name of the app package (e.g. my_app)
+    required: true
+  import-exclude:
+    description: Module globs the import check skips, one per line
+    required: false
+    default: ''
+  smoke-tests:
+    description: Smoke test folder, run on the real Qt platform. Skipped when it does not exist
+    required: false
+    default: tests/smoke
+  smoke-timeout:
+    description: Seconds before the smoke tests are killed and fail
+    required: false
+    default: '300'
+  tests:
+    description: Unit test folder (the smoke folder is left out). Skipped when it does not exist
+    required: false
+    default: tests
+  ruff:
+    description: "'true' to run `ruff check` on the package"
+    required: false
+    default: 'true'
+  ruff-version:
+    description: Pinned ruff version
+    required: false
+    default: '0.17.7'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version || (hashFiles('.python-version') == '' && '3.13' || '') }}
+        python-version-file: ${{ hashFiles('.python-version') != '' && '.python-version' || '' }}
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    - name: Install the project
+      run: python -m pip install -e "$INSTALL"
+      shell: bash
+      env:
+        INSTALL: ${{ inputs.install }}
+
+    - name: Compile the package (syntax errors)
+      uses: Kings-Platform/KingsActions/actions/python-check@v2
+      with:
+        paths: ${{ inputs.package }}
+        python-version: ${{ steps.python.outputs.python-version }}
+
+    - name: Import every module of the package
+      uses: Kings-Platform/KingsActions/actions/import-all@v2
+      with:
+        package: ${{ inputs.package }}
+        exclude: ${{ inputs.import-exclude }}
+
+    - name: Smoke tests (skipped while the folder does not exist)
+      uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
+      env:
+        PYTHONFAULTHANDLER: '1'
+      with:
+        path: ${{ inputs.smoke-tests }}
+        timeout: ${{ inputs.smoke-timeout }}
+
+    - name: Install ruff
+      if: inputs.ruff == 'true'
+      run: python -m pip install "ruff==$RUFF_VERSION"
+      shell: bash
+      env:
+        RUFF_VERSION: ${{ inputs.ruff-version }}
+
+    - name: Lint with ruff
+      if: inputs.ruff == 'true'
+      run: ruff check "$PACKAGE"
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+
+    - name: Unit tests (skipped while the folder does not exist)
+      uses: Kings-Platform/KingsActions/actions/optional-pytest@v2
+      with:
+        path: ${{ inputs.tests }}
+        ignore: ${{ inputs.smoke-tests }}

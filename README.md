@@ -306,7 +306,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
-    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead, after testing the real installer: it is installed, started, updated over the previous release and uninstalled, and a failing test never publishes; there is no way to skip it. See <a href="#example-windows-installer-and-signed-manifest">the example</a> and <a href="#installer-test">Installer test</a>. With <code>ci: true</code> it runs <code>pyqt-app-ci</code> before the build, only when the version changed, and a failing CI never publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
+    <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead, after testing the real installer: it is installed, started, updated over the previous release and uninstalled, and a failing test never publishes; there is no way to skip it. See <a href="#example-windows-installer-and-signed-manifest">the example</a> and <a href="#installer-test">Installer test</a>. With <code>ci: true</code> it runs the <code>pyqt-app-ci</code> checks before the build, in the same job and only when the version changed, and a failing CI never builds or publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/app-dev-release.yml">app-dev-release</a></td>
@@ -576,6 +576,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/app-ci-inputs/action.yml">app-ci-inputs</a></td>
     <td>Fails early when the app's CI is on (<code>ci: true</code>) but <code>runs-on</code> or <code>package</code> is empty. Does nothing while the CI is off.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/pyqt-app-ci/action.yml">pyqt-app-ci</a></td>
+    <td>The fast checks of a PyQt app (install, compile, import every module, smoke tests, ruff, unit tests) as steps, after the caller's checkout. Used by the <code>pyqt-app-ci</code> workflow and by <code>app-distribution</code>, so both run the very same checks. See <a href="#pyqt-apps">PyQt apps</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/dev-release-notes/action.yml">dev-release-notes</a></td>
@@ -1103,7 +1107,9 @@ Outputs, for a job that runs after the release (for instance [`site-publish`](#s
 build. It is **opt-in** with `ci: true` and off by default, so a caller that does not set it behaves as
 before; turning it on by default would add a CI run (and a way to fail) to every consumer. `ci` is a job
 between the first one and the build, so the graph reads `validation` → `ci` → build → publish (the dev
-release calls its first job `dev-version`). The CI inputs keep the names, types and defaults of
+release calls its first job `dev-version`). `app-distribution` has no separate `ci` job: it runs the
+[`pyqt-app-ci` action](actions/pyqt-app-ci/action.yml) as the first steps of its Windows build job, on the
+`runs-on` runner, so the checks and the build share one runner. The CI inputs keep the names, types and defaults of
 `pyqt-app-ci` (`timeout`, `python-version`, `install`, `import-exclude`, `smoke-tests`, `smoke-timeout`,
 `tests`, `ruff`, `ruff-version`); its two required ones, `runs-on` and `package`, are empty by default
 and required **when `ci` is true** (the first job fails before any build when one is missing). The runner
@@ -1306,13 +1312,15 @@ missing or invalid key fails with `::error title=release-manifest::`. Generate a
 
 A green Nuitka build says nothing about whether the app starts: package data missing from the `.exe`,
 a DLL that was not bundled or a wrong version in the installer all pass the build. With
-`installer: true`, `app-distribution` and `app-dev-release` add a job, `installer-test`, between the
-build and `release-publish`. It downloads the `exe` artifact, the very file `release-publish` then
-renames, zips and publishes, and runs [`installer-test`](actions/installer-test/action.yml) on it.
-Nothing is published unless it passes, and an official release has no way to skip it.
+`installer: true`, `app-dev-release` adds a job, `installer-test`, between the build and
+`release-publish`. It downloads the `exe` artifact, the very file `release-publish` then renames, zips
+and publishes, and runs [`installer-test`](actions/installer-test/action.yml) on it. `app-distribution`
+runs the same action as a step of its single Windows job, on the installer the build step just made
+and before that file is uploaded. In both, nothing is published unless it passes, and an official
+release has no way to skip it.
 
 ```text
-validation -> ci -> build -> installer-test -> release-publish      (app-distribution)
+validation -> app-distribution (ci, build, installer, test) -> release-publish   (app-distribution)
 dev-version -> ci -> build -> installer-test -> release-publish     (app-dev-release)
 ```
 
@@ -1508,7 +1516,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
 | `site-publish` | The `deploy` box of a caller, after its `release` job: one job, `site`: check Pages is on → [`site-build`](actions/site-build/action.yml) on the release tag → deploy to Pages. Skipped unless `released` is `'true'`. A caller that wants its own job name uses the [`site-publish` action](actions/site-publish/action.yml) instead |
-| `app-distribution` | `validation` (branch and version) → `ci` ([`pyqt-app-ci`](.github/workflows/pyqt-app-ci.yml), opt-in, unskippable, only when the version changed) → build → `installer-test` (with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs; the workflow exposes `released` and `tag` |
+| `app-distribution` | `validation` (branch and version) → `app-distribution` (one Windows job, only when the version changed: the [`pyqt-app-ci`](actions/pyqt-app-ci/action.yml) steps with `ci`, opt-in and unskippable, then build, installer and its test with `installer`, unskippable) → `release-publish`. Partly on the standard: the build and the release are still separate jobs; the workflow exposes `released` and `tag` |
 | `app-dev-release`, `app-snapshot` | `dev-version` → `ci` (opt-in, skippable with `skip-ci`) → build → `installer-test` (with `installer`, skippable with `skip-installer-test`) → `release-publish`. Same caveat |
 | `publish-release`, `pr-release` | Not on the standard yet: check and publish in one job, or a release branch, a separate decision |
 
