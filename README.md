@@ -321,10 +321,6 @@ consumer, never directly in a production repo.
     <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code>, <code>skip-ci</code> and <code>skip-installer-test</code> included) and secret, calls it. Alias kept until the next major.</td>
   </tr>
   <tr>
-    <td><a href=".github/workflows/ci-self-update.yml">ci-self-update</a></td>
-    <td>Lets a CI-only pull request merge itself, with no label: when the PR is not a draft, is written by an author listed in <code>allowed-authors</code> (required, comma-separated logins), changes only files under <code>allowed-paths</code> (<code>.github/</code> by default), has no <code>[MAJOR]</code>, <code>[MINOR]</code> or <code>[PATCH]</code> in the title and the <code>required-check</code> (<code>pipeline / Result</code> by default) is green, it merges directly (<code>merge-method</code>, <code>squash</code> by default) as the GitHub App given by the required secrets <code>app-id</code> and <code>app-private-key</code>, which uses the ruleset bypass. Any other PR is left alone, silently. Runs the <a href="actions/ci-self-update/action.yml">ci-self-update</a> action. See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
-  </tr>
-  <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
     <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
@@ -499,7 +495,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/ci-self-update/action.yml">ci-self-update</a></td>
-    <td>Merges a PR directly when it is CI-only: every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft, the title asks for no release and <code>required-check</code> is green on the head. Anything else is left alone, silently. Takes <code>pr-number</code>, or <code>head-sha</code> to act on the open PRs of a finished workflow. Needs a token that writes pull requests and merges past the ruleset.</td>
+    <td>Merges a PR directly when it is CI-only: every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
@@ -833,38 +829,39 @@ and a missing job with a notice, and fails only on an API error.
 ### Example: auto-merge for CI-only pull requests
 
 `ci-self-update` merges a pull request that only touches `.github/` and is written by an allowed author, with no
-label. The GitHub App merges it directly (GitHub's own auto-merge does not honor the ruleset bypass) once
-`required-check` is green; a PR that does not qualify is left alone. The caller also triggers on the
-finished pipeline workflow, because the check is usually not green when the PR event runs.
+label. The GitHub App merges it directly (GitHub's own auto-merge does not honor the ruleset bypass). Run it as the
+last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
+there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
+it). A PR that does not qualify is left alone, silently.
 
 ```yaml
-# <consumer>/.github/workflows/ci-self-update.yml
-on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
-  workflow_run:
-    workflows: [pipeline]   # the caller's pipeline workflow
-    types: [completed]
-
-permissions: {}
-
-jobs:
-  ci-self-update:
-    uses: Kings-Platform/KingsActions/.github/workflows/ci-self-update.yml@v2
+# last job of the PR pipeline
+  self-update:
+    name: Self-update
+    needs: [result]   # the job that is the required check
+    if: ${{ success() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
     permissions:
       pull-requests: read
-    with:
-      allowed-authors: kings-agent[bot]   # required: logins whose PRs may be merged
-      # allowed-paths: .github/   merge-method: squash   required-check: pipeline / Result
-    secrets:
-      app-id: ${{ secrets.BOT_APP_ID }}
-      app-private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-contents: write
+
+      - uses: Kings-Platform/KingsActions/actions/ci-self-update@v2
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          allowed-authors: kings-agent[bot]   # required: logins whose PRs may be merged
+          github-token: ${{ steps.app.outputs.token }}
 ```
 
-The workflow names no organization or bot: the App comes from the two secrets and the authors from
-`allowed-authors`. The bot's App needs `Pull requests` and `Contents` write on the repository and must be a bypass actor
-of the branch ruleset (`pull_request` mode).
+The action names no organization or bot: the App comes from the token and the authors from `allowed-authors`. The
+bot's App needs `Pull requests` and `Contents` write on the repository and must be a bypass actor of the branch
+ruleset (`pull_request` mode). The pipeline's `Result` stays the only required check; `Self-update` is not one.
 
 ### Example: evidence check
 

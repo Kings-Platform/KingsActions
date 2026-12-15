@@ -128,7 +128,6 @@ flowchart LR
 |---|---|
 | `title-recheck` | Runs only when a PR is edited, and re-runs only the job whose verdict changed: `Verify` for a title, `Evidence` for the description |
 | `pre-merge` (evidence sweep) | A webhook dispatches it when an evidence is approved in Notion; it re-runs only the `Evidence` job of the PR's run, never the tests |
-| `ci-self-update` | Runs on PR events and when the caller's pipeline workflow finishes: it merges a CI-only PR directly once `pipeline / Result` is green, and leaves any other PR alone |
 | `wiki-sync` | Runs after the merge, to publish the wiki branch of the PR |
 | Manual ones (eval by hand, release PR) | Started by a person |
 
