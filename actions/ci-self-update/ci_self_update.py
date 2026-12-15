@@ -62,30 +62,30 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
 def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], check: str) -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
     if pull["draft"]:
-        print(f"::notice title=ci-batch::PR #{number} is a draft, it merges once it is ready")
+        print(f"::notice title=ci-self-update::PR #{number} is a draft, it merges once it is ready")
         return
 
     why = reasons(pull, changed_paths(repository, number), allowed, prefixes)
     if why:
-        print(f"::notice title=ci-batch::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
+        print(f"::notice title=ci-self-update::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
     sha = pull["head"]["sha"]
     if not check_is_green(repository, sha, check):
-        print(f"::notice title=ci-batch::PR #{number}: check '{check}' is not green yet, a later run merges it")
+        print(f"::notice title=ci-self-update::PR #{number}: check '{check}' is not green yet, a later run merges it")
         return
     # Merging directly (not --auto) is what honors the App's ruleset bypass; the head pin refuses a push that landed meanwhile.
     gh("pr", "merge", number, f"--{method}", "--match-head-commit", sha, "-R", repository)
-    print(f"::notice title=ci-batch::PR #{number} merged ({method})")
+    print(f"::notice title=ci-self-update::PR #{number} merged ({method})")
 
 
 def main() -> None:
     repository = os.environ["REPOSITORY"]
     method = os.environ["MERGE_METHOD"]
     if method not in METHODS:
-        raise SystemExit(f"::error title=ci-batch::merge-method must be one of {', '.join(METHODS)}, got '{method}'")
+        raise SystemExit(f"::error title=ci-self-update::merge-method must be one of {', '.join(METHODS)}, got '{method}'")
     number, sha = os.environ.get("PR_NUMBER", ""), os.environ.get("HEAD_SHA", "")
     if not number and not sha:
-        raise SystemExit("::error title=ci-batch::pr-number or head-sha is required")
+        raise SystemExit("::error title=ci-self-update::pr-number or head-sha is required")
     allowed, prefixes = split(os.environ["ALLOWED_AUTHORS"]), split(os.environ["ALLOWED_PATHS"])
     for item in pull_numbers(repository, number, sha):
         process(repository, item, method, allowed, prefixes, os.environ["REQUIRED_CHECK"])

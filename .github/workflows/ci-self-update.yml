@@ -1,4 +1,4 @@
-name: ci-batch
+name: ci-self-update
 
 on:
   workflow_call:
@@ -33,7 +33,7 @@ on:
 permissions: {}
 
 jobs:
-  ci-batch:
+  ci-self-update:
     # A finished workflow only matters when it succeeded.
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
@@ -49,8 +49,8 @@ jobs:
           permission-pull-requests: write
           permission-contents: write
 
-      - name: ci-batch
-        uses: Kings-Platform/KingsActions/actions/ci-batch@v2
+      - name: ci-self-update
+        uses: Kings-Platform/KingsActions/actions/ci-self-update@v2
         with:
           pr-number: ${{ github.event.pull_request.number }}
           head-sha: ${{ github.event.workflow_run.head_sha }}

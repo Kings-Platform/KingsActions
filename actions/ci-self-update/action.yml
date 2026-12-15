@@ -1,4 +1,4 @@
-name: ci-batch
+name: ci-self-update
 description: >
   Merges a pull request directly when it is a CI-only change: the author is one of `allowed-authors`,
   every changed file (a rename counts both paths) is under one of `allowed-paths`, the title does not
@@ -44,7 +44,7 @@ runs:
   using: composite
   steps:
     - name: Merge
-      run: python3 "${{ github.action_path }}"/ci_batch.py
+      run: python3 "${{ github.action_path }}"/ci_self_update.py
       shell: bash
       env:
         PR_NUMBER: ${{ inputs.pr-number }}

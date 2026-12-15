@@ -8,9 +8,9 @@ import yaml
 
 from loader import ACTIONS, load
 
-ci_batch = load("ci-batch/ci_batch.py")
+ci_self_update = load("ci-self-update/ci_self_update.py")
 
-WORKFLOW = ACTIONS.parent / ".github" / "workflows" / "ci-batch.yml"
+WORKFLOW = ACTIONS.parent / ".github" / "workflows" / "ci-self-update.yml"
 ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "MERGE_METHOD": "squash",
        "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/",
        "REQUIRED_CHECK": "pipeline / Result", "HEAD_SHA": ""}
@@ -45,8 +45,8 @@ class Gh:
 
 def run_main(pull_data, files, checks="completed success", numbers="", **env_extra):
     gh = Gh(pull_data, files, checks, numbers)
-    with mock.patch.dict(os.environ, {**ENV, **env_extra}), mock.patch.object(ci_batch, "gh", gh), mock.patch("builtins.print"):
-        ci_batch.main()
+    with mock.patch.dict(os.environ, {**ENV, **env_extra}), mock.patch.object(ci_self_update, "gh", gh), mock.patch("builtins.print"):
+        ci_self_update.main()
     return gh
 
 
@@ -54,7 +54,7 @@ class ReasonsTests(unittest.TestCase):
     ALLOWED = ["kings-agent[bot]"]
 
     def reasons(self, p, paths):
-        return ci_batch.reasons(p, paths, self.ALLOWED, [".github/"])
+        return ci_self_update.reasons(p, paths, self.ALLOWED, [".github/"])
 
     def test_ci_only_pr_passes(self):
         self.assertEqual(self.reasons(pull(), [".github/workflows/a.yml", ".github/b.md"]), [])
@@ -68,8 +68,8 @@ class ReasonsTests(unittest.TestCase):
         self.assertEqual(len(self.reasons(pull(), [".githubx/a.yml"])), 1)
 
     def test_several_prefixes(self):
-        self.assertEqual(ci_batch.reasons(pull(), ["docs/a.md", ".github/a.yml"], self.ALLOWED, [".github/", "docs/"]), [])
-        self.assertEqual(len(ci_batch.reasons(pull(), ["src/a.py"], self.ALLOWED, [".github/", "docs/"])), 1)
+        self.assertEqual(ci_self_update.reasons(pull(), ["docs/a.md", ".github/a.yml"], self.ALLOWED, [".github/", "docs/"]), [])
+        self.assertEqual(len(ci_self_update.reasons(pull(), ["src/a.py"], self.ALLOWED, [".github/", "docs/"])), 1)
 
     def test_other_author_fails(self):
         self.assertIn("human", self.reasons(pull(author="human"), [".github/a.yml"])[0])
@@ -156,14 +156,14 @@ class GhTests(unittest.TestCase):
         done = subprocess.CompletedProcess(["gh"], 1, "", "boom")
         with mock.patch.object(subprocess, "run", return_value=done), mock.patch("builtins.print"):
             with self.assertRaises(subprocess.CalledProcessError):
-                ci_batch.gh("pr", "merge")
-            self.assertEqual(ci_batch.gh("pr", "merge", check=False), "")
+                ci_self_update.gh("pr", "merge")
+            self.assertEqual(ci_self_update.gh("pr", "merge", check=False), "")
 
 
 class WorkflowTests(unittest.TestCase):
     def test_workflow_has_only_calls_no_inline_script(self):
         workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        steps = workflow["jobs"]["ci-batch"]["steps"]
+        steps = workflow["jobs"]["ci-self-update"]["steps"]
         self.assertTrue(all("run" not in step for step in steps))
         self.assertEqual(workflow["permissions"], {})
 
@@ -171,7 +171,7 @@ class WorkflowTests(unittest.TestCase):
         workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
         call = (workflow.get("on") or workflow[True])["workflow_call"]
         self.assertEqual(call["inputs"]["required-check"]["default"], "pipeline / Result")
-        job = workflow["jobs"]["ci-batch"]
+        job = workflow["jobs"]["ci-self-update"]
         self.assertIn("workflow_run", job["if"])
         self.assertIn("inputs.required-check", job["steps"][1]["with"]["required-check"])
         self.assertIn("workflow_run.head_sha", job["steps"][1]["with"]["head-sha"])
@@ -184,9 +184,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(call["inputs"]["allowed-authors"]["required"])
         self.assertNotIn("default", call["inputs"]["allowed-authors"])
         self.assertNotIn("label", call["inputs"])
-        step = workflow["jobs"]["ci-batch"]["steps"][0]
+        step = workflow["jobs"]["ci-self-update"]["steps"][0]
         self.assertEqual(step["with"]["permission-pull-requests"], "write")
-        self.assertNotRegex(text + (ACTIONS / "ci-batch" / "ci_batch.py").read_text(encoding="utf-8"), r"(?i)kings-agent|maria|cacau")
+        self.assertNotRegex(text + (ACTIONS / "ci-self-update" / "ci_self_update.py").read_text(encoding="utf-8"), r"(?i)kings-agent|maria|cacau")
 
 
 if __name__ == "__main__":
