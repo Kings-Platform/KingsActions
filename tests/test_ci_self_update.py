@@ -85,7 +85,7 @@ class ReasonsTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     def test_eligible_pr_merges_directly(self):
         gh = run_main(pull(), [".github/a.yml"])
-        self.assertEqual(gh.calls[-1], ("pr", "merge", "7", "--squash", "--match-head-commit", "abc", "-R", "o/r"))
+        self.assertEqual(gh.calls[-1], ("pr", "merge", "7", "--squash", "--admin", "--match-head-commit", "abc", "-R", "o/r"))
         self.assertEqual(len(gh.calls), 3)
         self.assertFalse(any("--auto" in call for call in gh.calls))
 
@@ -108,6 +108,7 @@ class MainTests(unittest.TestCase):
     def test_allowed_authors_input(self):
         gh = run_main(pull(author="alice"), [".github/a.yml"], ALLOWED_AUTHORS="kings-agent[bot], alice")
         self.assertIn("--match-head-commit", gh.calls[-1])
+        self.assertIn("--admin", gh.calls[-1])
 
     def test_draft_does_nothing(self):
         gh = run_main(pull(draft=True), [".github/a.yml"])
