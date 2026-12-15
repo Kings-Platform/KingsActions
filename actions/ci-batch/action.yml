@@ -1,0 +1,50 @@
+name: ci-batch
+description: >
+  Turns on auto-merge for a pull request that carries the opt-in label, only when it is a CI-only
+  change: every changed file (a rename counts both paths) is under one of `allowed-paths`, the author is one of
+  `allowed-authors` and the title does not ask for a release. Otherwise it turns auto-merge off,
+  removes the label and comments why. Auto-merge only waits for the required checks; it never
+  bypasses them. A PR without the label, or a draft, is left alone. Needs a token that can write
+  pull requests (a GitHub App token: the default token cannot start the checks of the merge).
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  label:
+    description: Label that opts the pull request in
+    required: false
+    default: ci-batch
+  allowed-paths:
+    description: Comma-separated path prefixes; every changed file must start with one of them
+    required: false
+    default: .github/
+  allowed-authors:
+    description: Comma-separated logins of the authors that may use the label
+    required: true
+  merge-method:
+    description: "Merge method of the auto-merge: squash, merge or rebase"
+    required: false
+    default: squash
+  repository:
+    description: Repository of the pull request
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: Token that reads the pull request, edits its labels and enables auto-merge
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Enable auto-merge
+      run: python3 "${{ github.action_path }}"/ci_batch.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        LABEL: ${{ inputs.label }}
+        ALLOWED_PATHS: ${{ inputs.allowed-paths }}
+        ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
+        MERGE_METHOD: ${{ inputs.merge-method }}
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
