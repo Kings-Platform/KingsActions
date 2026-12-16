@@ -50,7 +50,7 @@ def branch_sha(repository: str, branch: str) -> str:
     return gh("api", f"repos/{repository}/branches/{enc(branch)}", "--jq", ".commit.sha", check=False).strip()
 
 
-def sync_branch(repository: str, source: str, branch: str) -> None:
+def sync_branch(repository: str, source: str, target: str, branch: str) -> None:
     tip = branch_sha(repository, source)
     if not tip:
         raise SystemExit(f"::error title=gitflow-sync-open::cannot read the tip of `{source}`, nothing changed")
@@ -61,11 +61,13 @@ def sync_branch(repository: str, source: str, branch: str) -> None:
         return
     if current == tip:
         return
-    if ahead_by(repository, source, branch) > 0:
+    diverged = ahead_by(repository, source, branch) > 0
+    # Commits the target already has were merged by a person in an earlier sync; only those make the branch disposable.
+    if diverged and ahead_by(repository, target, branch) > 0:
         print(f"::notice title=gitflow-sync-open::`{branch}` has commits that are not on `{source}` (a conflict resolved there?), left as it is")
         return
-    # No force: a branch with nothing outside the source is an ancestor of it, so this is a fast-forward.
-    gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/heads/{quote(branch, safe='/')}", "-f", f"sha={tip}")
+    # Without divergence this is a fast-forward, so force stays off and GitHub refuses anything unexpected.
+    gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/heads/{quote(branch, safe='/')}", "-f", f"sha={tip}", "-F", f"force={str(diverged).lower()}")
     print(f"::notice title=gitflow-sync-open::moved `{branch}` to the tip of `{source}` ({tip[:7]})")
 
 
@@ -140,7 +142,7 @@ def run(repository: str, source: str, target: str, branch: str, title: str, labe
         return "", False
     if labels:
         check_labels(repository, labels)
-    sync_branch(repository, source, branch)
+    sync_branch(repository, source, target, branch)
     number = ensure_pull(repository, source, target, branch, title, labels)
 
     state = mergeable(repository, number)

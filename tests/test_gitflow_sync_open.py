@@ -96,9 +96,15 @@ class BranchTests(unittest.TestCase):
         self.assertNotIn("force=true", move[0])
 
     def test_branch_with_a_commit_outside_the_source_is_never_overwritten(self):
-        gh = run_main(Gh(tips={BRANCH: "resolved"}, ahead={("develop", "main"): "2", ("main", BRANCH): "1"}, pr=5))
+        gh = run_main(Gh(tips={BRANCH: "resolved"}, ahead={("develop", "main"): "2", ("main", BRANCH): "1", ("develop", BRANCH): "1"}, pr=5))
         self.assertEqual(gh.writes("git/refs"), [])
         self.assertIn("left as it is", gh.printed)
+
+    def test_a_leftover_branch_whose_commits_the_target_already_has_is_reused(self):
+        gh = run_main(Gh(tips={BRANCH: "resolved"}, ahead={("main", BRANCH): "1", ("develop", BRANCH): "0"}))
+        move = gh.writes("git/refs")
+        self.assertEqual(len(move), 1)
+        self.assertIn("force=true", move[0])
 
     def test_branch_already_at_the_tip_is_left_alone(self):
         gh = run_main(Gh(tips={BRANCH: "m1"}))
