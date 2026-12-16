@@ -894,7 +894,7 @@ comment that lists every round. The caller adds its own run suffix to `text`; th
       - uses: Kings-Platform/KingsActions/actions/artifact-link@v2
         with:
           url: ${{ steps.upload.outputs.artifact-url }}   # empty when nothing was uploaded: a notice, no error
-          text: Regression evidence - 6.1.0 - #${{ github.run_number }}
+          text: "Regression evidence - 6.1.0 - #${{ github.run_number }}"
           title: Regression evidence
           key: regression   # one comment per key: lowercase letters, digits and hyphens
           status: ${{ job.status }}
