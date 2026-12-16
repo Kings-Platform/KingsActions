@@ -85,10 +85,11 @@ def pull_body(source: str, target: str) -> str:
 
 
 def find_pull(repository: str, source_branch: str, target: str) -> str:
-    owner = repository.split("/")[0]
-    out = gh("api", "--method", "GET", f"repos/{repository}/pulls", "-f", "state=open", "-f", f"head={owner}:{source_branch}",
-             "-f", f"base={target}", "--jq", ".[0].number // empty")
-    return out.strip()
+    """The open PR of the sync branch, matched here: the API's own `head` filter can answer empty for a PR that is open."""
+    out = gh("api", "--paginate", f"repos/{repository}/pulls?state=open&base={enc(target)}&per_page=100",
+             "--jq", '.[] | [(.number | tostring), .head.ref, (.head.repo.full_name // "")] | @tsv')
+    rows = (line.split("\t") for line in out.splitlines() if line)
+    return next((number for number, ref, repo in rows if ref == source_branch and repo == repository), "")
 
 
 def ensure_pull(repository: str, source: str, target: str, branch: str, title: str, labels: list[str]) -> str:

@@ -35,8 +35,8 @@ class Gh:
             return self.tips.get(path.split("/branches/")[1].replace("%2F", "/"), "")
         if path.endswith("/labels?per_page=100"):
             return "\n".join(self.labels)
-        if path.endswith("/pulls") and "GET" in args:
-            return str(self.pr) if self.pr else ""
+        if "/pulls?" in path:
+            return "\n".join(["3\tfeature/x\to/r", f"4\t{BRANCH}\tfork/r"] + ([f"{self.pr}\t{BRANCH}\to/r"] if self.pr else []))
         if path.endswith("/pulls"):
             return "9"
         if path.endswith("/pulls/9") or path.endswith(f"/pulls/{self.pr}"):
@@ -134,8 +134,12 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(gh.writes("title="), [])
         self.assertEqual(gh.outputs["pr-number"], "5")
         lookup = gh.writes("state=open")[0]
-        self.assertIn(f"head=o:{BRANCH}", lookup)
-        self.assertIn("base=develop", lookup)
+        self.assertIn("base=develop", lookup[2])
+
+    def test_the_pr_is_matched_here_and_not_by_the_api_head_filter(self):
+        gh = run_main(Gh())  # other branch and a fork's branch of the same name are open
+        self.assertEqual(len(gh.writes("title=")), 1)
+        self.assertNotIn("head=", gh.writes("state=open")[0][2])
 
     def test_labels_are_applied(self):
         gh = run_main(Gh(labels=("sync", "bot")), LABELS="sync, bot")
