@@ -89,7 +89,7 @@ class GraphTests(unittest.TestCase):
         expected = {
             "python-module-dev-release": ["ci", "dev-release"],
             "app-dev-release": ["dev-version", "ci", "app-build", "installer-test", "release-publish"],
-            "app-distribution": ["validation", "ci", "app-distribution", "installer-test", "release-publish"],
+            "app-distribution": ["validation", "app-distribution", "release-publish"],
         }
         for name, jobs in expected.items():
             with self.subTest(workflow=name):
@@ -103,16 +103,13 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(dev["installer-test"]["needs"], ["dev-version", "app-build"])
         self.assertEqual(dev["release-publish"]["needs"], ["dev-version", "app-build", "installer-test"])
         dist = load("app-distribution")["jobs"]
-        self.assertEqual(dist["ci"]["needs"], "validation")
-        self.assertEqual(dist["app-distribution"]["needs"], ["validation", "ci"])
-        self.assertEqual(dist["installer-test"]["needs"], ["validation", "app-distribution"])
-        self.assertEqual(dist["release-publish"]["needs"], ["validation", "app-distribution", "installer-test"])
+        self.assertEqual(dist["app-distribution"]["needs"], "validation")
+        self.assertEqual(dist["release-publish"]["needs"], ["validation", "app-distribution"])
 
     def test_ci_calls_the_right_reusable_workflow_read_only(self):
         expected = {
             "python-module-dev-release": "python-module-ci",
             "app-dev-release": "pyqt-app-ci",
-            "app-distribution": "pyqt-app-ci",
         }
         for name, target in expected.items():
             ci = load(name)["jobs"]["ci"]
@@ -120,9 +117,18 @@ class GraphTests(unittest.TestCase):
                 self.assertEqual(ci["uses"], f"Kings-Platform/KingsActions/.github/workflows/{target}.yml@v2")
                 self.assertEqual(ci["permissions"], {"contents": "read"})
 
+    def test_app_distribution_runs_the_ci_steps_and_only_the_publish_job_writes(self):
+        jobs = load("app-distribution")["jobs"]
+        ci = [step for step in jobs["app-distribution"]["steps"] if step.get("uses", "").endswith("/actions/pyqt-app-ci@v2")]
+        self.assertEqual(len(ci), 1)
+        self.assertEqual(ci[0]["if"], "inputs.ci")
+        self.assertEqual(ci[0]["with"], {key: f"${{{{ inputs.{key} }}}}" for key in declared_inputs("pyqt-app-ci") if key not in ("runs-on", "timeout")})
+        writers = [job for job, spec in jobs.items() if spec["permissions"].get("contents") == "write"]
+        self.assertEqual(writers, ["release-publish"])
+
     def test_every_job_after_ci_has_a_status_function(self):
         # Without one, a skipped ci (or a skipped ancestor) skips the job too.
-        for name in ("python-module-dev-release", "app-dev-release", "app-distribution"):
+        for name in ("python-module-dev-release", "app-dev-release"):
             jobs = load(name)["jobs"]
             after = list(jobs)[list(jobs).index("ci") + 1:]
             for job_id in after:
@@ -130,9 +136,8 @@ class GraphTests(unittest.TestCase):
                     self.assertRegex(str(jobs[job_id].get("if", "")), r"!cancelled\(\)")
 
     def test_app_ci_runs_on_the_runner_the_caller_pins(self):
-        for name in ("app-dev-release", "app-distribution"):
-            with self.subTest(workflow=name):
-                self.assertEqual(load(name)["jobs"]["ci"]["with"]["runs-on"], "${{ inputs.runs-on }}")
+        self.assertEqual(load("app-dev-release")["jobs"]["ci"]["with"]["runs-on"], "${{ inputs.runs-on }}")
+        self.assertIn("inputs.runs-on", load("app-distribution")["jobs"]["app-distribution"]["runs-on"])
 
 
 class InputTests(unittest.TestCase):
@@ -162,10 +167,8 @@ class InputTests(unittest.TestCase):
 
     def test_ci_job_forwards_each_input_unchanged(self):
         source = declared_inputs("pyqt-app-ci")
-        for name in ("app-dev-release", "app-distribution"):
-            forwarded = load(name)["jobs"]["ci"]["with"]
-            with self.subTest(workflow=name):
-                self.assertEqual(forwarded, {key: f"${{{{ inputs.{key} }}}}" for key in source})
+        forwarded = load("app-dev-release")["jobs"]["ci"]["with"]
+        self.assertEqual(forwarded, {key: f"${{{{ inputs.{key} }}}}" for key in source})
 
     def test_python_module_ci_job_forwards_the_module_inputs(self):
         forwarded = load("python-module-dev-release")["jobs"]["ci"]["with"]
@@ -252,40 +255,34 @@ class AppDevReleaseScenarios(unittest.TestCase):
 
 
 class AppDistributionScenarios(unittest.TestCase):
-    def run_dist(self, ci, changed, ci_outcome="success", cancelled=False):
+    def run_dist(self, ci, changed, build_outcome="success", cancelled=False):
         return run_graph(
             "app-distribution",
             inputs={"ci": ci},
-            outcomes={"ci": ci_outcome},
+            outcomes={"app-distribution": build_outcome},
             outputs={"validation": {"changed": changed}},
             cancelled=cancelled,
         )
 
-    def test_unchanged_version_spends_no_ci_and_publishes_nothing(self):
+    def test_unchanged_version_spends_nothing_and_publishes_nothing(self):
         for ci in (False, True):
             with self.subTest(ci=ci):
                 results = self.run_dist(ci, "false")
-                self.assertEqual(
-                    (results["ci"], results["app-distribution"], results["release-publish"]),
-                    ("skipped", "skipped", "skipped"),
-                )
-
-    def test_changed_version_without_ci_publishes_as_before(self):
-        results = self.run_dist(False, "true")
-        self.assertEqual((results["ci"], results["release-publish"]), ("skipped", "success"))
-
-    def test_changed_version_with_green_ci_publishes(self):
-        results = self.run_dist(True, "true")
-        self.assertEqual((results["ci"], results["release-publish"]), ("success", "success"))
-
-    def test_failed_or_cancelled_ci_never_publishes(self):
-        for outcome in ("failure", "cancelled"):
-            with self.subTest(outcome=outcome):
-                results = self.run_dist(True, "true", outcome)
                 self.assertEqual((results["app-distribution"], results["release-publish"]), ("skipped", "skipped"))
 
+    def test_changed_version_publishes_with_or_without_ci(self):
+        for ci in (False, True):
+            with self.subTest(ci=ci):
+                self.assertEqual(self.run_dist(ci, "true")["release-publish"], "success")
+
+    def test_a_failed_or_cancelled_job_never_publishes(self):
+        # A red CI, build, installer or installer test all end the one job.
+        for outcome in ("failure", "cancelled"):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(self.run_dist(True, "true", outcome)["release-publish"], "skipped")
+
     def test_a_cancelled_run_never_publishes(self):
-        self.assertEqual(self.run_dist(True, "true", "cancelled", cancelled=True)["release-publish"], "skipped")
+        self.assertEqual(self.run_dist(True, "true", cancelled=True)["release-publish"], "skipped")
 
 
 class InstallerTestScenarios(unittest.TestCase):
@@ -309,24 +306,25 @@ class InstallerTestScenarios(unittest.TestCase):
         )
 
     def test_without_an_installer_the_test_is_skipped_and_publishing_goes_on(self):
-        for results in (self.dev(installer=False), self.dist(installer=False)):
-            self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "success"))
+        results = self.dev(installer=False)
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "success"))
+        self.assertEqual(self.dist(installer=False)["release-publish"], "success")
 
     def test_with_an_installer_the_test_runs_and_a_green_one_publishes(self):
-        for results in (self.dev(), self.dist()):
-            self.assertEqual((results["installer-test"], results["release-publish"]), ("success", "success"))
+        results = self.dev()
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("success", "success"))
+        self.assertEqual(self.dist()["release-publish"], "success")
 
     def test_a_failed_or_cancelled_test_never_publishes(self):
         for outcome in ("failure", "cancelled"):
-            for results in (self.dev(outcomes={"installer-test": outcome}), self.dist(outcomes={"installer-test": outcome})):
-                with self.subTest(outcome=outcome):
-                    self.assertEqual(results["release-publish"], "skipped")
+            with self.subTest(outcome=outcome):
+                self.assertEqual(self.dev(outcomes={"installer-test": outcome})["release-publish"], "skipped")
+                self.assertEqual(self.dist(outcomes={"app-distribution": outcome})["release-publish"], "skipped")
 
     def test_a_skipped_ci_does_not_skip_the_test(self):
         # ci is skipped when it is off or on a dev version's skip-ci: the test must still run.
         self.assertEqual(self.dev(ci=True, skip_ci=True)["installer-test"], "success")
         self.assertEqual(self.dev(ci=False)["installer-test"], "success")
-        self.assertEqual(self.dist(ci=False)["installer-test"], "success")
 
     def test_skip_ci_does_not_skip_the_test_and_a_failing_test_still_blocks(self):
         results = self.dev(ci=True, skip_ci=True, outcomes={"installer-test": "failure"})
@@ -337,18 +335,18 @@ class InstallerTestScenarios(unittest.TestCase):
         self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "success"))
 
     def test_a_failed_ci_never_reaches_the_test(self):
-        for results in (self.dev(ci=True, outcomes={"ci": "failure"}), self.dist(ci=True, outcomes={"ci": "failure"})):
-            self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+        results = self.dev(ci=True, outcomes={"ci": "failure"})
+        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+        self.assertEqual(self.dist(ci=True, outcomes={"app-distribution": "failure"})["release-publish"], "skipped")
 
     def test_a_failed_build_never_reaches_the_test(self):
         results = self.dev(outcomes={"app-build": "failure"})
         self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
-        results = self.dist(outcomes={"app-distribution": "failure"})
-        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+        self.assertEqual(self.dist(outcomes={"app-distribution": "failure"})["release-publish"], "skipped")
 
     def test_an_unchanged_version_spends_no_test(self):
         results = self.dist(changed="false")
-        self.assertEqual((results["installer-test"], results["release-publish"]), ("skipped", "skipped"))
+        self.assertEqual((results["app-distribution"], results["release-publish"]), ("skipped", "skipped"))
 
     def test_a_cancelled_run_never_publishes(self):
         self.assertEqual(self.dev(cancelled=True)["release-publish"], "skipped")
@@ -371,8 +369,16 @@ class InstallerTestScenarios(unittest.TestCase):
         self.assertEqual(len(publish), 1)
         self.assertTrue(publish[0]["uses"].endswith("/actions/git/release-publish@v2"))
 
+    def test_the_distribution_job_tests_the_installer_it_uploads(self):
+        steps = load("app-distribution")["jobs"]["app-distribution"]["steps"]
+        names = [step.get("name") or step.get("uses") for step in steps]
+        self.assertLess(names.index("installer-test"), names.index("actions/upload-artifact@v7"))
+        test = steps[names.index("installer-test")]
+        self.assertEqual(test["with"]["setup-path"], "${{ steps.installer.outputs.installer-path }}")
+        self.assertFalse(any("download-artifact" in step.get("uses", "") for step in steps))
+
     def test_the_test_downloads_the_artifact_the_publish_job_downloads(self):
-        for name in ("app-dev-release", "app-distribution"):
+        for name in ("app-dev-release",):
             jobs = load(name)["jobs"]
             downloads = {
                 job: [step["with"]["name"] for step in jobs[job]["steps"] if "download-artifact" in step.get("uses", "")]
@@ -384,12 +390,15 @@ class InstallerTestScenarios(unittest.TestCase):
                 self.assertEqual(jobs["installer-test"]["permissions"], {"contents": "read"})
 
     def test_the_test_gets_the_values_the_installer_was_built_with(self):
-        for name, build, version in (("app-dev-release", "app-build", "dev-version.outputs.tag"), ("app-distribution", "app-distribution", "validation.outputs.version")):
-            steps = {step.get("name"): step for step in load(name)["jobs"]["installer-test"]["steps"]}
+        for name, job, build, version, app in (
+            ("app-dev-release", "installer-test", "app-build", "dev-version.outputs.tag", "needs.app-build.outputs.app-name"),
+            ("app-distribution", "app-distribution", "build", "validation.outputs.version", "steps.build.outputs.app-name"),
+        ):
+            steps = {step.get("name"): step for step in load(name)["jobs"][job]["steps"]}
             with self.subTest(workflow=name):
                 with_ = steps["installer-test"]["with"]
                 self.assertEqual(with_["version"], f"${{{{ needs.{version} }}}}")
-                self.assertEqual(with_["app-name"], f"${{{{ needs.{build}.outputs.app-name }}}}")
+                self.assertEqual(with_["app-name"], f"${{{{ {app} }}}}")
                 self.assertEqual(with_["app-id"], "${{ inputs.app-id }}")
                 self.assertEqual(with_["previous-setup"], "${{ steps.previous.outputs.setup-path }}")
 
