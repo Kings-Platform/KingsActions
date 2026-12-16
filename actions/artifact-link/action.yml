@@ -1,0 +1,56 @@
+name: artifact-link
+description: >
+  Publishes the link of an uploaded artifact that is a single browsable file (`actions/upload-artifact`
+  with `archive: false`, whose `artifact-url` opens in the browser). Writes it to the run summary first,
+  then to ONE sticky pull request comment per `key` that lists every round, newest first, one row per
+  link with the pull request head commit and the result. Running again with the same URL replaces its
+  row. Only a comment written by a bot that carries the marker is edited. An empty `url` (the upload
+  found no file) only prints a notice. With no `pr-number` only the summary is written. Needs
+  `pull-requests: write` for the comment. Run Python first with actions/setup-python (the step calls
+  `python`).
+
+inputs:
+  url:
+    description: "Artifact URL (the `artifact-url` output of upload-artifact). Empty = notice and nothing written. Only https:// is accepted"
+    required: true
+  text:
+    description: "Link text, used as given (the caller adds its run number or suffix)"
+    required: true
+  title:
+    description: Heading of the comment and of the summary block
+    required: true
+  key:
+    description: "Identifies the comment through a hidden marker, so two callers on one PR do not overwrite each other. Lowercase letters, digits and hyphens"
+    required: true
+  status:
+    description: "Result of the caller's job (`job.status`: success, failure, cancelled), shown beside the link in Portuguese"
+    required: false
+    default: ''
+  note:
+    description: One line under the heading
+    required: false
+    default: ''
+  pr-number:
+    description: Pull request number. Empty = only the summary
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  github-token:
+    description: Token that reads and writes the PR comments (pull-requests:write)
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Artifact link
+      run: python "${{ github.action_path }}"/artifact_link.py
+      shell: bash
+      env:
+        ARTIFACT_URL: ${{ inputs.url }}
+        LINK_TEXT: ${{ inputs.text }}
+        LINK_TITLE: ${{ inputs.title }}
+        LINK_KEY: ${{ inputs.key }}
+        LINK_STATUS: ${{ inputs.status }}
+        LINK_NOTE: ${{ inputs.note }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        GH_TOKEN: ${{ inputs.github-token }}

@@ -502,6 +502,10 @@ consumer, never directly in a production repo.
     <td>Re-runs one job (<code>job</code>) of the latest <code>pull_request</code> run of a workflow (<code>workflow</code>) for the PR's head commit, so an event the run could not see, such as a label edit, counts without a new commit. Waits for a run in progress up to <code>wait-seconds</code>; with no run, no such job or a fork PR it only logs a notice. Needs only <code>actions: write</code>.</td>
   </tr>
   <tr>
+    <td><a href="actions/artifact-link/action.yml">artifact-link</a></td>
+    <td>Publishes the link of an uploaded single-file artifact (<code>actions/upload-artifact</code> with <code>archive: false</code>, whose <code>artifact-url</code> opens in the browser) to the run summary and to one sticky PR comment per <code>key</code> (hidden marker) that lists every round, newest first: link, PR head commit and result (<code>status</code>, in Portuguese). The same URL replaces its row; the table keeps 30 rows. Only a bot's comment with the marker is edited. An empty <code>url</code> only prints a notice; an empty <code>pr-number</code> writes only the summary. Needs <code>pull-requests: write</code>. See <a href="#example-artifact-link">the example</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/git/branch-check/action.yml">git/branch-check</a></td>
     <td>Fails the run when it is not on the expected branch.</td>
   </tr>
@@ -866,6 +870,35 @@ it). A PR that does not qualify is left alone, silently.
 The action names no organization or bot: the App comes from the token and the authors from `allowed-authors`. The
 bot's App needs `Pull requests` and `Contents` write on the repository and must be a bypass actor of the branch
 ruleset (`pull_request` mode). The pipeline's `Result` stays the only required check; `Self-update` is not one.
+
+### Example: artifact link
+
+`artifact-link` gives a reviewer the browsable link of an uploaded HTML file, in the run summary and in one PR
+comment that lists every round. The caller adds its own run suffix to `text`; the action uses it as given.
+
+```yaml
+    permissions:
+      pull-requests: write
+    steps:
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: evidence.html
+          archive: false
+          if-no-files-found: ignore
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - uses: Kings-Platform/KingsActions/actions/artifact-link@v2
+        with:
+          url: ${{ steps.upload.outputs.artifact-url }}   # empty when nothing was uploaded: a notice, no error
+          text: Regression evidence - 6.1.0 - #${{ github.run_number }}
+          title: Regression evidence
+          key: regression   # one comment per key: lowercase letters, digits and hyphens
+          status: ${{ job.status }}
+```
 
 ### Example: evidence check
 
