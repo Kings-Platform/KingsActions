@@ -1,0 +1,69 @@
+name: gitflow-sync-open
+description: >
+  Opens, or brings up to date, the pull request that carries a source branch back into a target branch
+  (for example `main` into `develop`), meant to be merged with a merge commit. Run it from a workflow on
+  push to the source branch. Does nothing when the target already contains the source. Creates the sync
+  branch at the source tip, or moves it there only when it holds no commit that is absent from the
+  source: a branch where someone resolved a conflict is never overwritten. Reuses the open pull request
+  of that branch, else opens one (not a draft). Then waits a bounded time for GitHub to compute
+  mergeability: a conflicting pull request runs no pull_request workflow at all, so this is the only place
+  that can tell someone, with one comment (never repeated) and a warning. Needs a token that writes
+  contents, pull requests and issues (a GitHub App token, so the pull request pipeline starts).
+
+inputs:
+  source:
+    description: Branch whose commits are carried back
+    required: false
+    default: main
+  target:
+    description: Branch that receives them
+    required: false
+    default: develop
+  branch:
+    description: "Sync branch. Empty = `sync/<source>-to-<target>`"
+    required: false
+    default: ''
+  title:
+    description: "Pull request title. Empty = `Sync <source> → <target>`"
+    required: false
+    default: ''
+  labels:
+    description: Comma-separated labels for the pull request. They must already exist
+    required: false
+    default: ''
+  notify:
+    description: GitHub login mentioned in the comment written on a conflict
+    required: false
+    default: ''
+  repository:
+    description: Repository to sync
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: Token that writes branches, pull requests and comments
+    required: true
+
+outputs:
+  pr-number:
+    description: Number of the sync pull request. Empty when the target already contained the source
+    value: ${{ steps.run.outputs.pr-number }}
+  conflict:
+    description: "'true' when GitHub reports the pull request cannot be merged cleanly"
+    value: ${{ steps.run.outputs.conflict }}
+
+runs:
+  using: composite
+  steps:
+    - name: Open sync pull request
+      id: run
+      run: python3 "${{ github.action_path }}"/gitflow_sync_open.py
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        TARGET: ${{ inputs.target }}
+        BRANCH: ${{ inputs.branch }}
+        PR_TITLE: ${{ inputs.title }}
+        LABELS: ${{ inputs.labels }}
+        NOTIFY: ${{ inputs.notify }}
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}

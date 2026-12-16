@@ -498,6 +498,14 @@ consumer, never directly in a production repo.
     <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
   </tr>
   <tr>
+    <td><a href="actions/gitflow-sync-open/action.yml">gitflow-sync-open</a></td>
+    <td>Opens, or brings up to date, the PR that carries <code>source</code> (default <code>main</code>) back into <code>target</code> (default <code>develop</code>), to be merged with a merge commit. Run on push to the source. Does nothing when the target already contains the source. Creates <code>branch</code> at the source tip, or moves it there only when it has no commit that is absent from the source (a branch where someone resolved a conflict is never overwritten). Reuses the open PR, else opens one (not a draft, body in Portuguese); <code>labels</code> must already exist. Then waits a bounded time for <code>mergeable</code>: on a conflict, which runs no <code>pull_request</code> workflow, it comments once (hidden marker, mentions <code>notify</code>) and warns. Outputs <code>pr-number</code> and <code>conflict</code>. Needs a GitHub App token. See <a href="#example-gitflow-sync">the example</a>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/gitflow-sync-merge/action.yml">gitflow-sync-merge</a></td>
+    <td>Last job of the PR pipeline: merges the sync PR with a merge commit (<code>--admin</code>, pinned to the head SHA) only when it is open, not a draft, targets <code>target</code>, the author is in <code>allowed-authors</code>, it comes from the same repository, has at least one commit and every commit of its head is already on <code>source</code>. Any refusal is a notice with the reason; data that cannot be read is an error and nothing is merged. Needs a GitHub App token that is a bypass actor of the ruleset. See <a href="#example-gitflow-sync">the example</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
     <td>Re-runs one job (<code>job</code>) of the latest <code>pull_request</code> run of a workflow (<code>workflow</code>) for the PR's head commit, so an event the run could not see, such as a label edit, counts without a new commit. Waits for a run in progress up to <code>wait-seconds</code>; with no run, no such job or a fork PR it only logs a notice. Needs only <code>actions: write</code>.</td>
   </tr>
@@ -870,6 +878,58 @@ it). A PR that does not qualify is left alone, silently.
 The action names no organization or bot: the App comes from the token and the authors from `allowed-authors`. The
 bot's App needs `Pull requests` and `Contents` write on the repository and must be a bypass actor of the branch
 ruleset (`pull_request` mode). The pipeline's `Result` stays the only required check; `Self-update` is not one.
+
+### Example: gitflow sync
+
+`gitflow-sync-open` and `gitflow-sync-merge` carry `main` back into `develop` with a merge commit, with no human. The first runs
+on push to `main`; the second is the last job of the PR pipeline and merges only a PR that carries nothing that is not already on
+`main`, so a PR where someone resolved a conflict stays for a person. Both use a GitHub App token; the App must be a bypass actor
+of the `develop` ruleset, and the sync branch needs no protection.
+
+```yaml
+# workflow on push to main
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - uses: Kings-Platform/KingsActions/actions/gitflow-sync-open@v2
+        with:
+          labels: sync   # optional, must exist
+          notify: octocat   # optional login, mentioned on a conflict
+          github-token: ${{ steps.app.outputs.token }}
+
+# last job of the pull request pipeline, after the job that is the required check
+  sync-merge:
+    needs: [result]
+    if: ${{ success() && github.event_name == 'pull_request' && github.base_ref == 'develop' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-contents: write
+
+      - uses: Kings-Platform/KingsActions/actions/gitflow-sync-merge@v2
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          allowed-authors: my-bot[bot]
+          github-token: ${{ steps.app.outputs.token }}
+```
 
 ### Example: artifact link
 

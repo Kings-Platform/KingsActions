@@ -1,0 +1,48 @@
+name: gitflow-sync-merge
+description: >
+  Merges, with a merge commit and no human, the pull request that carries a source branch back into a
+  target branch (for example `main` into `develop`). It merges only when the pull request is open, not a
+  draft, targets `target`, was written by one of `allowed-authors`, comes from a branch of the same
+  repository, has at least one commit and carries nothing that is not already on `source` (every commit
+  of its head is reachable from the source). Anything else is left alone with a notice that says why; data
+  that cannot be read is an error and nothing is merged. Meant to be the last job of the PR pipeline,
+  after the job that gates the merge succeeded in the same run, so it does not read that check. Needs a
+  token that merges past the ruleset (a GitHub App token that is a bypass actor): the merge uses `--admin`,
+  the only way `gh` applies that bypass.
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  source:
+    description: Branch whose commits the pull request carries back
+    required: false
+    default: main
+  target:
+    description: Branch the pull request must target
+    required: false
+    default: develop
+  allowed-authors:
+    description: Comma-separated logins of the authors whose PRs may be merged
+    required: true
+  repository:
+    description: Repository of the pull request
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: Token that reads the pull request, and merges it
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Merge
+      run: python3 "${{ github.action_path }}"/gitflow_sync_merge.py
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        SOURCE: ${{ inputs.source }}
+        TARGET: ${{ inputs.target }}
+        ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
