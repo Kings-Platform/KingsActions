@@ -4,7 +4,8 @@ description: >
   (for example `main` into `develop`), meant to be merged with a merge commit. Run it from a workflow on
   push to the source branch. Does nothing when the target already contains the source. Creates the sync
   branch at the source tip, or moves it there only when it holds no commit that is absent from the
-  source: a branch where someone resolved a conflict is never overwritten. Reuses the open pull request
+  source, or when the target already has those commits (a leftover of an earlier sync): a branch where
+  someone resolved a conflict that was not merged yet is never overwritten. Reuses the open pull request
   of that branch, else opens one (not a draft). Then waits a bounded time for GitHub to compute
   mergeability: a conflicting pull request runs no pull_request workflow at all, so this is the only place
   that can tell someone, with one comment (never repeated) and a warning. Needs a token that writes
