@@ -223,6 +223,30 @@ class GhTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
 
 
+
+class PublishSameTests(unittest.TestCase):
+    def publish(self, sticky_body):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1", "GH_TOKEN": "t",
+                   "REPORT": write_report(directory, [story("a", "same")])}
+            sticky = {"id": 9, "body": sticky_body} if sticky_body is not None else None
+            with mock.patch.dict(report.os.environ, env), \
+                 mock.patch.object(report, "current_round", return_value="Rodada nova"), \
+                 mock.patch.object(report, "find_sticky", return_value=sticky), \
+                 mock.patch.object(report, "gh") as gh:
+                self.assertEqual(report.mode_publish(), 0)
+        return gh
+
+    def test_a_passing_round_rewrites_an_older_comment(self):
+        for old in (report.render_clean("Rodada velha"), report.render_accepted(["a"], "0123456789")):
+            gh = self.publish(old)
+            self.assertEqual(gh.call_args.kwargs["body"]["body"], report.render_clean("Rodada nova"))
+
+    def test_same_text_or_no_comment_makes_no_call(self):
+        self.assertFalse(self.publish(report.render_clean("Rodada nova")).called)
+        self.assertFalse(self.publish(None).called)
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -370,9 +370,11 @@ def mode_publish() -> int:
     state = outcome(groups)
     round_line = current_round(repo)
     if state == "same":
-        sticky = find_sticky(repo, number)
-        if sticky and has_pending_checkbox(sticky["body"]):
-            gh("-X", "PATCH", f"repos/{repo}/issues/comments/{sticky['id']}", body={"body": render_clean(round_line)})
+        # Any earlier comment is rewritten with this round, so a passing push never leaves an older round (or an
+        # accept request for images that no longer differ) on the PR. Same text → no edit.
+        sticky, clean = find_sticky(repo, number), render_clean(round_line)
+        if sticky and sticky["body"].strip() != clean:
+            gh("-X", "PATCH", f"repos/{repo}/issues/comments/{sticky['id']}", body={"body": clean})
         return 0
     shown = groups["changed"] + groups["error"] + groups["new"]
     urls = publish_images(repo, token, number, os.environ["GITHUB_RUN_ID"], shown)
