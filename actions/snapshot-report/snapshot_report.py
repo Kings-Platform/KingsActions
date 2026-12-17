@@ -9,9 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from zoneinfo import ZoneInfo
 
 MARKER = "<!-- ui-snapshot -->"
 IDS_RE = re.compile(r"<!-- snapshot-ids: ([^>]*?) -->")
@@ -26,7 +25,8 @@ ACCEPT_ROLES = ("admin", "maintain", "write")
 PROTECTED_BRANCHES = ("main", "develop", "epic/*")
 ACCEPT_LABEL = "snapshots:accept"
 ALL_LABEL = "snapshots:all"
-ROUND_TIMEZONE = ZoneInfo("America/Sao_Paulo")
+# Fixed offset, not zoneinfo: Windows runners have no time zone database. Brazil has had no DST since 2019.
+ROUND_TIMEZONE = timezone(timedelta(hours=-3))
 BOT_IDENTITY = ("kings-actions-bot[bot]", "368077650+kings-actions-bot[bot]@users.noreply.github.com")
 
 
