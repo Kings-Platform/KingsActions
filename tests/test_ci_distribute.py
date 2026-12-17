@@ -518,7 +518,7 @@ class BranchTests(Base):
         self.assertEqual(app.files("ci/distribute")[WORKFLOW][1], b"v2")
         self.central.commit({CALLER: "v3"})
         hub = run(self.central, Hub({"o/app": app}))
-        patch = [w for w in app.writes if w[0] == "PATCH"]
+        patch = [w for w in app.writes if w[0] == "PATCH" and w[1].startswith("git/")]
         self.assertEqual((hub.code, len(patch), patch[0][2]["force"]), (0, 1, True))
         self.assertEqual(app.files("ci/distribute")[WORKFLOW][1], b"v3")
         self.assertEqual(app.commits[app.tip("ci/distribute")]["parents"], [app.tip()])
