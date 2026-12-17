@@ -13,7 +13,8 @@ description: >
   as blocked. A failure in one repository never stops the others. When anything needs attention (drift, a
   blocked or failed repository, a pull request not merged) it writes one comment on the central pull
   request of the commit (updated on a re-run), writes the run summary and fails. Needs a token that writes
-  contents and pull requests on every target (a GitHub App token).
+  contents and pull requests on every target, and workflows when the files are under `.github/workflows/`
+  (a GitHub App token).
 
 inputs:
   source-dir:
