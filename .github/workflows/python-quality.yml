@@ -1,0 +1,48 @@
+name: python-quality
+
+# The Python checks of any repo type: Ruff lint (and format) with the repo's own Ruff config, then the
+# unittest folder. A pipeline calls it as one job; another language gets its own <lang>-quality.
+
+on:
+  workflow_call:
+    inputs:
+      tests:
+        description: "Folder of Python unittest tests, run when it holds .py files. Empty = skip"
+        type: string
+        default: 'tests'
+      lint:
+        description: "Lint with Ruff, using the repo's own Ruff config"
+        type: boolean
+        default: false
+      format:
+        description: "With lint, also fail on files `ruff format` would change"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  python:
+    name: Python
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Every step runs once the checkout worked, so one run lists every problem; any failure fails the job.
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Ruff
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.lint }}
+        uses: Kings-Platform/KingsActions/actions/ruff@v2
+        with:
+          format: ${{ inputs.format }}
+
+      - name: Tests
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.tests != '' && hashFiles(format('{0}/**/*.py', inputs.tests)) != '' }}
+        run: python3 -m unittest discover -s "$TESTS_DIR"
+        env:
+          TESTS_DIR: ${{ inputs.tests }}

@@ -354,7 +354,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, Python tests, workflow audit, eval scope), then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
+    <td>The Python checks of any repo type as one job: <code>ruff</code> lint (and optionally format) with the repo's own Ruff config, then the <code>unittest</code> folder when it holds <code>.py</code> files. Lint is opt-in. Called by <code>plugin-pipeline</code>; another language gets its own <code>&lt;lang&gt;-quality</code>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
@@ -2435,6 +2439,7 @@ push where the title step is skipped). If the repo overrides the title `pattern`
 | Input | Default | What it does |
 |---|---|---|
 | everything of [`scripts-ci`](#script-repositories) | same | Same names, defaults and meaning, except that `shell-lint` runs once in `Verify` on Linux |
+| `python-lint` / `python-format` | `false` / `false` | Ruff lint, and the `ruff format --check` too, in the `Python` job |
 | `pr-title` | `true` | Turns the `PR title` step on (pull_request events only) |
 | `pr-title-pattern` / `pr-title-none-keyword` / `pr-title-no-version-label` | `''` / `NONE` / `no-version` | The `pr-title-check` inputs of the same name |
 | `audit` | `true` | Turns the `Workflow audit` step off with `false` |
@@ -2575,14 +2580,15 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 [script repositories](#one-workflow-per-pr), with the plugin checks and the eval):
 
 ```text
-Verify  ->  Eval (plugins/a) \
-            Eval (plugins/b)  >->  Result
+Verify ─┬─>  Eval (plugins/a) \
+Python ─┘    Eval (plugins/b)  >->  Result
 ```
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Python tests` (when the `python-tests` folder has `.py` files), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
-| `Eval (<plugin>)` | Only after `Verify` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
+| `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
 
 The eval spends the owner's Claude quota, so `Eval scope` ([`eval-scope`](actions/eval-scope/action.yml))
