@@ -214,5 +214,15 @@ class PendingModeTests(unittest.TestCase):
         self.assertIn("snapshots:accept", out.getvalue())
 
 
+class GhTests(unittest.TestCase):
+    def test_gh_output_is_decoded_as_utf8(self):
+        from unittest import mock
+        done = mock.Mock(stdout='{"body": "altera\u00e7\u00f5es"}')
+        with mock.patch.object(report.subprocess, "run", return_value=done) as run:
+            self.assertEqual(report.gh("x")["body"], "altera\u00e7\u00f5es")
+        self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
+
