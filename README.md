@@ -2580,8 +2580,8 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 [script repositories](#one-workflow-per-pr), with the plugin checks and the eval):
 
 ```text
-Verify  ->  Eval (plugins/a) \
-            Eval (plugins/b)  >->  Result
+Verify ─┬─>  Eval (plugins/a) \
+Python ─┘    Eval (plugins/b)  >->  Result
 ```
 
 | Job | Runs | What it does |
