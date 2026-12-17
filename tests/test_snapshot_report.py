@@ -119,6 +119,25 @@ class CommentTests(unittest.TestCase):
         self.assertIn("Novos (1)", body)
         self.assertFalse(report.has_pending_checkbox(body))
 
+    def test_round_line_links_the_short_sha_in_sao_paulo_time(self):
+        from datetime import datetime, timezone
+        line = report.render_round("f65edbc1234", "http://c/f65edbc1234", datetime(2026, 12, 17, 9, 57, tzinfo=timezone.utc))
+        self.assertEqual(line, "Rodada de [`f65edbc`](http://c/f65edbc1234), 17/12 06:57")
+        self.assertEqual(report.render_round("", "http://c/", datetime.now(timezone.utc)), "")
+
+    def test_every_published_comment_shows_its_round(self):
+        groups = report.classify({"stories": [story("a", "changed")]})
+        new = report.classify({"stories": [story("a", "new")]})
+        for body in (report.render_changes(groups, {}, "http://run", "Rodada X"),
+                     report.render_new(new, {}, "http://run", "Rodada X"), report.render_clean("Rodada X")):
+            self.assertIn("\nRodada X\n", body)
+            self.assertTrue(body.startswith(report.MARKER))
+
+    def test_a_new_run_resets_a_ticked_box(self):
+        # The comment is rebuilt on every push, so a tick given to older images never carries over.
+        self.assertTrue(report.has_pending_checkbox(self.changes()))
+        self.assertFalse(report.checkbox_checked(self.changes()))
+
     def test_accepted_comment(self):
         body = report.render_accepted(["a", "b"], "0123456789abc")
         self.assertIn("aceitas no commit 0123456", body)
