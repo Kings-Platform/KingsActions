@@ -16,6 +16,14 @@ on:
         description: "Folder of Python unittest tests, run when it exists"
         type: string
         default: 'tests'
+      python-lint:
+        description: "Lint the Python with Ruff, using the repo's own Ruff config"
+        type: boolean
+        default: false
+      python-format:
+        description: "With python-lint, also fail on files `ruff format` would change"
+        type: boolean
+        default: false
       pr-title:
         description: "Check the PR title (pull_request events only)"
         type: boolean
@@ -156,6 +164,12 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/plugin-lint@v2
         with:
           private-names: ${{ secrets.private-names }}
+
+      - name: Python lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.python-lint }}
+        uses: Kings-Platform/KingsActions/actions/ruff@v2
+        with:
+          format: ${{ inputs.python-format }}
 
       - name: Python tests
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && hashFiles(format('{0}/**/*.py', inputs.python-tests)) != '' }}

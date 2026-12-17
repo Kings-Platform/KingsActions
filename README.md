@@ -658,6 +658,10 @@ consumer, never directly in a production repo.
     <td>Deletes an Actions cache entry by key.</td>
   </tr>
   <tr>
+    <td><a href="actions/ruff/action.yml">ruff</a></td>
+    <td>Installs a pinned Ruff and lints the caller's Python with annotations, using the caller's own Ruff config; optionally checks the formatting.</td>
+  </tr>
+  <tr>
     <td><a href="actions/zizmor/action.yml">zizmor</a></td>
     <td>Installs a pinned zizmor and audits workflows and actions offline, with annotations; the config is the input, the caller's <code>zizmor.yml</code> or the bundled default.</td>
   </tr>

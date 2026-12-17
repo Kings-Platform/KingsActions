@@ -32,7 +32,7 @@ class PluginPipelineTests(unittest.TestCase):
     def test_verify_steps_in_order(self):
         names = [s["name"] for s in self.jobs["verify"]["steps"]]
         self.assertEqual(names, ["Checkout", "PR title", "Setup Node", "Install Claude Code", "Validate plugins",
-                                 "Lint plugins", "Python tests", "Workflow audit", "Eval scope"])
+                                 "Lint plugins", "Python lint", "Python tests", "Workflow audit", "Eval scope"])
 
     def test_every_step_after_checkout_survives_an_earlier_failure(self):
         steps = self.jobs["verify"]["steps"]
@@ -75,6 +75,14 @@ class PluginPipelineTests(unittest.TestCase):
         self.assertEqual(passed, set(inputs("plugin-eval")))
         for name in passed - {"plugin"}:
             self.assertIn(f"eval-{name}", inputs("plugin-pipeline"))
+
+    def test_python_lint_is_opt_in_and_uses_the_ruff_action(self):
+        self.assertFalse(inputs("plugin-pipeline")["python-lint"]["default"])
+        self.assertFalse(inputs("plugin-pipeline")["python-format"]["default"])
+        step = next(s for s in self.jobs["verify"]["steps"] if s["name"] == "Python lint")
+        self.assertIn("inputs.python-lint", step["if"])
+        self.assertEqual(step["uses"], "Kings-Platform/KingsActions/actions/ruff@v2")
+        self.assertEqual(step["with"]["format"], "${{ inputs.python-format }}")
 
     def test_eval_is_off_by_default_because_it_spends_quota(self):
         self.assertFalse(inputs("plugin-pipeline")["eval"]["default"])
