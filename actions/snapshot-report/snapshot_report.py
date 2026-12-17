@@ -210,8 +210,9 @@ def decide(*, event_name: str, permission: str, label: str = "", sticky_body: st
 # ---------------------------------------------------------------- GitHub
 
 def gh(*args: str, body: dict | None = None):
+    # utf-8 explicitly: on Windows text mode decodes as cp1252 and the accented checkbox text stops matching.
     result = subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []), check=True,
-                            capture_output=True, text=True, input=json.dumps(body) if body is not None else None)
+                            capture_output=True, text=True, encoding="utf-8", input=json.dumps(body) if body is not None else None)
     return json.loads(result.stdout) if result.stdout.strip() else {}
 
 
