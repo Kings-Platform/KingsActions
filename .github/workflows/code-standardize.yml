@@ -55,7 +55,10 @@ jobs:
           title: Summary
           message: "isort: ${{ steps.isort.outputs.count }} file(s) | graphify: ${{ steps.graphify.outputs.count }} file(s)"
 
+      # No [skip ci]: this commit becomes the PR head, and a head that skips CI never gets the
+      # required checks, so the PR waits forever. The bot's push starts CI; the next run finds
+      # nothing to change and commits nothing.
       - name: commit-bot
         uses: Kings-Platform/KingsActions/actions/git/commit-bot@v2
         with:
-          message: "chore: isort + graphify [skip ci]"
+          message: "chore: isort + graphify"
