@@ -1,0 +1,86 @@
+name: ci-distribute
+description: >
+  Distributes the official copy of other repositories' files, kept in a central repository as
+  `<source-dir>/<repo>/<path as in that repo>`, by opening one pull request per target repository whose
+  files differ. Run it from a workflow on push to the central repository's default branch, checked out with
+  full history (`fetch-depth: 0`): drift detection reads it. The change was already approved in the central
+  repository, so each target repository's own pipeline is expected to merge its pull request; this action
+  waits for that (bounded) and reports what did not go in. A file whose current content in the target was
+  never distributed from here (someone edited or deleted it directly) is drift: it is never overwritten,
+  only reported. A file removed from the central folder is deleted in the target only when its content is a
+  version that was distributed. The branch of each target is created, or moved with force only when every
+  commit it has ahead of the default branch was made by this action; otherwise that repository is reported
+  as blocked. A failure in one repository never stops the others. When anything needs attention (drift, a
+  blocked or failed repository, a pull request not merged) it writes one comment on the central pull
+  request of the commit (updated on a re-run), writes the run summary and fails. Needs a token that writes
+  contents and pull requests on every target, and workflows when the files are under `.github/workflows/`
+  (a GitHub App token).
+
+inputs:
+  source-dir:
+    description: Folder of the central repository that holds one subfolder per target repository
+    required: false
+    default: callers
+  owner:
+    description: Owner (user or organization) of the target repositories
+    required: false
+    default: ${{ github.repository_owner }}
+  allowed-paths:
+    description: Comma-separated path prefixes the action may write. A file of a repository folder outside them is an error before anything is changed
+    required: false
+    default: .github/
+  branch:
+    description: Branch opened in each target repository
+    required: false
+    default: ci/distribute
+  title:
+    description: Pull request title
+    required: true
+  labels:
+    description: Comma-separated labels for each pull request. They must already exist in the target repository
+    required: false
+    default: ''
+  notify:
+    description: GitHub login or org/team mentioned in the report comment
+    required: false
+    default: ''
+  wait-minutes:
+    description: Minutes to wait for the pull requests to be merged. 0 = do not wait
+    required: false
+    default: '30'
+  repository:
+    description: Central repository
+    required: false
+    default: ${{ github.repository }}
+  sha:
+    description: Central commit that is distributed
+    required: false
+    default: ${{ github.sha }}
+  github-token:
+    description: Token that writes branches and pull requests on the target repositories and comments on the central one
+    required: true
+
+outputs:
+  pull-requests:
+    description: JSON list of {repository, number, url, state} for the pull requests of this run. `state` is open, merged or closed
+    value: ${{ steps.run.outputs.pull-requests }}
+
+runs:
+  using: composite
+  steps:
+    - name: Distribute
+      id: run
+      run: python3 "${{ github.action_path }}"/ci_distribute.py
+      shell: bash
+      env:
+        SOURCE_DIR: ${{ inputs.source-dir }}
+        OWNER: ${{ inputs.owner }}
+        ALLOWED_PATHS: ${{ inputs.allowed-paths }}
+        BRANCH: ${{ inputs.branch }}
+        PR_TITLE: ${{ inputs.title }}
+        LABELS: ${{ inputs.labels }}
+        NOTIFY: ${{ inputs.notify }}
+        WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        REPOSITORY: ${{ inputs.repository }}
+        SHA: ${{ inputs.sha }}
+        GH_TOKEN: ${{ inputs.github-token }}

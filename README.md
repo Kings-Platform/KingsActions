@@ -510,6 +510,10 @@ consumer, never directly in a production repo.
     <td>Last job of the PR pipeline: merges the sync PR with a merge commit (<code>--admin</code>, pinned to the head SHA) only when it is open, not a draft, targets <code>target</code>, the author is in <code>allowed-authors</code>, it comes from the same repository, has at least one commit and every commit of its head is already on <code>source</code>. Any refusal is a notice with the reason; data that cannot be read is an error and nothing is merged. Needs a GitHub App token that is a bypass actor of the ruleset. See <a href="#example-gitflow-sync">the example</a>.</td>
   </tr>
   <tr>
+    <td><a href="actions/ci-distribute/action.yml">ci-distribute</a></td>
+    <td>Distributes the official copy of other repositories' files, kept in a central repo as <code>&lt;source-dir&gt;/&lt;repo&gt;/&lt;path as in that repo&gt;</code> (default <code>callers</code>), by opening one PR per target repo whose files differ, then waits <code>wait-minutes</code> (default 30, <code>0</code> = do not wait) for each repo's own pipeline to merge them. Run on push to the central default branch, checked out with <code>fetch-depth: 0</code> (a shallow clone is refused: drift detection reads the history). Files outside <code>allowed-paths</code> (default <code>.github/</code>) are an error before anything changes. A target file whose content was never distributed from the central history (edited or deleted directly) is drift: never overwritten, only reported; a file removed centrally is deleted in the target only when its content is a distributed version. One commit per repo through the Git Data API (modes and binary files preserved) on <code>branch</code> (default <code>ci/distribute</code>), created or moved with force only when every commit it has ahead of the default branch was made by this action (else that repo is blocked); reuses the open PR (body in Portuguese). A failure in one repo never stops the others. On drift, a blocked or failed repo, or a PR not merged, it writes one comment on the central PR of the commit (hidden marker + sha, updated on a re-run, mentions <code>notify</code>), writes the run summary and fails. Output <code>pull-requests</code> (JSON list of <code>{repository, number, url, state}</code>). Needs a GitHub App token that writes contents, pull requests and workflows on the targets. See <a href="#example-ci-distribute">the example</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/job-rerun/action.yml">job-rerun</a></td>
     <td>Re-runs one job (<code>job</code>) of the latest <code>pull_request</code> run of a workflow (<code>workflow</code>) for the PR's head commit, so an event the run could not see, such as a label edit, counts without a new commit. Waits for a run in progress up to <code>wait-seconds</code>; with no run, no such job or a fork PR it only logs a notice. Needs only <code>actions: write</code>.</td>
   </tr>
@@ -936,6 +940,41 @@ jobs:
         with:
           pr-number: ${{ github.event.pull_request.number }}
           allowed-authors: my-bot[bot]
+          github-token: ${{ steps.app.outputs.token }}
+```
+
+### Example: ci distribute
+
+A central repository keeps the official CI files of other repositories as `callers/<repo>/<path in that repo>`. On push to its
+default branch, `ci-distribute` opens one PR per repository whose files differ, waits for each repository's own pipeline to merge it
+and comments on the central PR with whatever did not go in. The checkout needs the whole history.
+
+```yaml
+# workflow on push to main of the central repository
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write   # the report comment on the central PR
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}   # the App must be installed on every target
+
+      - uses: Kings-Platform/KingsActions/actions/ci-distribute@v2
+        with:
+          title: Update CI files
+          labels: ci   # optional, must exist in every target
+          notify: octocat   # optional login or org/team
           github-token: ${{ steps.app.outputs.token }}
 ```
 
