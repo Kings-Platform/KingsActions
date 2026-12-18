@@ -322,7 +322,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
-    <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
+    <td>Sorts Python imports with isort, updates the graphify graph and commits the result. The commit has no <code>[skip ci]</code>: it may become a PR's head, which must get its required checks.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/dev-dependency-check.yml">dev-dependency-check</a></td>
@@ -1185,7 +1185,7 @@ Bot](#writing-as-the-kings-actions-bot)). With it, `pr-release` opens the PR as 
 checks run and the repo setting **Allow GitHub Actions to create and approve pull requests** is not
 needed (and the caller grants `pull-requests: write` only for the fallback). Without it the workflow
 uses `GITHUB_TOKEN`: that setting must be on, and commits and PRs it creates do not trigger other
-workflows (a `[skip ci]` commit by `code-standardize` never does).
+workflows.
 
 ### Example: build and release a Windows app
 
