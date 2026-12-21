@@ -1,0 +1,42 @@
+name: openapi-breaking
+description: >
+  Fails when an OpenAPI description has breaking changes against its latest release tag, using a pinned
+  oasdiff (checksum-verified) over specs bundled with a pinned Redocly CLI, so $ref to other files works.
+  Does nothing when there is no release tag yet or the spec did not exist at it.
+
+inputs:
+  spec:
+    description: Path of the OpenAPI file, relative to the caller's checkout
+    required: false
+    default: openapi.yaml
+  base:
+    description: >
+      Git ref to compare against. Empty means the latest tag shaped X.Y.Z (tags with a pre-release or dev
+      suffix are ignored).
+    required: false
+    default: ''
+  allow-breaking:
+    description: "'true' reports the breaking changes without failing the step"
+    required: false
+    default: 'false'
+  version:
+    description: oasdiff version to run
+    required: false
+    default: '1.46.0'
+  redocly-version:
+    description: "@redocly/cli version used to bundle the specs"
+    required: false
+    default: '2.97.0'
+
+runs:
+  using: composite
+  steps:
+    - name: Check breaking changes
+      run: python3 "${{ github.action_path }}"/openapi_breaking.py
+      shell: bash
+      env:
+        INPUTS_SPEC: ${{ inputs.spec }}
+        INPUTS_BASE: ${{ inputs.base }}
+        INPUTS_ALLOW_BREAKING: ${{ inputs.allow-breaking }}
+        INPUTS_VERSION: ${{ inputs.version }}
+        INPUTS_REDOCLY_VERSION: ${{ inputs.redocly-version }}
