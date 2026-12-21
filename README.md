@@ -116,7 +116,7 @@ jobs:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 ```
 
-The secret is optional on `app-distribution`, `app-dev-release`, `code-standardize`, `plugin-release`,
+The secret is optional on `app-distribution`, `app-dev-release`, `plugin-release`,
 `pr-release`, `publish-release` and `python-module-release`. Without it they fall back to the
 default token and behave as before, so existing callers keep working but hit the rulesets. The
 token is minted only in the jobs that write, with the narrowest permissions they need, and is
@@ -319,10 +319,6 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
     <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code>, <code>skip-ci</code> and <code>skip-installer-test</code> included) and secret, calls it. Alias kept until the next major.</td>
-  </tr>
-  <tr>
-    <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
-    <td>Sorts Python imports with isort, updates the graphify graph and commits the result. The commit has no <code>[skip ci]</code>: it may become a PR's head, which must get its required checks.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/dev-dependency-check.yml">dev-dependency-check</a></td>
@@ -1190,9 +1186,8 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 |---|---|---|
 | `app-dev-release` | `contents: write`, `actions: write` | `bump` (`patch`, `minor` or `major`) and the same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`), plus `ci`, `skip-ci` and the CI inputs ([below](#app-ci-before-the-build)). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
-| `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
-All three take the optional secret `actions-bot-private-key` (see [Writing as the Kings Actions
+Both take the optional secret `actions-bot-private-key` (see [Writing as the Kings Actions
 Bot](#writing-as-the-kings-actions-bot)). With it, `pr-release` opens the PR as the bot, so the PR's
 checks run and the repo setting **Allow GitHub Actions to create and approve pull requests** is not
 needed (and the caller grants `pull-requests: write` only for the fallback). Without it the workflow
