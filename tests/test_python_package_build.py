@@ -86,6 +86,20 @@ class PythonPackageBuildTests(unittest.TestCase):
             pkg.check_history(self.root)
         self.assertIn("before the first release", out.getvalue())
 
+    def test_only_unreachable_pre_release_tags_pass_with_warning(self):
+        self.pyproject('requires = ["hatch-vcs"]\n')
+        answers = [git_result(stdout="false\n"), git_result(returncode=128), git_result(stdout="1.0.0-dev.1\n1.0.0-dev.2\n")]
+        with mock.patch.object(pkg, "git", side_effect=answers), redirect_stdout(io.StringIO()) as out:
+            pkg.check_history(self.root)
+        self.assertIn("before the first release", out.getvalue())
+
+    def test_unreachable_release_tag_beside_pre_release_fails(self):
+        self.pyproject('requires = ["hatch-vcs"]\n')
+        answers = [git_result(stdout="false\n"), git_result(returncode=128), git_result(stdout="1.0.0-dev.1\n1.0.0\n")]
+        with mock.patch.object(pkg, "git", side_effect=answers), \
+                redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            pkg.check_history(self.root)
+
     def test_full_history_with_tags_passes(self):
         self.pyproject('requires = ["hatch-vcs"]\n')
         answers = [git_result(stdout="false\n"), git_result(stdout="1.0.0\n")]
