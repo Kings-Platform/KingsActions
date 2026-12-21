@@ -674,7 +674,7 @@ consumer, never directly in a production repo.
     <td>Lints an OpenAPI description with a pinned Redocly CLI and GitHub annotations, using the caller's own <code>redocly.yaml</code> when there is one.</td>
   </tr>
   <tr>
-    <td><a href="actions/openapi-breaking/action.yml">openapi-breaking</a></td>
+    <td><a href="actions/openapi-compatibility/action.yml">openapi-compatibility</a></td>
     <td>Fails on breaking changes of an OpenAPI description against the latest <code>X.Y.Z</code> release tag, with a checksum-verified oasdiff over specs bundled by a pinned Redocly CLI; skips with a notice when there is no tag or the spec is new.</td>
   </tr>
   <tr>

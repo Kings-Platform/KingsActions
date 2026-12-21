@@ -81,7 +81,7 @@ def summary(base: str, spec: str, allow_breaking: bool, report: str) -> str:
         status = "Breaking changes reported, not failing (allow-breaking)"
     else:
         status = "Breaking changes found"
-    lines = [f"### openapi-breaking: {status}", "", f"`{spec}` compared with `{base}`"]
+    lines = [f"### openapi-compatibility: {status}", "", f"`{spec}` compared with `{base}`"]
     if report.strip():
         lines += ["", "```", report.strip(), "```"]
     return "\n".join(lines) + "\n"
@@ -99,16 +99,16 @@ def main() -> int:
     allow_breaking = os.environ["INPUTS_ALLOW_BREAKING"].lower() == "true"
     base = resolve_base(os.environ["INPUTS_BASE"])
     if not base:
-        print("::notice title=openapi-breaking::No release tag to compare with, skipping")
+        print("::notice title=openapi-compatibility::No release tag to compare with, skipping")
         return 0
     if subprocess.run(["git", "cat-file", "-e", f"{base}:{spec}"], check=False, capture_output=True).returncode:
-        print(f"::notice title=openapi-breaking::{spec} does not exist at {base}, skipping")
+        print(f"::notice title=openapi-compatibility::{spec} does not exist at {base}, skipping")
         return 0
     if not Path(spec).is_file():
-        print(f"::error title=openapi-breaking::{spec} not found")
+        print(f"::error title=openapi-compatibility::{spec} not found")
         return 1
 
-    work = Path(tempfile.mkdtemp(prefix="openapi-breaking-", dir=os.environ.get("RUNNER_TEMP")))
+    work = Path(tempfile.mkdtemp(prefix="openapi-compatibility-", dir=os.environ.get("RUNNER_TEMP")))
     worktree = work / "base"
     subprocess.run(["git", "worktree", "add", "--detach", str(worktree), base], check=True)
     try:
@@ -121,7 +121,7 @@ def main() -> int:
         result = subprocess.run(breaking_command(oasdiff, base_bundle, revision_bundle, allow_breaking),
                                 check=False, capture_output=True, text=True)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
-        print(f"::error title=openapi-breaking::{error}")
+        print(f"::error title=openapi-compatibility::{error}")
         return 1
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], check=False)

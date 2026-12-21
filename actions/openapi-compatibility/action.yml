@@ -1,4 +1,4 @@
-name: openapi-breaking
+name: openapi-compatibility
 description: >
   Fails when an OpenAPI description has breaking changes against its latest release tag, using a pinned
   oasdiff (checksum-verified) over specs bundled with a pinned Redocly CLI, so $ref to other files works.
@@ -32,7 +32,7 @@ runs:
   using: composite
   steps:
     - name: Check breaking changes
-      run: python3 "${{ github.action_path }}"/openapi_breaking.py
+      run: python3 "${{ github.action_path }}"/openapi_compatibility.py
       shell: bash
       env:
         INPUTS_SPEC: ${{ inputs.spec }}
