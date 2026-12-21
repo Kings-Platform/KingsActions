@@ -27,7 +27,13 @@ def changed_paths(repository: str, number: str) -> list[str]:
     return out.split()
 
 
-def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str]) -> list[str]:
+def commit_authors(repository: str, number: str) -> list[str]:
+    """The GitHub login of every commit's author, paginated; "-" for a commit whose email maps to no account."""
+    out = gh("api", "--paginate", f"repos/{repository}/pulls/{number}/commits?per_page=100", "--jq", '.[] | (.author.login // "-")')
+    return out.split()
+
+
+def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str], authors: list[str] | None = None) -> list[str]:
     """Why the PR is not a CI-only change; empty when it is."""
     found = []
     if not paths:
@@ -35,6 +41,10 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
     author = pull["user"]["login"]
     if author not in allowed:
         found.append(f"o autor `{author}` não está entre os permitidos ({', '.join(f'`{a}`' for a in allowed)})")
+    # The opener alone is not enough: anyone with push access can add a commit to the bot's branch.
+    strangers = sorted({login for login in authors or [] if login not in allowed})
+    if strangers:
+        found.append(f"há commits de outros autores: {', '.join(f'`{s}`' for s in strangers)}")
     outside = sorted(path for path in paths if not path.startswith(tuple(prefixes)))
     if outside:
         shown = ", ".join(f"`{path}`" for path in outside[:5]) + (" e outros" if len(outside) > 5 else "")
@@ -44,7 +54,7 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
     return found
 
 
-def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str]) -> None:
+def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], tested: str = "") -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
     # Read before anything else: a PR whose base cannot be told apart from the default branch is never merged.
     base = (pull.get("base") or {}).get("ref")
@@ -58,13 +68,18 @@ def process(repository: str, number: str, method: str, allowed: list[str], prefi
         print(f"::notice title=ci-self-update::PR #{number} is a draft, it merges once it is ready")
         return
 
-    why = reasons(pull, changed_paths(repository, number), allowed, prefixes)
+    sha = pull["head"]["sha"]
+    # A push after the pipeline ran would otherwise be merged untested; its own run decides about it.
+    if not tested or sha != tested:
+        print(f"::notice title=ci-self-update::PR #{number} head `{sha}` is not the tested commit `{tested or '?'}`, left alone")
+        return
+
+    why = reasons(pull, changed_paths(repository, number), allowed, prefixes, commit_authors(repository, number))
     if why:
         print(f"::notice title=ci-self-update::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
-    sha = pull["head"]["sha"]
     # gh only applies the App's ruleset bypass with --admin (without it the merge is refused as "base branch policy prohibits");
-    # the head pin still refuses a push that landed meanwhile.
+    # pinning the tested commit refuses a push that landed after the checks above.
     gh("pr", "merge", number, f"--{method}", "--admin", "--match-head-commit", sha, "-R", repository)
     print(f"::notice title=ci-self-update::PR #{number} merged ({method})")
 
@@ -78,7 +93,7 @@ def main() -> None:
     if not number:
         raise SystemExit("::error title=ci-self-update::pr-number is required")
     allowed, prefixes = split(os.environ["ALLOWED_AUTHORS"]), split(os.environ["ALLOWED_PATHS"])
-    process(repository, number, method, allowed, prefixes)
+    process(repository, number, method, allowed, prefixes, os.environ.get("HEAD_SHA", "").strip())
 
 
 if __name__ == "__main__":
