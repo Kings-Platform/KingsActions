@@ -27,7 +27,7 @@ class PythonQualityTests(unittest.TestCase):
     def test_ruff_runs_only_with_lint_and_passes_format(self):
         ruff = self.step("Ruff")
         self.assertIn("inputs.lint", ruff["if"])
-        self.assertEqual(ruff["uses"], "Kings-Platform/KingsActions/actions/ruff@v2")
+        self.assertEqual(ruff["uses"], "Kings-Platform/KingsActions/actions/python-ruff-lint@v2")
         self.assertEqual(ruff["with"]["format"], "${{ inputs.format }}")
 
     def test_tests_skip_when_the_folder_is_empty_or_unset(self):

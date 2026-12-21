@@ -1,7 +1,7 @@
 name: python-ruff-imports
 description: >
   Sorts Python imports with a pinned Ruff (`ruff check --select I --fix`), using the caller's Ruff
-  config. The isort-fix counterpart for projects that use Ruff. Expects Python to be set up by the caller.
+  config. The python-isort-imports counterpart for projects that use Ruff. Expects Python to be set up by the caller.
 
 inputs:
   path:

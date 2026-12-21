@@ -622,7 +622,7 @@ consumer, never directly in a production repo.
     <td>Compresses a file or a folder into a <code>.zip</code> next to it (a folder keeps its own name as the top-level entry).</td>
   </tr>
   <tr>
-    <td><a href="actions/isort-fix/action.yml">isort-fix</a></td>
+    <td><a href="actions/python-isort-imports/action.yml">python-isort-imports</a> (alias <code>isort-fix</code>, deprecated)</td>
     <td>Sorts Python imports with isort and reports how many files changed.</td>
   </tr>
   <tr>
@@ -658,12 +658,12 @@ consumer, never directly in a production repo.
     <td>Deletes an Actions cache entry by key.</td>
   </tr>
   <tr>
-    <td><a href="actions/ruff/action.yml">ruff</a></td>
+    <td><a href="actions/python-ruff-lint/action.yml">python-ruff-lint</a> (alias <code>ruff</code>, deprecated)</td>
     <td>Installs a pinned Ruff and lints the caller's Python with annotations, using the caller's own Ruff config; optionally checks the formatting.</td>
   </tr>
   <tr>
     <td><a href="actions/python-ruff-imports/action.yml">python-ruff-imports</a></td>
-    <td>Sorts Python imports with a pinned Ruff (<code>ruff check --select I --fix</code>) and the caller's Ruff config; outputs <code>changed</code> and <code>count</code>, like <code>isort-fix</code>.</td>
+    <td>Sorts Python imports with a pinned Ruff (<code>ruff check --select I --fix</code>) and the caller's Ruff config; outputs <code>changed</code> and <code>count</code>, like <code>python-isort-imports</code>.</td>
   </tr>
   <tr>
     <td><a href="actions/python-ruff-format/action.yml">python-ruff-format</a></td>
