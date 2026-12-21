@@ -12,7 +12,7 @@ ci_self_update = load("ci-self-update/ci_self_update.py")
 
 ACTION = ACTIONS / "ci-self-update" / "action.yml"
 ENV = {"REPOSITORY": "o/r", "PR_NUMBER": "7", "MERGE_METHOD": "squash",
-       "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/"}
+       "ALLOWED_AUTHORS": "kings-agent[bot]", "ALLOWED_PATHS": ".github/", "HEAD_SHA": "abc"}
 
 
 def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False, base="main", default="main"):
@@ -23,11 +23,13 @@ def pull(author="kings-agent[bot]", title="[KTK-1][NONE] CI", draft=False, base=
 class Gh:
     """Stands in for `gh`: answers the reads and records every call."""
 
-    def __init__(self, pull_data, files):
-        self.pull_data, self.files, self.calls = pull_data, files, []
+    def __init__(self, pull_data, files, authors=("kings-agent[bot]",)):
+        self.pull_data, self.files, self.authors, self.calls = pull_data, files, list(authors), []
 
     def __call__(self, *args, check=True):
         self.calls.append(args)
+        if args[0] == "api" and args[1] == "--paginate" and "/commits" in args[2]:
+            return "\n".join(self.authors)
         if args[0] == "api" and args[1] == "--paginate":
             return "\n".join(self.files)
         if args[0] == "api" and len(args) == 2:
@@ -35,8 +37,8 @@ class Gh:
         return ""
 
 
-def run_main(pull_data, files, **env_extra):
-    gh = Gh(pull_data, files)
+def run_main(pull_data, files, authors=("kings-agent[bot]",), **env_extra):
+    gh = Gh(pull_data, files, authors)
     with mock.patch.dict(os.environ, {**ENV, **env_extra}), mock.patch.object(ci_self_update, "gh", gh), mock.patch("builtins.print"):
         ci_self_update.main()
     return gh
@@ -91,7 +93,7 @@ class MainTests(unittest.TestCase):
     def test_eligible_pr_merges_directly(self):
         gh = run_main(pull(), [".github/a.yml"])
         self.assertEqual(gh.calls[-1], ("pr", "merge", "7", "--squash", "--admin", "--match-head-commit", "abc", "-R", "o/r"))
-        self.assertEqual(len(gh.calls), 3)
+        self.assertEqual(len(gh.calls), 4)
         self.assertFalse(any("--auto" in call for call in gh.calls))
 
     def test_no_check_is_read(self):
@@ -124,7 +126,7 @@ class MainTests(unittest.TestCase):
                          (pull(title="[KTK-1][MINOR] x"), [".github/a.yml"])):
             with self.subTest(files=files):
                 gh = run_main(p, files)
-                self.assertEqual(len(gh.calls), 2)
+                self.assertEqual(len(gh.calls), 3)
 
     def test_pr_into_another_branch_is_skipped_without_reading_files(self):
         gh = run_main(pull(base="develop"), [".github/a.yml"])
@@ -137,7 +139,7 @@ class MainTests(unittest.TestCase):
 
     def test_empty_file_list_is_skipped(self):
         gh = run_main(pull(), [])
-        self.assertEqual(len(gh.calls), 2)
+        self.assertEqual(len(gh.calls), 3)
         self.assertFalse(any(call[:2] == ("pr", "merge") for call in gh.calls))
 
     def test_unknown_base_is_an_error_and_merges_nothing(self):
@@ -156,6 +158,39 @@ class MainTests(unittest.TestCase):
         self.assertIn("previous_filename", gh.calls[1][-1])
 
 
+class GateTests(unittest.TestCase):
+    def merged(self, gh):
+        return any(call[:2] == ("pr", "merge") for call in gh.calls)
+
+    def test_a_commit_by_someone_else_blocks_the_merge(self):
+        gh = run_main(pull(), [".github/a.yml"], authors=("kings-agent[bot]", "mallory"))
+        self.assertFalse(self.merged(gh))
+
+    def test_a_commit_with_no_account_blocks_the_merge(self):
+        self.assertFalse(self.merged(run_main(pull(), [".github/a.yml"], authors=("kings-agent[bot]", "-"))))
+
+    def test_strangers_are_named_in_the_reason(self):
+        found = ci_self_update.reasons(pull(), [".github/a.yml"], ["kings-agent[bot]"], [".github/"], ["kings-agent[bot]", "mallory"])
+        self.assertEqual(len(found), 1)
+        self.assertIn("mallory", found[0])
+
+    def test_commits_are_read_with_pagination(self):
+        gh = run_main(pull(), [".github/a.yml"])
+        self.assertTrue(any(call[1] == "--paginate" and "/commits" in call[2] for call in gh.calls))
+
+    def test_a_head_that_moved_past_the_tested_commit_is_left_alone(self):
+        gh = run_main(pull(), [".github/a.yml"], HEAD_SHA="older")
+        self.assertFalse(self.merged(gh))
+        self.assertEqual(len(gh.calls), 1)
+
+    def test_no_tested_commit_merges_nothing(self):
+        self.assertFalse(self.merged(run_main(pull(), [".github/a.yml"], HEAD_SHA="")))
+
+    def test_the_merge_pins_the_tested_commit(self):
+        gh = run_main(pull(), [".github/a.yml"])
+        self.assertEqual(gh.calls[-1][gh.calls[-1].index("--match-head-commit") + 1], "abc")
+
+
 class GhTests(unittest.TestCase):
     def test_failure_raises(self):
         done = subprocess.CompletedProcess(["gh"], 1, "", "boom")
@@ -172,7 +207,7 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(action["inputs"]["allowed-authors"]["required"])
         self.assertNotIn("default", action["inputs"]["allowed-authors"])
         self.assertNotIn("required-check", action["inputs"])
-        self.assertNotIn("head-sha", action["inputs"])
+        self.assertEqual(action["inputs"]["head-sha"]["default"], "${{ github.event.pull_request.head.sha }}")
 
     def test_no_organization_is_named(self):
         text = ACTION.read_text(encoding="utf-8") + (ACTIONS / "ci-self-update" / "ci_self_update.py").read_text(encoding="utf-8")
