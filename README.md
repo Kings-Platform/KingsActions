@@ -666,6 +666,14 @@ consumer, never directly in a production repo.
     <td>Installs a pinned Ruff and lints the caller's Python with annotations, using the caller's own Ruff config; optionally checks the formatting.</td>
   </tr>
   <tr>
+    <td><a href="actions/python-ruff-imports/action.yml">python-ruff-imports</a></td>
+    <td>Sorts Python imports with a pinned Ruff (<code>ruff check --select I --fix</code>) and the caller's Ruff config; outputs <code>changed</code> and <code>count</code>, like <code>isort-fix</code>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-ruff-format/action.yml">python-ruff-format</a></td>
+    <td>Formats Python files with a pinned Ruff (<code>ruff format</code>, the whole file, Black-compatible); outputs <code>changed</code> and <code>count</code> of the files it changed.</td>
+  </tr>
+  <tr>
     <td><a href="actions/openapi-lint/action.yml">openapi-lint</a></td>
     <td>Lints an OpenAPI description with a pinned Redocly CLI and GitHub annotations, using the caller's own <code>redocly.yaml</code> when there is one.</td>
   </tr>

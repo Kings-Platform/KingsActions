@@ -1,0 +1,34 @@
+name: python-ruff-imports
+description: >
+  Sorts Python imports with a pinned Ruff (`ruff check --select I --fix`), using the caller's Ruff
+  config. The isort-fix counterpart for projects that use Ruff. Expects Python to be set up by the caller.
+
+inputs:
+  path:
+    description: Path to fix
+    required: false
+    default: '.'
+  version:
+    description: Ruff version to install
+    required: false
+    default: '0.17.7'
+
+outputs:
+  changed:
+    description: "'true' when any file changed"
+    value: ${{ steps.run.outputs.changed }}
+  count:
+    description: Number of changed files
+    value: ${{ steps.run.outputs.count }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Sort imports
+      # One script for both Ruff fixes; it lives in the sibling python-ruff-format action.
+      run: python3 "${{ github.action_path }}"/../python-ruff-format/ruff_fix.py imports
+      shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_VERSION: ${{ inputs.version }}
