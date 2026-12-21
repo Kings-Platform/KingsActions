@@ -1,8 +1,7 @@
 name: ruff
 description: >
-  Lints the repo's Python with a pinned Ruff, with GitHub annotations; optionally checks the
-  formatting too. The rules are the caller's own (ruff.toml, .ruff.toml or [tool.ruff] in
-  pyproject.toml); without one, Ruff's defaults apply.
+  Deprecated alias of python-ruff-lint, kept so existing callers keep working; removed in the next major.
+  Same inputs and outputs.
 
 inputs:
   path:
@@ -22,7 +21,7 @@ runs:
   using: composite
   steps:
     - name: Run Ruff
-      run: python3 "${{ github.action_path }}"/ruff_run.py
+      run: python3 "${{ github.action_path }}"/../python-ruff-lint/ruff_run.py
       shell: bash
       env:
         INPUTS_PATH: ${{ inputs.path }}

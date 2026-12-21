@@ -3,7 +3,7 @@ import unittest.mock
 
 from loader import load
 
-ruff_run = load("ruff/ruff_run.py")
+ruff_run = load("python-ruff-lint/ruff_run.py")
 
 
 class CommandsTests(unittest.TestCase):
@@ -43,3 +43,13 @@ class MainTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AliasTests(unittest.TestCase):
+    def test_old_names_run_the_renamed_scripts(self):
+        from loader import ACTIONS
+        for old, new in (("ruff", "python-ruff-lint"), ("isort-fix", "python-isort-imports")):
+            with self.subTest(old=old):
+                alias = (ACTIONS / old / "action.yml").read_text(encoding="utf-8")
+                self.assertIn(f"Deprecated alias of {new}", alias)
+                self.assertIn(f"/../{new}/", alias)

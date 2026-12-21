@@ -37,7 +37,7 @@ jobs:
 
       - name: Ruff
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.lint }}
-        uses: Kings-Platform/KingsActions/actions/ruff@v2
+        uses: Kings-Platform/KingsActions/actions/python-ruff-lint@v2
         with:
           format: ${{ inputs.format }}
 
