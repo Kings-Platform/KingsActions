@@ -24,3 +24,22 @@ jobs:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/pipeline.yml
+
+  # Beside the pipeline and never a required check: a drawing that fails must not hold a merge.
+  flow:
+    name: Workflow flow
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned to a commit until Actions Atlas has a release.
+      - name: Comment the changed workflows
+        uses: Kings-Products/actions-atlas/actions/flow-comment@78047a74f41d59b8cff02e327b0309528610c275
