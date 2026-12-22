@@ -123,6 +123,9 @@ token is minted only in the jobs that write, with the narrowest permissions they
 revoked when the job ends. This repo's own `main.yml` uses `secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY`
 directly.
 
+`plugin-pipeline`, `scripts-pipeline` and `self-update` take the same optional secret only to merge a
+CI-only PR: without it they merge nothing.
+
 ## Versioning
 
 Trunk-based: PRs go straight to `main`. Every version has two tags, like `actions/checkout`:
@@ -354,7 +357,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
@@ -398,7 +401,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/self-update.yml">self-update</a></td>
+    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/site-build.yml">site-build</a></td>
@@ -902,12 +909,31 @@ last job of the PR pipeline, after the job that is the required check: the run i
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
 it). A PR that does not qualify is left alone, silently.
 
+`plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
+`actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
+[`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
+PRs of the Kings Agent:
+
 ```yaml
 # last job of the PR pipeline
   self-update:
     name: Self-update
     needs: [result]   # the job that is the required check
-    if: ${{ success() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+With another bot or other authors, use the action:
+
+```yaml
+# last job of the PR pipeline
+  self-update:
+    name: Self-update
+    needs: [result]   # the job that is the required check
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -2374,7 +2400,7 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 
 ```text
 Verify  ->  Tests (ubuntu-latest) \
-            Tests (macos-latest)   >->  Result
+            Tests (macos-latest)   >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
@@ -2382,6 +2408,7 @@ Verify  ->  Tests (ubuntu-latest) \
 | `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 **The one required check is `<caller job id> / Result`.** Inside a called workflow every check is
 named `<job id of the caller> / <job name>` (this repo's own `main.yml` shows `ci / python`), so with
@@ -2400,7 +2427,7 @@ What stays outside the graph:
   (`pr-title-check` input `live-title`), and a tiny workflow on `pull_request: edited` calls
   [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml): it finds the latest run of the PR
   workflow for the head commit, and **only when the title's validity differs** from what that run's
-  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`). A
+  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`, `Self-update`). A
   title that stays valid, or a body edit (no `changes.title` in the event), does nothing to `Verify` (a
   body edit can still flip the evidence, see [Example: evidence check](#example-evidence-check)); a run still
   in progress is waited for (`wait-seconds`, default 1200). It needs `actions: write` and
@@ -2489,6 +2516,7 @@ push where the title step is skipped). If the repo overrides the title `pattern`
 | `audit` | `true` | Turns the `Workflow audit` step off with `false` |
 | `audit-min-severity` / `audit-config` | `high` / `''` | The `zizmor` inputs `min-severity` and `config` |
 | secret `private-names` | none | `text-guard` names; skipped when unset |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from scripts-ci, pr-title and workflow-audit
 
@@ -2625,7 +2653,7 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 
 ```text
 Verify ─┬─>  Eval (plugins/a) \
-Python ─┘    Eval (plugins/b)  >->  Result
+Python ─┘    Eval (plugins/b)  >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
@@ -2634,6 +2662,7 @@ Python ─┘    Eval (plugins/b)  >->  Result
 | `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
 | `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 The eval spends the owner's Claude quota, so `Eval scope` ([`eval-scope`](actions/eval-scope/action.yml))
 lets it run only when **all** of these hold: input `eval` is `true`, the event is a `pull_request`,
@@ -2804,6 +2833,7 @@ the same values to the recheck.
 | `eval-max-cost-usd` / `eval-threshold` / `eval-case` / `eval-tag` / `eval-ablation` / `eval-runs` / `eval-model` / `eval-judge-model` | `2` / `''` / `''` / `''` / `none` / `1` / `''` / `''` | The [`plugin-eval`](.github/workflows/plugin-eval.yml) inputs `max-cost-usd`, `threshold`, `case`, `tag`, `ablation`, `runs`, `model` and `judge-model`; the cost ceiling is per plugin |
 | secret `private-names` | none | `plugin-lint` names; skipped when unset |
 | secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential: one of them, or both and [the variable chooses](#plan-or-api-credit) |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from plugin-ci, plugin-eval, pr-title and workflow-audit
 

@@ -1,0 +1,41 @@
+name: self-update
+
+# Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` and asks for
+# no release merges itself. Call it after the job that is the required check, in the same run. The merge
+# is made by the Kings Actions Bot. Any other pull request is left alone, silently.
+
+on:
+  workflow_call:
+    secrets:
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App, which merges; without it nothing is merged"
+        required: false
+
+permissions: {}
+
+jobs:
+  merge:
+    name: Merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      # A secret cannot be read in an `if`; the steps read this flag instead.
+      HAS_BOT: ${{ secrets.actions-bot-private-key != '' && vars.KINGS_ACTIONS_BOT_CLIENT_ID != '' }}
+    steps:
+      - id: bot
+        name: bot-token
+        if: ${{ env.HAS_BOT == 'true' }}
+        uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
+        with:
+          client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.actions-bot-private-key }}
+          pull-requests: write
+
+      - name: Merge the CI-only pull request
+        if: ${{ env.HAS_BOT == 'true' }}
+        uses: Kings-Platform/KingsActions/actions/ci-self-update@v2
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          allowed-authors: kings-agent[bot]
+          github-token: ${{ steps.bot.outputs.token }}

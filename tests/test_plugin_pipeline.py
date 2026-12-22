@@ -20,7 +20,7 @@ class PluginPipelineTests(unittest.TestCase):
         self.jobs = self.workflow["jobs"]
 
     def test_graph_is_verify_and_python_then_eval_then_result(self):
-        self.assertEqual(list(self.jobs), ["verify", "python", "eval", "result"])
+        self.assertEqual(list(self.jobs), ["verify", "python", "eval", "result", "self-update"])
         self.assertEqual(set(self.jobs["result"]["needs"]), {"verify", "python", "eval"})
 
     def test_job_names(self):
