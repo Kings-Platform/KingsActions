@@ -1,0 +1,33 @@
+name: python-ruff-format
+description: >
+  Formats Python files with a pinned Ruff (`ruff format`), using the caller's Ruff
+  config: the whole file, Black-compatible. Expects Python to be set up by the caller.
+
+inputs:
+  path:
+    description: Path to format
+    required: false
+    default: '.'
+  version:
+    description: Ruff version to install
+    required: false
+    default: '0.17.7'
+
+outputs:
+  changed:
+    description: "'true' when any file changed"
+    value: ${{ steps.run.outputs.changed }}
+  count:
+    description: Number of changed files
+    value: ${{ steps.run.outputs.count }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      name: Format
+      run: python3 "${{ github.action_path }}"/ruff_fix.py format
+      shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_VERSION: ${{ inputs.version }}

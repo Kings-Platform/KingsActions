@@ -116,12 +116,15 @@ jobs:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 ```
 
-The secret is optional on `app-distribution`, `app-dev-release`, `code-standardize`, `plugin-release`,
+The secret is optional on `app-distribution`, `app-dev-release`, `plugin-release`,
 `pr-release`, `publish-release` and `python-module-release`. Without it they fall back to the
 default token and behave as before, so existing callers keep working but hit the rulesets. The
 token is minted only in the jobs that write, with the narrowest permissions they need, and is
 revoked when the job ends. This repo's own `main.yml` uses `secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY`
 directly.
+
+`plugin-pipeline`, `scripts-pipeline` and `self-update` take the same optional secret only to merge a
+CI-only PR: without it they merge nothing.
 
 ## Versioning
 
@@ -284,6 +287,10 @@ zizmor --offline --config actions/zizmor/zizmor.yml --min-severity low .
 A finding that cannot be fixed gets an inline `# zizmor: ignore[<rule>]` with the reason in the
 line above.
 
+CodeQL runs through GitHub's default setup, with no workflow file. What it leaves out is in
+[`.github/codeql-config.yml`](.github/codeql-config.yml): GitHub reads it because the repository's
+custom property `github-codeql-config-file` has the value `./.github/codeql-config.yml`.
+
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
 
@@ -305,6 +312,10 @@ consumer, never directly in a production repo.
     <th>Description</th>
   </tr>
   <tr>
+    <td><a href=".github/workflows/actions-flow-diff.yml">actions-flow-diff</a></td>
+    <td>Draws the workflows a PR changes as flowcharts with <a href="https://github.com/Kings-Products/actions-atlas">Actions Atlas</a>, with what was added, changed or removed, and keeps them in one comment of the PR. Never a required check. See <a href="#example-actions-flow-diff">Actions flow diff</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
     <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead, after testing the real installer: it is installed, started, updated over the previous release and uninstalled, and a failing test never publishes; there is no way to skip it. See <a href="#example-windows-installer-and-signed-manifest">the example</a> and <a href="#installer-test">Installer test</a>. With <code>ci: true</code> it runs the <code>pyqt-app-ci</code> checks before the build, in the same job and only when the version changed, and a failing CI never builds or publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
@@ -319,10 +330,6 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href=".github/workflows/app-snapshot.yml">app-snapshot</a></td>
     <td>Old name of <code>app-dev-release</code>: same inputs (<code>ci</code>, <code>skip-ci</code> and <code>skip-installer-test</code> included) and secret, calls it. Alias kept until the next major.</td>
-  </tr>
-  <tr>
-    <td><a href=".github/workflows/code-standardize.yml">code-standardize</a></td>
-    <td>Sorts Python imports with isort, updates the graphify graph and commits the result.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/dev-dependency-check.yml">dev-dependency-check</a></td>
@@ -354,7 +361,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, Python tests, workflow audit, eval scope), then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
+    <td>The Python checks of any repo type as one job: <code>ruff</code> lint (and optionally format) with the repo's own Ruff config, then the <code>unittest</code> folder when it holds <code>.py</code> files. Lint is opt-in. Called by <code>plugin-pipeline</code>; another language gets its own <code>&lt;lang&gt;-quality</code>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/pr-title.yml">pr-title</a></td>
@@ -394,7 +405,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/self-update.yml">self-update</a></td>
+    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> (or only its <code>workflows/</code>, with <code>workflows-only</code>) and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/site-build.yml">site-build</a></td>
@@ -495,7 +510,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/ci-self-update/action.yml">ci-self-update</a></td>
-    <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, starts with one of <code>allowed-paths</code>, the author is in <code>allowed-authors</code>, it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
+    <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, is one of <code>allowed-paths</code> or inside one, the author of the PR and of every commit in it is in <code>allowed-authors</code>, its head is still the commit the pipeline tested (<code>head-sha</code>, the event's head by default), it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/gitflow-sync-open/action.yml">gitflow-sync-open</a></td>
@@ -555,7 +570,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
-    <td>Creates or reuses a release, fills its notes and uploads optional assets (one path per line). Output <code>created</code>: <code>'true'</code> when this run created the release, <code>'false'</code> when it already existed. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
+    <td>Creates or reuses a release, fills its notes (with an optional <code>footer</code>) and uploads optional assets (one path per line). Output <code>created</code>: <code>'true'</code> when this run created the release, <code>'false'</code> when it already existed. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
@@ -626,7 +641,7 @@ consumer, never directly in a production repo.
     <td>Compresses a file or a folder into a <code>.zip</code> next to it (a folder keeps its own name as the top-level entry).</td>
   </tr>
   <tr>
-    <td><a href="actions/isort-fix/action.yml">isort-fix</a></td>
+    <td><a href="actions/python-isort-imports/action.yml">python-isort-imports</a> (alias <code>isort-fix</code>, deprecated)</td>
     <td>Sorts Python imports with isort and reports how many files changed.</td>
   </tr>
   <tr>
@@ -660,6 +675,26 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/git/actions-cache-clear/action.yml">git/actions-cache-clear</a></td>
     <td>Deletes an Actions cache entry by key.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-ruff-lint/action.yml">python-ruff-lint</a> (alias <code>ruff</code>, deprecated)</td>
+    <td>Installs a pinned Ruff and lints the caller's Python with annotations, using the caller's own Ruff config; optionally checks the formatting.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-ruff-imports/action.yml">python-ruff-imports</a></td>
+    <td>Sorts Python imports with a pinned Ruff (<code>ruff check --select I --fix</code>) and the caller's Ruff config; outputs <code>changed</code> and <code>count</code>, like <code>python-isort-imports</code>.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/python-ruff-format/action.yml">python-ruff-format</a></td>
+    <td>Formats Python files with a pinned Ruff (<code>ruff format</code>, the whole file, Black-compatible); outputs <code>changed</code> and <code>count</code> of the files it changed.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/openapi-lint/action.yml">openapi-lint</a></td>
+    <td>Lints an OpenAPI description with a pinned Redocly CLI and GitHub annotations, using the caller's own <code>redocly.yaml</code> when there is one.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/openapi-compatibility/action.yml">openapi-compatibility</a></td>
+    <td>Fails on breaking changes of an OpenAPI description against the latest <code>X.Y.Z</code> release tag, with a checksum-verified oasdiff over specs bundled by a pinned Redocly CLI; skips with a notice when there is no tag or the spec is new.</td>
   </tr>
   <tr>
     <td><a href="actions/zizmor/action.yml">zizmor</a></td>
@@ -815,6 +850,34 @@ jobs:
 | `path` | `.` | Path to audit |
 | `version` | `1.33.1` | zizmor version to install |
 
+### Example: actions flow diff
+
+`actions-flow-diff` compares the PR with its base branch and draws every workflow that changed as a
+Mermaid flowchart, in one comment kept up to date on each push. A PR that changes no workflow gets no
+comment. The drawing comes from the YAML, through
+[Actions Atlas](https://github.com/Kings-Products/actions-atlas): no AI and no secret.
+
+It is a job of the PR workflow, beside the pipeline:
+
+```yaml
+# <consumer>/.github/workflows/pr.yml
+jobs:
+  actions-flow-diff:
+    if: ${{ github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Kings-Platform/KingsActions/.github/workflows/actions-flow-diff.yml@v2
+```
+
+Don't make it a required check, and don't put it in the `needs` of the job that is: a drawing that
+fails must not hold a merge. A change inside a composite action does not show, only the workflow files.
+
+> [!NOTE]
+> When another workflow calls this `pr.yml` (`workflow_call`), its calling job must grant
+> `pull-requests: write` too: GitHub checks the permissions of every nested job before any `if`, and
+> refuses to start the run.
+
 ### Example: re-run one job
 
 `job-rerun` makes an event the run could not see count without a new commit: it finds the latest
@@ -848,18 +911,39 @@ and a missing job with a notice, and fails only on an API error.
 
 ### Example: auto-merge for CI-only pull requests
 
-`ci-self-update` merges a pull request into the default branch that only touches `.github/` and is written by an allowed author, with no
+`ci-self-update` merges a pull request into the default branch that only touches `.github/` and whose PR and commits are all by an allowed author, with no
 label. The GitHub App merges it directly with `--admin` (`gh` applies the ruleset bypass only with it, and GitHub's own auto-merge never does). Run it as the
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
-it). A PR that does not qualify is left alone, silently.
+it). A PR that does not qualify is left alone, silently. A temporary failure of GitHub (a 5xx, a rate limit, a timeout, a
+base branch that another merge just moved) is tried again up to three times.
+
+`plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
+`actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
+[`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
+PRs of the Kings Agent. With `workflows-only: true` it accepts only
+`.github/workflows/`, for a repository that keeps code elsewhere in `.github/`:
 
 ```yaml
 # last job of the PR pipeline
   self-update:
     name: Self-update
     needs: [result]   # the job that is the required check
-    if: ${{ success() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+With another bot or other authors, use the action:
+
+```yaml
+# last job of the PR pipeline
+  self-update:
+    name: Self-update
+    needs: [result]   # the job that is the required check
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -1209,14 +1293,13 @@ Permissions propagate from the caller, so each caller grants what the workflow n
 |---|---|---|
 | `app-dev-release` | `contents: write`, `actions: write` | `bump` (`patch`, `minor` or `major`) and the same Nuitka inputs as `app-distribution` (`tag-prefix`, `build-args`, `plugins`, `console-mode`, `include-data-dir`, `include-package-data`, `extra-args`, `clear-cache`), plus `ci`, `skip-ci` and the CI inputs ([below](#app-ci-before-the-build)). Publishes a pre-release `X.Y.Z-dev.<run>` ([format](#pre-release-versions)) on the triggering commit |
 | `pr-release` | `contents: write`, `pull-requests: write` | `branch` and `bump` (required), `target` (`main`), `tag-prefix` (`''`), `badge-color` (`orange`) |
-| `code-standardize` | `contents: write` | `path` (`.`). Pushes a commit to the checked-out branch, so run it on a branch event, not on a detached merge ref |
 
-All three take the optional secret `actions-bot-private-key` (see [Writing as the Kings Actions
+Both take the optional secret `actions-bot-private-key` (see [Writing as the Kings Actions
 Bot](#writing-as-the-kings-actions-bot)). With it, `pr-release` opens the PR as the bot, so the PR's
 checks run and the repo setting **Allow GitHub Actions to create and approve pull requests** is not
 needed (and the caller grants `pull-requests: write` only for the fallback). Without it the workflow
 uses `GITHUB_TOKEN`: that setting must be on, and commits and PRs it creates do not trigger other
-workflows (a `[skip ci]` commit by `code-standardize` never does).
+workflows.
 
 ### Example: build and release a Windows app
 
@@ -1647,7 +1730,8 @@ implicit `success()`; none does here, and one that should run anyway needs `!can
 > repository follows.
 
 Every workflow that delivers on a push to `main` shows the same boxes, in this order:
-`ci` → `release` → `deploy`.
+`ci` → `release` → `deploy`. A repository with a static site has one more deploy box, `deploy / site`; each box
+is then named after where it takes the release, as in `deploy / tag` and `deploy / package`.
 
 | Box | What it does | Permissions |
 |---|---|---|
@@ -1661,7 +1745,7 @@ cancels a release in flight; where the group sits differs:
 
 | Workflow | Group | Level |
 |---|---|---|
-| `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
+| `main` (this repo) | `release` | Workflow: covers `ci`, `release`, `deploy / tag` and `deploy / site`; the last two set none |
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
 | `python-module-dev-release` | none: a manual run, and the run number keeps each pre-release unique | n/a |
@@ -1684,7 +1768,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 
 | Workflow | Graph |
 |---|---|
-| `main` (this repo) | `ci` ([`pipeline`](.github/workflows/pipeline.yml)) → `release` → `deploy` (`major-tag-move`) |
+| `main` (this repo) | `ci` ([`pipeline`](.github/workflows/pipeline.yml)) → `release` → `deploy / tag` (`major-tag-move`) → `deploy / site` (`site-publish`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
@@ -2361,7 +2445,7 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 
 ```text
 Verify  ->  Tests (ubuntu-latest) \
-            Tests (macos-latest)   >->  Result
+            Tests (macos-latest)   >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
@@ -2369,6 +2453,7 @@ Verify  ->  Tests (ubuntu-latest) \
 | `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 **The one required check is `<caller job id> / Result`.** Inside a called workflow every check is
 named `<job id of the caller> / <job name>` (this repo's own `main.yml` shows `ci / python`), so with
@@ -2387,7 +2472,7 @@ What stays outside the graph:
   (`pr-title-check` input `live-title`), and a tiny workflow on `pull_request: edited` calls
   [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml): it finds the latest run of the PR
   workflow for the head commit, and **only when the title's validity differs** from what that run's
-  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`). A
+  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`, `Self-update`). A
   title that stays valid, or a body edit (no `changes.title` in the event), does nothing to `Verify` (a
   body edit can still flip the evidence, see [Example: evidence check](#example-evidence-check)); a run still
   in progress is waited for (`wait-seconds`, default 1200). It needs `actions: write` and
@@ -2470,11 +2555,13 @@ push where the title step is skipped). If the repo overrides the title `pattern`
 | Input | Default | What it does |
 |---|---|---|
 | everything of [`scripts-ci`](#script-repositories) | same | Same names, defaults and meaning, except that `shell-lint` runs once in `Verify` on Linux |
+| `python-lint` / `python-format` | `false` / `false` | Ruff lint, and the `ruff format --check` too, in the `Python` job |
 | `pr-title` | `true` | Turns the `PR title` step on (pull_request events only) |
 | `pr-title-pattern` / `pr-title-none-keyword` / `pr-title-no-version-label` | `''` / `NONE` / `no-version` | The `pr-title-check` inputs of the same name |
 | `audit` | `true` | Turns the `Workflow audit` step off with `false` |
 | `audit-min-severity` / `audit-config` | `high` / `''` | The `zizmor` inputs `min-severity` and `config` |
 | secret `private-names` | none | `text-guard` names; skipped when unset |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from scripts-ci, pr-title and workflow-audit
 
@@ -2610,15 +2697,17 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 [script repositories](#one-workflow-per-pr), with the plugin checks and the eval):
 
 ```text
-Verify  ->  Eval (plugins/a) \
-            Eval (plugins/b)  >->  Result
+Verify ─┬─>  Eval (plugins/a) \
+Python ─┘    Eval (plugins/b)  >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Python tests` (when the `python-tests` folder has `.py` files), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
-| `Eval (<plugin>)` | Only after `Verify` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
+| `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 The eval spends the owner's Claude quota, so `Eval scope` ([`eval-scope`](actions/eval-scope/action.yml))
 lets it run only when **all** of these hold: input `eval` is `true`, the event is a `pull_request`,
@@ -2789,6 +2878,7 @@ the same values to the recheck.
 | `eval-max-cost-usd` / `eval-threshold` / `eval-case` / `eval-tag` / `eval-ablation` / `eval-runs` / `eval-model` / `eval-judge-model` | `2` / `''` / `''` / `''` / `none` / `1` / `''` / `''` | The [`plugin-eval`](.github/workflows/plugin-eval.yml) inputs `max-cost-usd`, `threshold`, `case`, `tag`, `ablation`, `runs`, `model` and `judge-model`; the cost ceiling is per plugin |
 | secret `private-names` | none | `plugin-lint` names; skipped when unset |
 | secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential: one of them, or both and [the variable chooses](#plan-or-api-credit) |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from plugin-ci, plugin-eval, pr-title and workflow-audit
 

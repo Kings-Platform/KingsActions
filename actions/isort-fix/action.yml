@@ -1,7 +1,7 @@
 name: isort-fix
 description: >
-  Sorts Python imports with isort. Expects Python to be set up beforehand (actions/setup-python)
-  by the caller.
+  Deprecated alias of python-isort-imports, kept so existing callers keep working; removed in the next major.
+  Same inputs and outputs.
 
 inputs:
   path:
@@ -26,7 +26,7 @@ runs:
 
     - id: run
       name: Run isort
-      run: python3 "${{ github.action_path }}"/run_isort.py "$INPUTS_PATH"
+      run: python3 "${{ github.action_path }}"/../python-isort-imports/run_isort.py "$INPUTS_PATH"
       shell: bash
       env:
         INPUTS_PATH: ${{ inputs.path }}

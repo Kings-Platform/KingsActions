@@ -131,6 +131,12 @@ flowchart LR
 | `wiki-sync` | Runs after the merge, to publish the wiki branch of the PR |
 | Manual ones (eval by hand, release PR) | Started by a person |
 
+One job stays inside the PR's workflow but outside `Result`: [`actions-flow-diff`](actions-flow-diff.yml), which
+comments the drawing of the workflows the PR changes. It informs the review and never holds a merge.
+
+One job runs after `Result`: [`self-update`](self-update.yml), which merges a PR of the Kings Agent that only
+touches `.github/` (or only `.github/workflows/`, with `workflows-only`) and asks for no release. It is optional and never a required check.
+
 ## Who follows it
 
 | Repository type | Pre-merge | `develop` / epic | `main` | Dev version |
@@ -138,5 +144,5 @@ flowchart LR
 | Scripts | [`scripts-pipeline`](scripts-pipeline.yml) | — | The same pipeline, then release | — |
 | Plugins | [`plugin-pipeline`](plugin-pipeline.yml) | — | The same pipeline, then [`plugin-release`](plugin-release.yml) | — |
 | This repository, workers | Their own `pr.yml`, which calls a `pipeline.yml` with the same jobs | — | The same `pipeline.yml`, then release and deploy | — |
-| Python modules | Their organization's pipeline, built from these actions | [`code-standardize`](code-standardize.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), `skip-ci` |
-| App | Their organization's pipeline, built from these actions, plus [`installer-check`](installer-check.yml) on the release PR | [`code-standardize`](code-standardize.yml) | [`app-distribution`](app-distribution.yml) with `ci: true`, which can't be skipped, and the installer test | [`app-dev-release`](app-dev-release.yml) with `ci: true`, `skip-ci`, `skip-installer-test` |
+| Python modules | Their organization's pipeline, built from these actions | Their organization's own, from [`python-isort-imports`](../../actions/python-isort-imports/action.yml) or [`python-ruff-imports`](../../actions/python-ruff-imports/action.yml) and [`graphify-update`](../../actions/graphify-update/action.yml) | [`python-module-release`](python-module-release.yml) | [`python-module-dev-release`](python-module-dev-release.yml), `skip-ci` |
+| App | Their organization's pipeline, built from these actions, plus [`installer-check`](installer-check.yml) on the release PR | Their organization's own, from [`python-isort-imports`](../../actions/python-isort-imports/action.yml) or [`python-ruff-imports`](../../actions/python-ruff-imports/action.yml) and [`graphify-update`](../../actions/graphify-update/action.yml) | [`app-distribution`](app-distribution.yml) with `ci: true`, which can't be skipped, and the installer test | [`app-dev-release`](app-dev-release.yml) with `ci: true`, `skip-ci`, `skip-installer-test` |

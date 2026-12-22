@@ -1,0 +1,30 @@
+name: python-ruff-lint
+description: >
+  Lints the repo's Python with a pinned Ruff, with GitHub annotations; optionally checks the
+  formatting too. The rules are the caller's own (ruff.toml, .ruff.toml or [tool.ruff] in
+  pyproject.toml); without one, Ruff's defaults apply.
+
+inputs:
+  path:
+    description: Path to lint, relative to the caller's checkout
+    required: false
+    default: '.'
+  format:
+    description: Also fail when `ruff format --check` would reformat a file
+    required: false
+    default: 'false'
+  version:
+    description: Ruff version to install
+    required: false
+    default: '0.17.7'
+
+runs:
+  using: composite
+  steps:
+    - name: Run Ruff
+      run: python3 "${{ github.action_path }}"/ruff_run.py
+      shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_FORMAT: ${{ inputs.format }}
+        INPUTS_VERSION: ${{ inputs.version }}

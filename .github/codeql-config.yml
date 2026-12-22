@@ -1,0 +1,6 @@
+# Read by the CodeQL default setup, through the `github-codeql-config-file` property of this repository.
+name: CodeQL
+
+# Fake servers and sample data of the tests raise false alarms.
+paths-ignore:
+  - "tests/**"

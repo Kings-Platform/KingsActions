@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 MARKER = "<!-- ui-snapshot -->"
@@ -24,6 +25,8 @@ ACCEPT_ROLES = ("admin", "maintain", "write")
 PROTECTED_BRANCHES = ("main", "develop", "epic/*")
 ACCEPT_LABEL = "snapshots:accept"
 ALL_LABEL = "snapshots:all"
+# Fixed offset, not zoneinfo: Windows runners have no time zone database. Brazil has had no DST since 2019.
+ROUND_TIMEZONE = timezone(timedelta(hours=-3))
 BOT_IDENTITY = ("kings-actions-bot[bot]", "368077650+kings-actions-bot[bot]@users.noreply.github.com")
 
 
@@ -122,9 +125,19 @@ def _story_table(stories: list[dict], urls: dict, headers: str) -> list[str]:
     return lines
 
 
-def render_changes(groups: dict, urls: dict, run_url: str) -> str:
+def render_round(sha: str, commit_url: str, when: datetime) -> str:
+    """The comment is edited in place on every push and GitHub shows only its creation date: this line says
+    which commit and which run the images come from."""
+    return f"Rodada de [`{sha[:7]}`]({commit_url}), {when.astimezone(ROUND_TIMEZONE):%d/%m %H:%M}" if sha else ""
+
+
+def _header(title: str, round_line: str) -> list[str]:
+    return [MARKER, title, ""] + ([round_line, ""] if round_line else [])
+
+
+def render_changes(groups: dict, urls: dict, run_url: str, round_line: str = "") -> str:
     changed = groups["changed"] + groups["error"]
-    lines = [MARKER, "## UI snapshots: alterações encontradas", ""]
+    lines = _header("## UI snapshots: alterações encontradas", round_line)
     lines += [f"### Alteradas ({len(changed)})", ""] + _story_table(changed, urls, "Antes | Depois | Diff")
     if groups["new"]:
         lines += [f"### Novas ({len(groups['new'])})", ""] + _story_table(groups["new"], urls, "- | Depois | -")
@@ -133,8 +146,8 @@ def render_changes(groups: dict, urls: dict, run_url: str) -> str:
     return "\n".join(lines)
 
 
-def render_new(groups: dict, urls: dict, run_url: str) -> str:
-    lines = [MARKER, f"## UI snapshots: Novos ({len(groups['new'])})", "",
+def render_new(groups: dict, urls: dict, run_url: str, round_line: str = "") -> str:
+    lines = _header(f"## UI snapshots: Novos ({len(groups['new'])})", round_line) + [
              "As imagens de referência abaixo foram geradas e commitadas automaticamente pelo bot.", ""]
     lines += _story_table(groups["new"], urls, "- | Depois | -")
     return "\n".join(lines + [f"[Execução]({run_url})"])
@@ -146,8 +159,8 @@ def render_accepted(ids: list[str], sha: str, changed: bool = True) -> str:
     return "\n".join([MARKER, "## UI snapshots", "", where, "", shown])
 
 
-def render_clean() -> str:
-    return "\n".join([MARKER, "## UI snapshots", "", "✅ Sem diferenças."])
+def render_clean(round_line: str = "") -> str:
+    return "\n".join(_header("## UI snapshots", round_line) + ["✅ Sem diferenças."])
 
 
 def render_summary(groups: dict, state: str) -> str:
@@ -197,8 +210,9 @@ def decide(*, event_name: str, permission: str, label: str = "", sticky_body: st
 # ---------------------------------------------------------------- GitHub
 
 def gh(*args: str, body: dict | None = None):
+    # utf-8 explicitly: on Windows text mode decodes as cp1252 and the accented checkbox text stops matching.
     result = subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []), check=True,
-                            capture_output=True, text=True, input=json.dumps(body) if body is not None else None)
+                            capture_output=True, text=True, encoding="utf-8", input=json.dumps(body) if body is not None else None)
     return json.loads(result.stdout) if result.stdout.strip() else {}
 
 
@@ -340,22 +354,34 @@ def mode_pending() -> int:
     return 1
 
 
+def current_round(repo: str) -> str:
+    """The PR head commit this run tested (pull_request.head.sha, not the merge commit GITHUB_SHA points to)."""
+    event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+    event = json.loads(Path(event_path).read_text(encoding="utf-8")) if event_path and Path(event_path).is_file() else {}
+    sha = ((event.get("pull_request") or {}).get("head") or {}).get("sha", "")
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    return render_round(sha, f"{server}/{repo}/commit/{sha}", datetime.now(ROUND_TIMEZONE))
+
+
 def mode_publish() -> int:
     """Publishes the images and updates the sticky comment (and label) for the current outcome."""
     repo, number, token = os.environ["GITHUB_REPOSITORY"], os.environ["PR_NUMBER"], os.environ["GH_TOKEN"]
     groups = classify(_load_or_explain())
     state = outcome(groups)
+    round_line = current_round(repo)
     if state == "same":
-        sticky = find_sticky(repo, number)
-        if sticky and has_pending_checkbox(sticky["body"]):
-            gh("-X", "PATCH", f"repos/{repo}/issues/comments/{sticky['id']}", body={"body": render_clean()})
+        # Any earlier comment is rewritten with this round, so a passing push never leaves an older round (or an
+        # accept request for images that no longer differ) on the PR. Same text → no edit.
+        sticky, clean = find_sticky(repo, number), render_clean(round_line)
+        if sticky and sticky["body"].strip() != clean:
+            gh("-X", "PATCH", f"repos/{repo}/issues/comments/{sticky['id']}", body={"body": clean})
         return 0
     shown = groups["changed"] + groups["error"] + groups["new"]
     urls = publish_images(repo, token, number, os.environ["GITHUB_RUN_ID"], shown)
     if state == "changed":
-        upsert_comment(repo, number, render_changes(groups, urls, run_url()))
+        upsert_comment(repo, number, render_changes(groups, urls, run_url(), round_line))
     else:
-        upsert_comment(repo, number, render_new(groups, urls, run_url()))
+        upsert_comment(repo, number, render_new(groups, urls, run_url(), round_line))
         if os.environ.get("NEW_LABEL"):
             add_label(repo, number, os.environ["NEW_LABEL"])
     return 0

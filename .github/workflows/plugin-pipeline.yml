@@ -1,7 +1,8 @@
 name: plugin-pipeline
 
-# One graph for a Claude Code plugin repository: Verify (title, validate, lint, tests, workflow audit,
-# eval scope) -> Eval (a matrix over plugins, spends the owner's Claude quota) -> Result.
+# One graph for a Claude Code plugin repository: Verify (title, validate, lint, workflow audit, eval
+# scope) and Python (python-quality: Ruff, unit tests) in parallel -> Eval (a matrix over plugins,
+# spends the owner's Claude quota) -> Result.
 # Result is the one job to require: it is green only when every job before it succeeded; Eval may be
 # skipped (draft, nothing changed under eval-paths, eval off), never because Verify failed.
 
@@ -16,6 +17,14 @@ on:
         description: "Folder of Python unittest tests, run when it exists"
         type: string
         default: 'tests'
+      python-lint:
+        description: "Lint the Python with Ruff (python-quality), using the repo's own Ruff config"
+        type: boolean
+        default: false
+      python-format:
+        description: "With python-lint, also fail on files `ruff format` would change"
+        type: boolean
+        default: false
       pr-title:
         description: "Check the PR title (pull_request events only)"
         type: boolean
@@ -96,6 +105,9 @@ on:
       claude-code-oauth-token:
         description: "Claude Code OAuth token for the eval (this or anthropic-api-key)"
         required: false
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App: turns the Self-update job on, which merges a CI-only PR of the Kings Agent"
+        required: false
 
 concurrency:
   group: plugin-pipeline-${{ github.workflow }}-${{ github.ref }}
@@ -157,12 +169,6 @@ jobs:
         with:
           private-names: ${{ secrets.private-names }}
 
-      - name: Python tests
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && hashFiles(format('{0}/**/*.py', inputs.python-tests)) != '' }}
-        run: python3 -m unittest discover -s "$TESTS_DIR"
-        env:
-          TESTS_DIR: ${{ inputs.python-tests }}
-
       - name: Workflow audit
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.audit }}
         uses: Kings-Platform/KingsActions/actions/zizmor@v2
@@ -179,10 +185,20 @@ jobs:
         with:
           paths: ${{ inputs.eval-paths }}
 
+  python:
+    name: Python
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/python-quality.yml@v2
+    with:
+      tests: ${{ inputs.python-tests }}
+      lint: ${{ inputs.python-lint }}
+      format: ${{ inputs.python-format }}
+
   eval:
     name: Eval (${{ matrix.plugin }})
-    # Only after a green Verify, so a broken PR never spends quota; the scope output is empty when eval is off or on a push.
-    needs: verify
+    # Only after a green Verify and Python, so a broken PR never spends quota; the scope output is empty when eval is off or on a push.
+    needs: [verify, python]
     if: ${{ needs.verify.outputs.eval == 'true' }}
     permissions:
       contents: read
@@ -207,7 +223,7 @@ jobs:
 
   result:
     name: Result
-    needs: [verify, eval]
+    needs: [verify, python, eval]
     # always(): a failed or skipped job upstream must still produce this check, and it must be red.
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -220,3 +236,14 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: eval
+
+  # Last job, never a required check: a PR of the Kings Agent that only touches `.github/` merges itself.
+  self-update:
+    name: Self-update
+    needs: [result]
+    # !cancelled(): without a status function, a skipped Eval would skip this job too.
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.actions-bot-private-key }}

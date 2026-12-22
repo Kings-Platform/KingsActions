@@ -38,6 +38,10 @@ inputs:
     description: Release notes (empty = body of the merged PR of the commit, if any)
     required: false
     default: ''
+  footer:
+    description: Markdown added after the notes this run writes, a link to the documentation for instance
+    required: false
+    default: ''
 
 outputs:
   created:
@@ -60,3 +64,4 @@ runs:
         RELEASE_PRERELEASE: ${{ inputs.prerelease }}
         RELEASE_TARGET: ${{ inputs.target }}
         RELEASE_NOTES: ${{ inputs.notes }}
+        RELEASE_FOOTER: ${{ inputs.footer }}

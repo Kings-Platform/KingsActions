@@ -1,0 +1,12 @@
+# Read by Actions Atlas, which builds the reference site: what enters and leaves a run through
+# this repository's own actions.
+handoffs:
+  - action: git/release-publish
+    input: asset-path
+    role: exit
+    kind: release-asset
+    name: release assets (zip and manifest)
+  - action: installer-previous
+    role: entry
+    kind: release-asset
+    name: installer of the latest published release

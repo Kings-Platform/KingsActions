@@ -31,10 +31,11 @@ def check_history(root: Path) -> None:
         fail("the checkout is shallow, but the build backend reads the version from git. "
              "Use actions/checkout with fetch-depth: 0 so the history and tags are present")
     if git("describe", "--tags", "--abbrev=0").returncode != 0:
-        # A repository with no tag at all has not had its first release yet: a check build gets the
+        # A repository with no release tag has not had its first release yet: a check build gets the
         # 0.1.dev fallback, which is expected. The release build tags first, so it never lands here.
-        if not git("tag", "--list").stdout.strip():
-            print("::warning title=python-package-build::no git tag yet (before the first release); "
+        # Pre-release tags (1.0.0-dev.1) do not count: they sit on branches that a squash leaves behind.
+        if not any("-" not in tag for tag in git("tag", "--list").stdout.split()):
+            print("::warning title=python-package-build::no release tag yet (before the first release); "
                   "the build uses the backend's development version")
             return
         fail("no git tag is reachable from this commit, so the version would be a 0.1.dev fallback. "

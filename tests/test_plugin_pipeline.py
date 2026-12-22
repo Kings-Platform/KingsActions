@@ -19,10 +19,9 @@ class PluginPipelineTests(unittest.TestCase):
         self.workflow = load("plugin-pipeline")
         self.jobs = self.workflow["jobs"]
 
-    def test_graph_is_verify_then_eval_then_result(self):
-        self.assertEqual(list(self.jobs), ["verify", "eval", "result"])
-        self.assertEqual(self.jobs["eval"]["needs"], "verify")
-        self.assertEqual(set(self.jobs["result"]["needs"]), {"verify", "eval"})
+    def test_graph_is_verify_and_python_then_eval_then_result(self):
+        self.assertEqual(list(self.jobs), ["verify", "python", "eval", "result", "self-update"])
+        self.assertEqual(set(self.jobs["result"]["needs"]), {"verify", "python", "eval"})
 
     def test_job_names(self):
         self.assertEqual(self.jobs["verify"]["name"], "Verify")
@@ -32,7 +31,7 @@ class PluginPipelineTests(unittest.TestCase):
     def test_verify_steps_in_order(self):
         names = [s["name"] for s in self.jobs["verify"]["steps"]]
         self.assertEqual(names, ["Checkout", "PR title", "Setup Node", "Install Claude Code", "Validate plugins",
-                                 "Lint plugins", "Python tests", "Workflow audit", "Eval scope"])
+                                 "Lint plugins", "Workflow audit", "Eval scope"])
 
     def test_every_step_after_checkout_survives_an_earlier_failure(self):
         steps = self.jobs["verify"]["steps"]
@@ -76,6 +75,19 @@ class PluginPipelineTests(unittest.TestCase):
         for name in passed - {"plugin"}:
             self.assertIn(f"eval-{name}", inputs("plugin-pipeline"))
 
+    def test_python_checks_are_a_python_quality_job_in_parallel_with_verify(self):
+        job = self.jobs["python"]
+        self.assertEqual(job["uses"], "Kings-Platform/KingsActions/.github/workflows/python-quality.yml@v2")
+        self.assertNotIn("needs", job)
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertEqual(job["with"], {"tests": "${{ inputs.python-tests }}", "lint": "${{ inputs.python-lint }}",
+                                       "format": "${{ inputs.python-format }}"})
+        self.assertFalse(inputs("plugin-pipeline")["python-lint"]["default"])
+        self.assertFalse(inputs("plugin-pipeline")["python-format"]["default"])
+
+    def test_eval_waits_for_python_too_so_a_broken_pr_spends_no_quota(self):
+        self.assertEqual(self.jobs["eval"]["needs"], ["verify", "python"])
+
     def test_eval_is_off_by_default_because_it_spends_quota(self):
         self.assertFalse(inputs("plugin-pipeline")["eval"]["default"])
         self.assertEqual(inputs("plugin-pipeline")["plugins"]["default"], '["."]')
@@ -95,6 +107,7 @@ class PluginPipelineTests(unittest.TestCase):
         self.assertEqual(self.workflow["permissions"], {})
         self.assertEqual(self.jobs["verify"]["permissions"], {"contents": "read", "pull-requests": "read"})
         self.assertEqual(self.jobs["eval"]["permissions"], {"contents": "read"})
+        self.assertEqual(self.jobs["python"]["permissions"], {"contents": "read"})
         self.assertEqual(self.jobs["result"]["permissions"], {})
 
     def test_never_asks_for_write_access(self):

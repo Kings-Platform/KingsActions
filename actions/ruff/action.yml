@@ -1,0 +1,29 @@
+name: ruff
+description: >
+  Deprecated alias of python-ruff-lint, kept so existing callers keep working; removed in the next major.
+  Same inputs and outputs.
+
+inputs:
+  path:
+    description: Path to lint, relative to the caller's checkout
+    required: false
+    default: '.'
+  format:
+    description: Also fail when `ruff format --check` would reformat a file
+    required: false
+    default: 'false'
+  version:
+    description: Ruff version to install
+    required: false
+    default: '0.17.7'
+
+runs:
+  using: composite
+  steps:
+    - name: Run Ruff
+      run: python3 "${{ github.action_path }}"/../python-ruff-lint/ruff_run.py
+      shell: bash
+      env:
+        INPUTS_PATH: ${{ inputs.path }}
+        INPUTS_FORMAT: ${{ inputs.format }}
+        INPUTS_VERSION: ${{ inputs.version }}

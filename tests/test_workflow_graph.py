@@ -17,11 +17,14 @@ def triggers(workflow):
 
 
 class DeliveryGraphTests(unittest.TestCase):
-    """Every delivery workflow shows the same boxes in order: ci, release, deploy."""
+    """Every delivery workflow shows the same boxes in order: ci, release, deploy.
+
+    A static site is one more deploy box, after the others.
+    """
 
     def test_job_names_and_order(self):
         expected = {
-            "main": ["ci", "release", "deploy"],
+            "main": ["ci", "release", "deploy", "site"],
             "plugin-release": ["ci", "release", "deploy"],
             "python-module-release": ["ci", "release"],
             "python-module-dev-release": ["ci", "dev-release"],
@@ -38,6 +41,16 @@ class DeliveryGraphTests(unittest.TestCase):
                 if "deploy" in jobs:
                     self.assertEqual(jobs["deploy"]["needs"], "release")
                     self.assertIn("needs.release.outputs.released == 'true'", jobs["deploy"]["if"])
+
+    def test_the_site_waits_for_the_major_tag_and_is_skipped_without_a_release(self):
+        site = load("main")["jobs"]["site"]
+        self.assertEqual(site["needs"], ["release", "deploy"])
+        self.assertIn("needs.release.outputs.released == 'true'", site["if"])
+
+    def test_each_deploy_box_of_main_is_named_after_its_target(self):
+        jobs = load("main")["jobs"]
+        self.assertEqual(jobs["deploy"]["name"], "deploy / tag")
+        self.assertEqual(jobs["site"]["name"], "deploy / site")
 
     def test_ci_is_read_only(self):
         # main calls pipeline.yml, whose Verify reads the PR title and labels through the API.

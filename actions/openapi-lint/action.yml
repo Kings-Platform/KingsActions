@@ -1,0 +1,25 @@
+name: openapi-lint
+description: >
+  Lints an OpenAPI description with a pinned Redocly CLI, with GitHub annotations. The rules are the
+  caller's own (redocly.yaml next to the spec or at the repository root); without one, Redocly's
+  recommended ruleset applies.
+
+inputs:
+  spec:
+    description: Path of the OpenAPI file, relative to the caller's checkout
+    required: false
+    default: openapi.yaml
+  version:
+    description: "@redocly/cli version to run"
+    required: false
+    default: '2.97.0'
+
+runs:
+  using: composite
+  steps:
+    - name: Lint OpenAPI
+      run: python3 "${{ github.action_path }}"/openapi_lint.py
+      shell: bash
+      env:
+        INPUTS_SPEC: ${{ inputs.spec }}
+        INPUTS_VERSION: ${{ inputs.version }}
