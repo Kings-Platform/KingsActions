@@ -287,9 +287,9 @@ zizmor --offline --config actions/zizmor/zizmor.yml --min-severity low .
 A finding that cannot be fixed gets an inline `# zizmor: ignore[<rule>]` with the reason in the
 line above.
 
-CodeQL runs through GitHub's default setup, with no workflow file. A repository whose
-`github-codeql-config-file` property points to
-[`.github/codeql-config.yml`](.github/codeql-config.yml) leaves `tests/` out of the analysis:
+CodeQL runs through GitHub's default setup, with no workflow file. To leave `tests/` out of the
+analysis with [`.github/codeql-config.yml`](.github/codeql-config.yml), create the custom property
+`github-codeql-config-file` in the organization and set it in the repository to
 `remote=Kings-Platform/KingsActions@main:.github/codeql-config.yml`.
 
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
