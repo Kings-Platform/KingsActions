@@ -1,3 +1,4 @@
+# atlas: repository
 name: pipeline
 
 # One graph for the repo's own CI: Verify (title, actionlint, zizmor) -> Tests -> Result.
