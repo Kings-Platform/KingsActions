@@ -284,7 +284,7 @@ jobs:
   self-update:
     name: Self-update
     needs: [result]
-    if: ${{ always() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     permissions: {}
     uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
     secrets:

@@ -21,11 +21,11 @@ jobs:
     permissions: {}
     env:
       # A secret cannot be read in an `if`; the steps read this flag instead.
-      HAS_KEY: ${{ secrets.actions-bot-private-key != '' }}
+      HAS_BOT: ${{ secrets.actions-bot-private-key != '' && vars.KINGS_ACTIONS_BOT_CLIENT_ID != '' }}
     steps:
       - id: bot
         name: bot-token
-        if: ${{ env.HAS_KEY == 'true' }}
+        if: ${{ env.HAS_BOT == 'true' }}
         uses: Kings-Platform/KingsActions/actions/git/bot-token@v2
         with:
           client-id: ${{ vars.KINGS_ACTIONS_BOT_CLIENT_ID }}
@@ -33,7 +33,7 @@ jobs:
           pull-requests: write
 
       - name: Merge the CI-only pull request
-        if: ${{ env.HAS_KEY == 'true' }}
+        if: ${{ env.HAS_BOT == 'true' }}
         uses: Kings-Platform/KingsActions/actions/ci-self-update@v2
         with:
           pr-number: ${{ github.event.pull_request.number }}

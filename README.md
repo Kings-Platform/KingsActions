@@ -123,6 +123,9 @@ token is minted only in the jobs that write, with the narrowest permissions they
 revoked when the job ends. This repo's own `main.yml` uses `secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY`
 directly.
 
+`plugin-pipeline`, `scripts-pipeline` and `self-update` take the same optional secret only to merge a
+CI-only PR: without it they merge nothing.
+
 ## Versioning
 
 Trunk-based: PRs go straight to `main`. Every version has two tags, like `actions/checkout`:
@@ -916,7 +919,7 @@ PRs of the Kings Agent:
   self-update:
     name: Self-update
     needs: [result]   # the job that is the required check
-    if: ${{ always() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     permissions: {}
     uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
     secrets:
@@ -930,7 +933,7 @@ With another bot or other authors, use the action:
   self-update:
     name: Self-update
     needs: [result]   # the job that is the required check
-    if: ${{ success() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -2397,7 +2400,7 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 
 ```text
 Verify  ->  Tests (ubuntu-latest) \
-            Tests (macos-latest)   >->  Result
+            Tests (macos-latest)   >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
@@ -2405,6 +2408,7 @@ Verify  ->  Tests (ubuntu-latest) \
 | `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 **The one required check is `<caller job id> / Result`.** Inside a called workflow every check is
 named `<job id of the caller> / <job name>` (this repo's own `main.yml` shows `ci / python`), so with
@@ -2423,7 +2427,7 @@ What stays outside the graph:
   (`pr-title-check` input `live-title`), and a tiny workflow on `pull_request: edited` calls
   [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml): it finds the latest run of the PR
   workflow for the head commit, and **only when the title's validity differs** from what that run's
-  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`). A
+  `PR title` step concluded it re-runs the `Verify` job and its dependents (`Tests`, `Result`, `Self-update`). A
   title that stays valid, or a body edit (no `changes.title` in the event), does nothing to `Verify` (a
   body edit can still flip the evidence, see [Example: evidence check](#example-evidence-check)); a run still
   in progress is waited for (`wait-seconds`, default 1200). It needs `actions: write` and
@@ -2649,7 +2653,7 @@ Opening a PR fires **one** workflow, and its jobs form one graph (the same idea 
 
 ```text
 Verify ─┬─>  Eval (plugins/a) \
-Python ─┘    Eval (plugins/b)  >->  Result
+Python ─┘    Eval (plugins/b)  >->  Result  ->  Self-update
 ```
 
 | Job | Runs | What it does |
@@ -2658,6 +2662,7 @@ Python ─┘    Eval (plugins/b)  >->  Result
 | `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
 | `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
+| `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
 
 The eval spends the owner's Claude quota, so `Eval scope` ([`eval-scope`](actions/eval-scope/action.yml))
 lets it run only when **all** of these hold: input `eval` is `true`, the event is a `pull_request`,

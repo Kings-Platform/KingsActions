@@ -241,8 +241,8 @@ jobs:
   self-update:
     name: Self-update
     needs: [result]
-    # always(): a skipped Eval would otherwise skip this job too.
-    if: ${{ always() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    # !cancelled(): without a status function, a skipped Eval would skip this job too.
+    if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
     permissions: {}
     uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
     secrets:
