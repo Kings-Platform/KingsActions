@@ -1,10 +1,11 @@
 name: main
 
-# Delivery graph: ci -> release -> deploy.
+# Delivery graph: ci -> release -> deploy -> site.
 #   ci       the repo's own checks (pipeline.yml) on the pushed commit.
 #   release  reads the type from the squash subject first and ends green with released=false when
 #            there is nothing to release; otherwise tags the commit and creates the GitHub Release.
 #   deploy   moves the major tag to the new release.
+#   site     publishes the reference site of the actions and workflows on GitHub Pages.
 
 on:
   push:
@@ -82,6 +83,7 @@ jobs:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 
   deploy:
+    name: deploy / tag
     needs: release
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
@@ -107,3 +109,28 @@ jobs:
         uses: ./actions/git/major-tag-move
         with:
           version: ${{ needs.release.outputs.version }}
+
+  # The reference site of the actions and workflows, built from the release tag. It waits for deploy
+  # so the usage snippets point at a major tag that already holds this release.
+  site:
+    name: deploy / site
+    needs: [release, deploy]
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page-url }}
+    steps:
+      - id: site
+        name: site-publish
+        uses: Kings-Platform/KingsActions/actions/site-publish@v2
+        with:
+          tag: v${{ needs.release.outputs.version }}
+          install: git+https://github.com/Kings-Products/actions-atlas@e07b878e2ae43ca74d98c86ecc84b3377bf505ce
+          command: actions-atlas build . -o build/site
+          site-dir: build/site

@@ -1627,7 +1627,8 @@ implicit `success()`; none does here, and one that should run anyway needs `!can
 > repository follows.
 
 Every workflow that delivers on a push to `main` shows the same boxes, in this order:
-`ci` → `release` → `deploy`.
+`ci` → `release` → `deploy`. A repository with a static site has one more deploy box, `deploy / site`; each box
+is then named after where it takes the release, as in `deploy / tag` and `deploy / package`.
 
 | Box | What it does | Permissions |
 |---|---|---|
@@ -1641,7 +1642,7 @@ cancels a release in flight; where the group sits differs:
 
 | Workflow | Group | Level |
 |---|---|---|
-| `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
+| `main` (this repo) | `release` | Workflow: covers `ci`, `release`, `deploy / tag` and `deploy / site`; the last two set none |
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
 | `python-module-dev-release` | none: a manual run, and the run number keeps each pre-release unique | n/a |
@@ -1664,7 +1665,7 @@ reusable workflow, so [`python-module-release`](#release) has only `ci` and `rel
 
 | Workflow | Graph |
 |---|---|
-| `main` (this repo) | `ci` ([`pipeline`](.github/workflows/pipeline.yml)) → `release` → `deploy` (`major-tag-move`) |
+| `main` (this repo) | `ci` ([`pipeline`](.github/workflows/pipeline.yml)) → `release` → `deploy / tag` (`major-tag-move`) → `deploy / site` (`site-publish`) |
 | `plugin-release` | `ci` ([`plugin-ci`](.github/workflows/plugin-ci.yml)) → `release` (one bot commit) → `deploy` (matrix: tag and Release of each plugin) |
 | `python-module-release` | `ci` ([`python-module-ci`](.github/workflows/python-module-ci.yml)) → `release`; the caller adds `deploy` (PyPI) |
 | `python-module-dev-release` | `ci` (skippable with `skip-ci`) → `dev-release` (tag, pre-release, package); no PyPI deploy |
