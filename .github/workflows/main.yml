@@ -130,6 +130,6 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/site-publish@v2
         with:
           tag: v${{ needs.release.outputs.version }}
-          install: https://github.com/Kings-Products/actions-atlas/releases/download/0.1.0/actions_atlas-0.1.0-py3-none-any.whl
+          install: git+https://github.com/Kings-Products/actions-atlas@e07b878e2ae43ca74d98c86ecc84b3377bf505ce
           command: actions-atlas build . -o build/site
           site-dir: build/site
