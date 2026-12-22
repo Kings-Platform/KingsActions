@@ -131,6 +131,9 @@ flowchart LR
 | `wiki-sync` | Runs after the merge, to publish the wiki branch of the PR |
 | Manual ones (eval by hand, release PR) | Started by a person |
 
+One job stays inside the PR's workflow but outside `Result`: [`actions-flow-diff`](actions-flow-diff.yml), which
+comments the drawing of the workflows the PR changes. It informs the review and never holds a merge.
+
 ## Who follows it
 
 | Repository type | Pre-merge | `develop` / epic | `main` | Dev version |

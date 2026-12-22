@@ -305,6 +305,10 @@ consumer, never directly in a production repo.
     <th>Description</th>
   </tr>
   <tr>
+    <td><a href=".github/workflows/actions-flow-diff.yml">actions-flow-diff</a></td>
+    <td>Draws the workflows a PR changes as flowcharts with <a href="https://github.com/Kings-Products/actions-atlas">Actions Atlas</a>, with what was added, changed or removed, and keeps them in one comment of the PR. Never a required check. See <a href="#example-actions-flow-diff">Actions flow diff</a>.</td>
+  </tr>
+  <tr>
     <td><a href=".github/workflows/app-distribution.yml">app-distribution</a></td>
     <td>Checks the branch and the version, builds the Windows <code>.exe</code> with Nuitka, zips it and publishes the release <code>&lt;tag-prefix&gt;&lt;version&gt;</code> with it as an asset. Nuitka options are inputs. With <code>installer: true</code> it ships the Inno Setup installer zip plus a signed <code>latest.json</code> instead, after testing the real installer: it is installed, started, updated over the previous release and uninstalled, and a failing test never publishes; there is no way to skip it. See <a href="#example-windows-installer-and-signed-manifest">the example</a> and <a href="#installer-test">Installer test</a>. With <code>ci: true</code> it runs the <code>pyqt-app-ci</code> checks before the build, in the same job and only when the version changed, and a failing CI never builds or publishes; there is no way to skip it (see <a href="#app-ci-before-the-build">the example</a>).</td>
   </tr>
@@ -830,6 +834,34 @@ jobs:
 | `config` | `''` | zizmor config path. Empty = the repo's own `zizmor.yml` or `.github/zizmor.yml`, else the default policy bundled with the action (first-party actions may use a moving major tag, anything else must be pinned by SHA) |
 | `path` | `.` | Path to audit |
 | `version` | `1.33.1` | zizmor version to install |
+
+### Example: actions flow diff
+
+`actions-flow-diff` compares the PR with its base branch and draws every workflow that changed as a
+Mermaid flowchart, in one comment kept up to date on each push. A PR that changes no workflow gets no
+comment. The drawing comes from the YAML, through
+[Actions Atlas](https://github.com/Kings-Products/actions-atlas): no AI and no secret.
+
+It is a job of the PR workflow, beside the pipeline:
+
+```yaml
+# <consumer>/.github/workflows/pr.yml
+jobs:
+  actions-flow-diff:
+    if: ${{ github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Kings-Platform/KingsActions/.github/workflows/actions-flow-diff.yml@v2
+```
+
+Don't make it a required check, and don't put it in the `needs` of the job that is: a drawing that
+fails must not hold a merge. A change inside a composite action does not show, only the workflow files.
+
+> [!NOTE]
+> When another workflow calls this `pr.yml` (`workflow_call`), its calling job must grant
+> `pull-requests: write` too: GitHub checks the permissions of every nested job before any `if`, and
+> refuses to start the run.
 
 ### Example: re-run one job
 
