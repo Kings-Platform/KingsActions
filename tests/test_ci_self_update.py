@@ -199,6 +199,39 @@ class GhTests(unittest.TestCase):
                 ci_self_update.gh("pr", "merge")
             self.assertEqual(ci_self_update.gh("pr", "merge", check=False), "")
 
+    def run_gh(self, *results):
+        """Runs `gh` against these (exit code, stdout, stderr) answers; returns its output or error, the calls and the waits."""
+        done = [subprocess.CompletedProcess(["gh"], *result) for result in results]
+        with mock.patch.object(subprocess, "run", side_effect=done) as run, \
+                mock.patch.object(ci_self_update.time, "sleep") as sleep, mock.patch("builtins.print"):
+            try:
+                out = ci_self_update.gh("pr", "merge")
+            except subprocess.CalledProcessError as error:
+                out = error
+        return out, run.call_count, [call.args[0] for call in sleep.call_args_list]
+
+    def test_a_temporary_failure_is_tried_again(self):
+        for problem in ("gh: Bad Gateway (HTTP 502)", "HTTP 429: too many", "API rate limit exceeded", "net/http: TLS handshake timeout",
+                        "dial tcp: i/o timeout", "read: connection reset by peer", "error connecting to api.github.com", "unexpected EOF",
+                        "GraphQL: Something went wrong while executing your query",
+                        "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)"):
+            with self.subTest(problem=problem):
+                self.assertEqual(self.run_gh((1, "", problem), (0, "ok", "")), ("ok", 2, [5]))
+
+    def test_it_gives_up_after_the_last_wait(self):
+        out, calls, waits = self.run_gh(*[(1, "", "HTTP 503")] * 4)
+        self.assertIsInstance(out, subprocess.CalledProcessError)
+        self.assertEqual((calls, waits), (4, [5, 15, 30]))
+
+    def test_a_refusal_is_not_tried_again(self):
+        for problem in ("gh: Not Found (HTTP 404)", "HTTP 403: Resource not accessible by integration", "HTTP 401: Bad credentials",
+                        "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)",
+                        "the base branch policy prohibits the merge"):
+            with self.subTest(problem=problem):
+                out, calls, waits = self.run_gh((1, "", problem))
+                self.assertIsInstance(out, subprocess.CalledProcessError)
+                self.assertEqual((calls, waits), (1, []))
+
 
 class ActionTests(unittest.TestCase):
     def test_the_action_takes_the_pr_number_and_reads_no_check(self):

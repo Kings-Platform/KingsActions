@@ -2,13 +2,29 @@ import json
 import os
 import re
 import subprocess
+import time
 
 METHODS = ("squash", "merge", "rebase")
 RELEASE_TYPE = re.compile(r"\[(major|minor|patch)\]", re.IGNORECASE)
+# Failures that pass by themselves: GitHub or the network is down for a moment, or another merge moved the base branch.
+TRANSIENT = re.compile(
+    r"HTTP 5\d\d|HTTP 429|rate limit|timed? ?out|timeout|connection (?:reset|refused)|error connecting to|unexpected EOF"
+    r"|something went wrong|base branch was modified",
+    re.IGNORECASE,
+)
+RETRY_WAITS = (5, 15, 30)
 
 
 def gh(*args: str, check: bool = True) -> str:
     result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    # Repeating a merge is safe: gh succeeds on a PR that is already merged, and the pinned commit still applies.
+    for wait in RETRY_WAITS:
+        problem = (result.stderr or result.stdout).strip()
+        if result.returncode == 0 or not TRANSIENT.search(problem):
+            break
+        print(f"::notice title=gh {args[0]}::{problem}; trying again in {wait} s")
+        time.sleep(wait)
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
     if check and result.returncode != 0:
         # Output is captured, so without this the job log shows only the exit status.
         print(f"::error title=gh {args[0]}::{(result.stderr or result.stdout).strip()}")

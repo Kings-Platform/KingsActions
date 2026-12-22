@@ -5,8 +5,8 @@ description: >
   there is at least one changed file and every one (a rename counts both paths) is under one of `allowed-paths`, the title does not
   ask for a release and it is not a draft. Anything else is left alone, silently. Meant to be the last
   job of the PR pipeline, after the job that gates the merge (the required check) has succeeded in the
-  same run, so it does not read that check. Needs a token that can write pull requests and merge past
-  the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
+  same run, so it does not read that check. A temporary failure of GitHub is tried again up to three times.
+  Needs a token that can write pull requests and merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
 
 inputs:
   pr-number:

@@ -907,12 +907,14 @@ and a missing job with a notice, and fails only on an API error.
 label. The GitHub App merges it directly with `--admin` (`gh` applies the ruleset bypass only with it, and GitHub's own auto-merge never does). Run it as the
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
-it). A PR that does not qualify is left alone, silently.
+it). A PR that does not qualify is left alone, silently. A temporary failure of GitHub (a 5xx, a rate limit, a timeout, a
+base branch that another merge just moved) is tried again up to three times.
 
 `plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
 `actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
 [`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
-PRs of the Kings Agent:
+PRs of the Kings Agent. Its `allowed-paths` input narrows the folder, for a repository that keeps code under
+`.github/` (`allowed-paths: .github/workflows/`):
 
 ```yaml
 # last job of the PR pipeline

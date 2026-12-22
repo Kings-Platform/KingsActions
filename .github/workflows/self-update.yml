@@ -1,11 +1,18 @@
 name: self-update
 
-# Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` and asks for
-# no release merges itself. Call it after the job that is the required check, in the same run. The merge
-# is made by the Kings Actions Bot. Any other pull request is left alone, silently.
+# Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` (or the
+# narrower `allowed-paths`) and asks for no release merges itself. Call it after the job that is the
+# required check, in the same run. The merge is made by the Kings Actions Bot. Any other pull request is
+# left alone, silently.
 
 on:
   workflow_call:
+    inputs:
+      allowed-paths:
+        description: "Comma-separated path prefixes; every changed file must start with one of them"
+        type: string
+        required: false
+        default: .github/
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App, which merges; without it nothing is merged"
@@ -38,4 +45,5 @@ jobs:
         with:
           pr-number: ${{ github.event.pull_request.number }}
           allowed-authors: kings-agent[bot]
+          allowed-paths: ${{ inputs.allowed-paths }}
           github-token: ${{ steps.bot.outputs.token }}
