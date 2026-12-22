@@ -61,6 +61,15 @@ class ReasonsTests(unittest.TestCase):
     def test_a_lookalike_folder_fails(self):
         self.assertEqual(len(self.reasons(pull(), [".githubx/a.yml"])), 1)
 
+    def test_a_prefix_without_the_slash_is_still_a_folder(self):
+        for prefix, path, found in ((".github", ".github/a.yml", 0), (".github", ".github-x/a.yml", 1),
+                                    (".github/workflows", ".github/workflows-src/a.yml", 1), ("README.md", "README.md", 0)):
+            with self.subTest(prefix=prefix, path=path):
+                self.assertEqual(len(ci_self_update.reasons(pull(), [path], self.ALLOWED, [prefix])), found)
+
+    def test_no_prefix_allows_nothing(self):
+        self.assertEqual(len(ci_self_update.reasons(pull(), [".github/a.yml"], self.ALLOWED, [])), 1)
+
     def test_several_prefixes(self):
         self.assertEqual(ci_self_update.reasons(pull(), ["docs/a.md", ".github/a.yml"], self.ALLOWED, [".github/", "docs/"]), [])
         self.assertEqual(len(ci_self_update.reasons(pull(), ["src/a.py"], self.ALLOWED, [".github/", "docs/"])), 1)
@@ -211,7 +220,10 @@ class GhTests(unittest.TestCase):
         return out, run.call_count, [call.args[0] for call in sleep.call_args_list]
 
     def test_a_temporary_failure_is_tried_again(self):
-        for problem in ("gh: Bad Gateway (HTTP 502)", "HTTP 429: too many", "API rate limit exceeded", "net/http: TLS handshake timeout",
+        for problem in ("gh: Bad Gateway (HTTP 502)", "HTTP 429: too many",
+                        'non-200 OK status code: 502 Bad Gateway body: "<html>"', "non-200 OK status code: 429 Too Many Requests",
+                        'Post "https://api.github.com/graphql": EOF', "stream error: stream ID 1; INTERNAL_ERROR; received from peer",
+                        "http2: server sent GOAWAY", "write: broken pipe", "connect: network is unreachable", "API rate limit exceeded", "net/http: TLS handshake timeout",
                         "dial tcp: i/o timeout", "read: connection reset by peer", "error connecting to api.github.com", "unexpected EOF",
                         "GraphQL: Something went wrong while executing your query",
                         "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)"):
@@ -222,6 +234,13 @@ class GhTests(unittest.TestCase):
         out, calls, waits = self.run_gh(*[(1, "", "HTTP 503")] * 4)
         self.assertIsInstance(out, subprocess.CalledProcessError)
         self.assertEqual((calls, waits), (4, [5, 15, 30]))
+
+    def test_the_error_stays_in_one_annotation(self):
+        done = subprocess.CompletedProcess(["gh"], 1, "", "50% done\n::add-mask::x\n")
+        with mock.patch.object(subprocess, "run", return_value=done), mock.patch("builtins.print") as printed:
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci_self_update.gh("api")
+        printed.assert_called_once_with("::error title=gh api::50%25 done%0A::add-mask::x")
 
     def test_a_refusal_is_not_tried_again(self):
         for problem in ("gh: Not Found (HTTP 404)", "HTTP 403: Resource not accessible by integration", "HTTP 401: Bad credentials",

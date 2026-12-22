@@ -405,7 +405,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/self-update.yml">self-update</a></td>
-    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
+    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> (or only its <code>workflows/</code>, with <code>workflows-only</code>) and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/site-build.yml">site-build</a></td>
@@ -913,8 +913,8 @@ base branch that another merge just moved) is tried again up to three times.
 `plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
 `actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
 [`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
-PRs of the Kings Agent. Its `allowed-paths` input narrows the folder, for a repository that keeps code under
-`.github/` (`allowed-paths: .github/workflows/`):
+PRs of the Kings Agent. With `workflows-only: true` it accepts only
+`.github/workflows/`, for a repository that keeps code elsewhere in `.github/`:
 
 ```yaml
 # last job of the PR pipeline

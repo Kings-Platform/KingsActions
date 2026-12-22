@@ -13,7 +13,7 @@ inputs:
     description: Number of the pull request
     required: true
   allowed-paths:
-    description: Comma-separated path prefixes; every changed file must start with one of them
+    description: Comma-separated folders or files; every changed file must be one of them or inside one
     required: false
     default: .github/
   allowed-authors:

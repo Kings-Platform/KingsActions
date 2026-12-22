@@ -1,18 +1,18 @@
 name: self-update
 
-# Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` (or the
-# narrower `allowed-paths`) and asks for no release merges itself. Call it after the job that is the
+# Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` (only
+# `.github/workflows/` with `workflows-only`) and asks for no release merges itself. Call it after the job that is the
 # required check, in the same run. The merge is made by the Kings Actions Bot. Any other pull request is
 # left alone, silently.
 
 on:
   workflow_call:
     inputs:
-      allowed-paths:
-        description: "Comma-separated path prefixes; every changed file must start with one of them"
-        type: string
+      workflows-only:
+        description: "Merge only a PR that stays in `.github/workflows/`, for a repository that keeps code elsewhere in `.github/`"
+        type: boolean
         required: false
-        default: .github/
+        default: false
     secrets:
       actions-bot-private-key:
         description: "Private key of the Kings Actions Bot GitHub App, which merges; without it nothing is merged"
@@ -24,7 +24,7 @@ jobs:
   merge:
     name: Merge
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions: {}
     env:
       # A secret cannot be read in an `if`; the steps read this flag instead.
@@ -45,5 +45,5 @@ jobs:
         with:
           pr-number: ${{ github.event.pull_request.number }}
           allowed-authors: kings-agent[bot]
-          allowed-paths: ${{ inputs.allowed-paths }}
+          allowed-paths: ${{ inputs.workflows-only && '.github/workflows/' || '.github/' }}
           github-token: ${{ steps.bot.outputs.token }}

@@ -35,18 +35,18 @@ class SelfUpdateTests(unittest.TestCase):
             {
                 "pr-number": "${{ github.event.pull_request.number }}",
                 "allowed-authors": "kings-agent[bot]",
-                "allowed-paths": "${{ inputs.allowed-paths }}",
+                "allowed-paths": "${{ inputs.workflows-only && '.github/workflows/' || '.github/' }}",
                 "github-token": "${{ steps.bot.outputs.token }}",
             },
         )
         self.assertEqual(bot["id"], "bot")
         self.assertEqual(bot["with"]["pull-requests"], "write")
 
-    def test_the_github_folder_is_the_default_path(self):
-        path = load("self-update")[True]["workflow_call"]["inputs"]["allowed-paths"]
+    def test_the_whole_github_folder_is_the_default(self):
+        option = load("self-update")[True]["workflow_call"]["inputs"]["workflows-only"]
 
-        self.assertFalse(path["required"])
-        self.assertEqual(path["default"], ".github/")
+        self.assertFalse(option["required"])
+        self.assertIs(option["default"], False)
 
     def test_the_pipelines_call_it_only_after_a_green_result_of_a_pull_request(self):
         for name in ("plugin-pipeline", "scripts-pipeline"):
