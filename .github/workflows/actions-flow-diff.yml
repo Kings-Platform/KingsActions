@@ -13,6 +13,8 @@ permissions: {}
 jobs:
   comment:
     name: Comment
+    # A PR workflow can also be called on a push, where there is nothing to compare: skipped, not red.
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

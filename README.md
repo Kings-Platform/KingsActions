@@ -838,7 +838,8 @@ jobs:
 ### Example: actions flow diff
 
 `actions-flow-diff` compares the PR with its base branch and draws every workflow that changed as a
-Mermaid flowchart, in one comment that each push updates. The drawing comes from the YAML, through
+Mermaid flowchart, in one comment kept up to date on each push. A PR that changes no workflow gets no
+comment. The drawing comes from the YAML, through
 [Actions Atlas](https://github.com/Kings-Products/actions-atlas): no AI and no secret.
 
 It is a job of the PR workflow, beside the pipeline:
@@ -856,6 +857,11 @@ jobs:
 
 Don't make it a required check, and don't put it in the `needs` of the job that is: a drawing that
 fails must not hold a merge. A change inside a composite action does not show, only the workflow files.
+
+> [!NOTE]
+> When another workflow calls this `pr.yml` (`workflow_call`), its calling job must grant
+> `pull-requests: write` too: GitHub checks the permissions of every nested job before any `if`, and
+> refuses to start the run.
 
 ### Example: re-run one job
 
