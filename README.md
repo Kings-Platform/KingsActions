@@ -562,7 +562,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/git/release-publish/action.yml">git/release-publish</a></td>
-    <td>Creates or reuses a release, fills its notes and uploads optional assets (one path per line). Output <code>created</code>: <code>'true'</code> when this run created the release, <code>'false'</code> when it already existed. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
+    <td>Creates or reuses a release, fills its notes (with an optional <code>footer</code>) and uploads optional assets (one path per line). Output <code>created</code>: <code>'true'</code> when this run created the release, <code>'false'</code> when it already existed. Uses the <code>GH_TOKEN</code> of the caller (the bot token).</td>
   </tr>
   <tr>
     <td><a href="actions/git/major-tag-move/action.yml">git/major-tag-move</a></td>
