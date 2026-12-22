@@ -129,6 +129,9 @@ on:
       private-names:
         description: "Names that must not appear in tracked text files (text-guard)"
         required: false
+      actions-bot-private-key:
+        description: "Private key of the Kings Actions Bot GitHub App: turns the Self-update job on, which merges a CI-only PR of the Kings Agent"
+        required: false
 
 concurrency:
   group: scripts-pipeline-${{ github.workflow }}-${{ github.ref }}
@@ -276,3 +279,13 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/jobs-result@v2
         with:
           needs: ${{ toJSON(needs) }}
+
+  # Last job, never a required check: a PR of the Kings Agent that only touches `.github/` merges itself.
+  self-update:
+    name: Self-update
+    needs: [result]
+    if: ${{ always() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.actions-bot-private-key }}

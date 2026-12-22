@@ -15,7 +15,7 @@ class ScriptsPipelineTests(unittest.TestCase):
         self.jobs = load("scripts-pipeline")["jobs"]
 
     def test_graph_is_verify_then_tests_then_result(self):
-        self.assertEqual(list(self.jobs), ["verify", "tests", "result"])
+        self.assertEqual(list(self.jobs), ["verify", "tests", "result", "self-update"])
         self.assertEqual(self.jobs["tests"]["needs"], "verify")
         self.assertEqual(set(self.jobs["result"]["needs"]), {"verify", "tests"})
 

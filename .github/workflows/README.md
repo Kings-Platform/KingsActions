@@ -134,6 +134,9 @@ flowchart LR
 One job stays inside the PR's workflow but outside `Result`: [`actions-flow-diff`](actions-flow-diff.yml), which
 comments the drawing of the workflows the PR changes. It informs the review and never holds a merge.
 
+One job runs after `Result`: [`self-update`](self-update.yml), which merges a PR of the Kings Agent that only
+touches `.github/` and asks for no release. It is optional and never a required check.
+
 ## Who follows it
 
 | Repository type | Pre-merge | `develop` / epic | `main` | Dev version |

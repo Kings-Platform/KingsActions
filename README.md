@@ -354,7 +354,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
@@ -398,7 +398,11 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+  </tr>
+  <tr>
+    <td><a href=".github/workflows/self-update.yml">self-update</a></td>
+    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/site-build.yml">site-build</a></td>
@@ -901,6 +905,25 @@ label. The GitHub App merges it directly with `--admin` (`gh` applies the rulese
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
 it). A PR that does not qualify is left alone, silently.
+
+`plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
+`actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
+[`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
+PRs of the Kings Agent:
+
+```yaml
+# last job of the PR pipeline
+  self-update:
+    name: Self-update
+    needs: [result]   # the job that is the required check
+    if: ${{ always() && needs.result.result == 'success' && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+```
+
+With another bot or other authors, use the action:
 
 ```yaml
 # last job of the PR pipeline
@@ -2489,6 +2512,7 @@ push where the title step is skipped). If the repo overrides the title `pattern`
 | `audit` | `true` | Turns the `Workflow audit` step off with `false` |
 | `audit-min-severity` / `audit-config` | `high` / `''` | The `zizmor` inputs `min-severity` and `config` |
 | secret `private-names` | none | `text-guard` names; skipped when unset |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from scripts-ci, pr-title and workflow-audit
 
@@ -2804,6 +2828,7 @@ the same values to the recheck.
 | `eval-max-cost-usd` / `eval-threshold` / `eval-case` / `eval-tag` / `eval-ablation` / `eval-runs` / `eval-model` / `eval-judge-model` | `2` / `''` / `''` / `''` / `none` / `1` / `''` / `''` | The [`plugin-eval`](.github/workflows/plugin-eval.yml) inputs `max-cost-usd`, `threshold`, `case`, `tag`, `ablation`, `runs`, `model` and `judge-model`; the cost ceiling is per plugin |
 | secret `private-names` | none | `plugin-lint` names; skipped when unset |
 | secrets `anthropic-api-key` / `claude-code-oauth-token` | none | The eval credential: one of them, or both and [the variable chooses](#plan-or-api-credit) |
+| secret `actions-bot-private-key` | none | Turns the [`Self-update`](#example-auto-merge-for-ci-only-pull-requests) job on; without it nothing is merged |
 
 #### Migrating from plugin-ci, plugin-eval, pr-title and workflow-audit
 
