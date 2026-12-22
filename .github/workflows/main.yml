@@ -83,6 +83,7 @@ jobs:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 
   deploy:
+    name: deploy / tag
     needs: release
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest

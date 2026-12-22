@@ -47,6 +47,11 @@ class DeliveryGraphTests(unittest.TestCase):
         self.assertEqual(site["needs"], ["release", "deploy"])
         self.assertIn("needs.release.outputs.released == 'true'", site["if"])
 
+    def test_each_deploy_box_of_main_is_named_after_its_target(self):
+        jobs = load("main")["jobs"]
+        self.assertEqual(jobs["deploy"]["name"], "deploy / tag")
+        self.assertEqual(jobs["site"]["name"], "deploy / site")
+
     def test_ci_is_read_only(self):
         # main calls pipeline.yml, whose Verify reads the PR title and labels through the API.
         expected = {"main": {"contents": "read", "pull-requests": "read"}}
