@@ -16,6 +16,8 @@ jobs:
     # A PR workflow can also be called on a push, where there is nothing to compare: skipped, not red.
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    # The recheck and evidence helpers wait for the whole run: a stuck drawing must not hold them.
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
