@@ -2708,7 +2708,7 @@ What stays outside the graph:
   extra job of the same `pr.yml`: it runs in parallel, is not part of `Result`, and the workflow still
   fires once per PR.
 - **The release.** `release.yml` calls the same pipeline first (a `ci` job), then `plugin-release`
-  with `ci: false`; the `PR title` and `Eval scope` steps are skipped on a push.
+  with `ci: false`; the `PR title`, `Secret scan` and `Eval scope` steps are skipped on a push.
 - **The title recheck.** Same as for scripts: [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml)
   on `pull_request: edited` re-runs `Verify` (and with it `Eval`, which runs only if it is now in
   scope and Verify turned green) when the title's validity changed. Re-running the `Verify` job of a
