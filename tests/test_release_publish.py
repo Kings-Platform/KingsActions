@@ -57,5 +57,31 @@ class CreatedOutputTests(unittest.TestCase):
         self.assertEqual(self.created_output(True), "created=false\n")
 
 
+class FooterTests(unittest.TestCase):
+    def written_notes(self, *, notes: str = "", body: str | None = None, footer: str = "[Docs](u)") -> list[str]:
+        """The notes this run leaves on a new release, in the order they are written."""
+        env = {"RELEASE_VERSION": "1.0.0", "RELEASE_NOTES": notes, "RELEASE_FOOTER": footer}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(release, "release_exists", return_value=False), \
+                mock.patch.object(release, "current_notes", return_value=notes), \
+                mock.patch.object(release, "pr_body_for_current_commit", return_value=body), \
+                mock.patch.object(release, "gh") as gh:
+            release.main()
+        return [call.args[call.args.index("--notes") + 1] for call in gh.call_args_list if "--notes" in call.args]
+
+    def test_it_follows_the_given_notes(self):
+        self.assertEqual(self.written_notes(notes="Fixes\n"), ["Fixes\n\n[Docs](u)"])
+
+    def test_it_follows_the_pull_request_body(self):
+        self.assertEqual(self.written_notes(body="Body"), ["", "Body\n\n[Docs](u)"])
+
+    def test_it_stands_alone_without_a_pull_request(self):
+        self.assertEqual(self.written_notes(), ["", "[Docs](u)"])
+
+    def test_without_a_footer_the_notes_are_unchanged(self):
+        self.assertEqual(self.written_notes(body="Body\n", footer=""), ["", "Body\n"])
+        self.assertEqual(self.written_notes(footer=""), [""])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,6 +79,7 @@ jobs:
           version: ${{ steps.version.outputs.version }}
           tag-prefix: v
           target: ${{ github.sha }}
+          footer: "[Documentation](https://kings-platform.github.io/KingsActions/)"
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
 
