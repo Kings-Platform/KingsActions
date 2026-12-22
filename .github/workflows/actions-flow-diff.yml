@@ -1,0 +1,29 @@
+name: actions-flow-diff
+
+# Draws the workflows a pull request changes as flowcharts, with what was added, changed or removed, and
+# keeps them in one comment of the pull request. Actions Atlas makes the drawing from the YAML. Call it
+# from a pull_request workflow, beside the pipeline. Never make it a required check: a drawing that fails
+# must not hold a merge.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  comment:
+    name: Comment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned to a commit until Actions Atlas has a release.
+      - name: Comment the changed workflows
+        uses: Kings-Products/actions-atlas/actions/flow-comment@754a003bb433e8e9434b862dc19aa00dbeefa08f
