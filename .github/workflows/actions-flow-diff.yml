@@ -27,7 +27,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Pinned to a commit until Actions Atlas has a release.
       - name: Comment the changed workflows
         # The recheck and evidence helpers wait for the whole run, and skip a cancelled one: a stuck
         # drawing ends here as a failure, before the limit of the job cancels the run.
