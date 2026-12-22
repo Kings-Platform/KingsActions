@@ -32,4 +32,4 @@ jobs:
         # The recheck and evidence helpers wait for the whole run, and skip a cancelled one: a stuck
         # drawing ends here as a failure, before the limit of the job cancels the run.
         timeout-minutes: 5
-        uses: Kings-Products/actions-atlas/actions/flow-comment@754a003bb433e8e9434b862dc19aa00dbeefa08f
+        uses: Kings-Products/actions-atlas/actions/flow-comment@30b354cfbad3dccc12cbcb100f2caa653ccfa50d  # 0.1.0

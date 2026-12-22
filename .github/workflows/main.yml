@@ -132,6 +132,6 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/site-publish@v2
         with:
           tag: v${{ needs.release.outputs.version }}
-          install: git+https://github.com/Kings-Products/actions-atlas@f5b19f5f49b60cc5a6bdc113485bb619f7033578
+          install: actions-atlas==0.1.0
           command: actions-atlas build . -o build/site
           site-dir: build/site
