@@ -311,11 +311,13 @@ vulnerabilities fail, in any scope (runtime, development or unknown): a CI-only 
 repository's token. It needs a public repository or GitHub Advanced Security.
 
 - **Catches:** an exact version (`==`), a range whose versions are all vulnerable, `package-lock.json`,
-  `uv.lock`, an action used by tag (`@v40` or `@v40.0.0`)
-- **Does not see:** a dependency with no version, an open range (`>=x`), an action pinned by SHA
+  `uv.lock`, an action used by exact tag (`@v40.0.0`) or by a major tag whose versions are all vulnerable
+- **Does not see:** a dependency with no version, an open range (`>=x`), an action pinned by SHA, a major
+  tag (`@v4`) with only some vulnerable versions
 
-When it is red, move to the patched version shown in the job summary. No input covers a false alarm or
-an accepted risk: talk to the owner.
+When it is red, move to the patched version shown in the job summary. When the log shows an API error
+instead of a vulnerability, re-run the job. No input covers a false alarm or an accepted risk: talk to
+the owner.
 
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
