@@ -1,7 +1,7 @@
 name: plugin-pipeline
 
 # One graph for a Claude Code plugin repository: Verify (title, validate, lint, workflow audit, secret
-# scan, eval scope) and Python (python-quality: Ruff, unit tests) in parallel -> Eval (a matrix over plugins,
+# scan, dependency review, eval scope) and Python (python-quality: Ruff, unit tests) in parallel -> Eval (a matrix over plugins,
 # spends the owner's Claude quota) -> Result.
 # Result is the one job to require: it is green only when every job before it succeeded; Eval may be
 # skipped (draft, nothing changed under eval-paths, eval off), never because Verify failed.
@@ -179,6 +179,17 @@ jobs:
       - name: Secret scan
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
         uses: Kings-Platform/KingsActions/actions/gitleaks@v2
+
+      - name: Dependency review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+          # The scorecard asks a third-party service, whose failure would fail the PR.
+          show-openssf-scorecard: false
+          show-patched-versions: true
 
       # Reads the changed files through the API: the eval spends quota, so it never runs for a draft,
       # a fork or a PR that touches nothing under eval-paths.

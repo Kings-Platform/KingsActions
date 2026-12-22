@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 - CI runs again on the merged commit, and a failure never releases. What only makes sense on a PR
-  (title, secret scan, evidence, snapshots, eval) doesn't run here
+  (title, secret scan, dependency review, evidence, snapshots, eval) doesn't run here
 - The release type comes from the PR title. With `NONE`, the workflow ends green after CI
 - Deploy takes the release to where it is consumed:
 
@@ -98,7 +98,7 @@ or was skipped on purpose.
 
 | Part | Answers | Contents |
 |---|---|---|
-| Verify | Is it worth spending time on this? | What takes seconds and runs nothing of the project: title, lint, forbidden texts, the repository's own rules, workflow audit, secret scan. Every step runs, so one run lists every problem |
+| Verify | Is it worth spending time on this? | What takes seconds and runs nothing of the project: title, lint, forbidden texts, the repository's own rules, workflow audit, secret scan, dependency review. Every step runs, so one run lists every problem |
 | CI | Does it work? | What runs the project or takes long: tests, build, snapshots, evidence, eval |
 | Result | Did everything pass? | Runs nothing. GitHub requires checks by name, so requiring only this one lets jobs change freely |
 | Release | Which version is it? | Version, tag and GitHub Release |

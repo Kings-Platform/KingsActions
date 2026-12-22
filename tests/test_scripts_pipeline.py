@@ -33,7 +33,9 @@ class ScriptsPipelineTests(unittest.TestCase):
             for step in steps[1:]:
                 with self.subTest(job=name, step=step["name"]):
                     self.assertIn("!cancelled()", step["if"])
-                    self.assertIn("steps.checkout.outcome == 'success'", step["if"])
+                    # The dependency review reads the API only, so it needs no checkout.
+                    if step["name"] != "Dependency review":
+                        self.assertIn("steps.checkout.outcome == 'success'", step["if"])
 
     def test_title_step_only_on_pull_requests(self):
         step = next(s for s in self.jobs["verify"]["steps"] if s["name"] == "PR title")

@@ -32,7 +32,7 @@ class PluginPipelineTests(unittest.TestCase):
         names = [s["name"] for s in self.jobs["verify"]["steps"]]
         self.assertEqual(names, ["Checkout", "PR title", "Setup Node", "Install Claude Code", "Validate plugins",
                                  "Lint plugins", "Workflow audit",
-                                 "Secret scan", "Eval scope"])
+                                 "Secret scan", "Dependency review", "Eval scope"])
 
     def test_every_step_after_checkout_survives_an_earlier_failure(self):
         steps = self.jobs["verify"]["steps"]
@@ -40,8 +40,8 @@ class PluginPipelineTests(unittest.TestCase):
         for step in steps[1:]:
             with self.subTest(step=step["name"]):
                 self.assertIn("!cancelled()", step["if"])
-        # The eval scope reads the API only, so it needs no checkout; every other step does.
-        for step in steps[1:-1]:
+        # The dependency review and the eval scope read the API only, so they need no checkout; every other step does.
+        for step in steps[1:-2]:
             with self.subTest(step=step["name"]):
                 self.assertIn("steps.checkout.outcome == 'success'", step["if"])
 

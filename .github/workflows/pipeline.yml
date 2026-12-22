@@ -1,7 +1,7 @@
 # atlas: repository
 name: pipeline
 
-# One graph for the repo's own CI: Verify (title, actionlint, zizmor, gitleaks) -> Tests -> Result.
+# One graph for the repo's own CI: Verify (title, actionlint, zizmor, gitleaks, dependency review) -> Tests -> Result.
 # pr.yml calls it on a PR that is ready for review and main.yml as its `ci` box on every push to main;
 # `pipeline / Result` is the one check to require.
 # This repo's own actions come from the checkout (`./actions/...`): the pipeline must be able to
@@ -49,6 +49,17 @@ jobs:
       - name: Secret scan
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
         uses: ./actions/gitleaks
+
+      - name: Dependency review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+          # The scorecard asks a third-party service, whose failure would fail the PR.
+          show-openssf-scorecard: false
+          show-patched-versions: true
 
   tests:
     name: Tests
