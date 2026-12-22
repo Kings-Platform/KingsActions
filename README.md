@@ -265,7 +265,7 @@ Breaking changes for consumers that move from `@v1` to `@v2`:
 
 Every PR that is ready for review runs one workflow, [`pr.yml`](.github/workflows/pr.yml), which calls
 the graph in [`pipeline.yml`](.github/workflows/pipeline.yml): `Verify` (the title carries a
-release type, actionlint over the workflows, a zizmor audit, a gitleaks secret scan), then `Tests`
+release type, actionlint over the workflows, a zizmor audit, a gitleaks secret scan, a [dependency review](#a-red-dependency-review)), then `Tests`
 (`compileall` over the actions and the unit tests in `tests/`), then `Result`, reported as
 `pipeline / Result`, the one check to require. Nothing runs on a draft, so that check stays absent
 until the PR is marked ready.
@@ -301,6 +301,21 @@ repo's own `.gitleaks.toml` applies. To scan your branch locally:
 ```bash
 gitleaks git --redact --log-opts="--text --remerge-diff origin/main..HEAD" .
 ```
+
+### A red `Dependency review`
+
+`plugin-pipeline`, `scripts-pipeline` and this repository's own CI run
+[`dependency-review-action`](https://github.com/actions/dependency-review-action) in `Verify` on pull
+requests. It reads only what the pull request adds or changes, and only high and critical
+vulnerabilities fail, in any scope (runtime, development or unknown): a CI-only tool also runs with the
+repository's token. It needs a public repository or GitHub Advanced Security.
+
+- **Catches:** an exact version (`==`), a range whose versions are all vulnerable, `package-lock.json`,
+  `uv.lock`, an action used by tag (`@v40` or `@v40.0.0`)
+- **Does not see:** a dependency with no version, an open range (`>=x`), an action pinned by SHA
+
+When it is red, move to the patched version shown in the job summary. No input covers a false alarm or
+an accepted risk: talk to the owner.
 
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
@@ -372,7 +387,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, secret scan, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, secret scan, dependency review, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
@@ -416,7 +431,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit, secret scan), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit, secret scan, dependency review), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/self-update.yml">self-update</a></td>
@@ -2426,7 +2441,7 @@ Verify  ->  Tests (ubuntu-latest) \
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off), `Dependency review` (PR events, see [A red `Dependency review`](#a-red-dependency-review)). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
 | `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
@@ -2679,7 +2694,7 @@ Python ─┘    Eval (plugins/b)  >->  Result  ->  Self-update
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off), `Dependency review` (PR events, see [A red `Dependency review`](#a-red-dependency-review)), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
 | `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
@@ -2708,7 +2723,7 @@ What stays outside the graph:
   extra job of the same `pr.yml`: it runs in parallel, is not part of `Result`, and the workflow still
   fires once per PR.
 - **The release.** `release.yml` calls the same pipeline first (a `ci` job), then `plugin-release`
-  with `ci: false`; the `PR title`, `Secret scan` and `Eval scope` steps are skipped on a push.
+  with `ci: false`; the `PR title`, `Secret scan`, `Dependency review` and `Eval scope` steps are skipped on a push.
 - **The title recheck.** Same as for scripts: [`pr-title-recheck`](.github/workflows/pr-title-recheck.yml)
   on `pull_request: edited` re-runs `Verify` (and with it `Eval`, which runs only if it is now in
   scope and Verify turned green) when the title's validity changed. Re-running the `Verify` job of a
