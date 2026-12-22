@@ -777,6 +777,10 @@ consumer, never directly in a production repo.
     <td>Builds the wheel and sdist with <code>python -m build</code> and uploads them as an artifact. Fails early on a shallow checkout or when tags exist but none is reachable from the commit, when the backend reads the version from git (hatch-vcs, setuptools-scm); a repository with no tag at all builds with a warning (its first release, version <code>0.1.dev</code>). Can check the built files carry an expected version. Outputs <code>dist-dir</code>, <code>version</code> and <code>files</code>.</td>
   </tr>
   <tr>
+    <td><a href="actions/python-lock/action.yml">python-lock</a></td>
+    <td>Limits every later <code>pip install</code> of the job to the versions in the project's <code>uv.lock</code>, through <code>PIP_CONSTRAINT</code>; uv only reads the lock. Fails when the lock is out of date, does nothing without one. Outputs <code>locked</code>. See <a href="#locked-versions-uvlock">Locked versions</a>.</td>
+  </tr>
+  <tr>
     <td><a href="actions/shell-unit-test/action.yml">shell-unit-test</a></td>
     <td>New name of <code>bats-run</code>: identical inputs and outputs, same script. <code>bats-run</code> is an alias kept until the next major.</td>
   </tr>
@@ -2155,6 +2159,43 @@ jobs:
 `pyproject.toml`. The runner is pytest when it is importable after the install or a pytest config
 exists, otherwise `unittest`. The checkout has the full history because a version read from git
 tags needs it.
+
+### Locked versions (`uv.lock`)
+
+[`python-lock`](actions/python-lock/action.yml) makes a job install the versions the project locked
+with [uv](https://docs.astral.sh/uv/), while pip keeps installing. It exports `uv.lock` as a
+constraints file and sets `PIP_CONSTRAINT` for the next steps; a `PIP_CONSTRAINT` the job already has
+is kept. Without a `uv.lock` in `working-directory` it logs one line, outputs `locked=false` and
+installs nothing. Call it after Python is set up and before the first `pip install`:
+
+```yaml
+steps:
+  - uses: actions/checkout@v7
+    with:
+      persist-credentials: false
+  - uses: actions/setup-python@v7
+    with:
+      python-version: '3.13'
+  - uses: Kings-Platform/KingsActions/actions/python-lock@v2
+  - run: python -m pip install '.[test]'
+```
+
+| Input | Default | Description |
+|---|---|---|
+| `working-directory` | `.` | Folder that holds `uv.lock`; parent folders are not searched |
+| `uv-version` | `0.14.0` | uv, installed in a virtual environment of its own |
+
+An out of date lock fails the step: run `uv lock` and commit `uv.lock`. What is **not** limited, or
+can break:
+
+- A package that is not in the lock installs without limit.
+- A package the lock takes from version control (git) installs without limit, and is named in a notice.
+- Local paths and workspace members are left out of the constraints; their dependencies are in.
+- Build dependencies (`build-system.requires`) of an isolated build: pip 26.2 and newer do not apply
+  `PIP_CONSTRAINT` to them (25.3 to 26.1 apply it with a deprecation warning).
+- A tool installed later in the same job at a version other than the locked one (for example a pinned
+  Ruff) fails with a resolution conflict.
+- All extras and dependency groups are exported, so a project with `tool.uv.conflicts` fails.
 
 ### Dev dependency guard
 
