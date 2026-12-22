@@ -1,0 +1,6 @@
+# Read by the CodeQL default setup of every repository whose `github-codeql-config-file` property points here.
+name: Kings CodeQL
+
+# Tests never reach a user, and their fake servers and sample data only raise false alarms.
+paths-ignore:
+  - "tests/**"
