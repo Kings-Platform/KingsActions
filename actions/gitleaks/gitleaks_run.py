@@ -23,6 +23,9 @@ SHA256 = {
 ARCHITECTURES = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}
 RELEASES = "https://github.com/gitleaks/gitleaks/releases/download"
 RETRY_WAITS = (5, 15, 30)
+# --text: a file marked binary or holding a NUL has no diff otherwise. --remerge-diff: neither does a
+# line typed while resolving a merge.
+DIFF_OPTS = "--text --remerge-diff"
 # gitleaks exits 1 on its own errors, so findings need a code of their own.
 LEAKS_EXIT = 42
 # A failed `git log` only shows up in the log: gitleaks reports "no leaks found" and exits 0.
@@ -86,10 +89,14 @@ def auth_env(token: str) -> dict[str, str]:
     if token:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         print(f"::add-mask::{basic}")
+        key = f"http.{os.environ.get('GITHUB_SERVER_URL') or 'https://github.com'}/.extraheader"
+        # The empty value drops a header a checkout persisted: GitHub rejects a second Authorization.
         env.update(
-            GIT_CONFIG_COUNT="1",
-            GIT_CONFIG_KEY_0="http.extraheader",
-            GIT_CONFIG_VALUE_0=f"Authorization: Basic {basic}",
+            GIT_CONFIG_COUNT="2",
+            GIT_CONFIG_KEY_0=key,
+            GIT_CONFIG_VALUE_0="",
+            GIT_CONFIG_KEY_1=key,
+            GIT_CONFIG_VALUE_1=f"Authorization: Basic {basic}",
         )
     return env
 
@@ -105,7 +112,8 @@ def pull_request_range(base: str, head: str, workspace: Path, token: str) -> str
     """Fetches what a shallow checkout lacks and returns the revisions that only the PR has."""
     shallow = git(["rev-parse", "--is-shallow-repository"], workspace) == "true"
     # The whole history: with a cut-off one, commits of the base look like commits of the PR.
-    command = ["fetch", "--no-tags", "--quiet", *(["--unshallow"] if shallow else []), "origin", base, head]
+    command = ["fetch", "--no-tags", "--no-recurse-submodules", "--quiet", *(["--unshallow"] if shallow else [])]
+    command += ["origin", base, head]
     git(command, workspace, auth_env(token))
     revisions = [head, f"^{base}"]
     # The base in the event can be older than the one the checked out merge commit was built on.
@@ -135,8 +143,7 @@ def scan(gitleaks: Path, revisions: str, workspace: Path, report: Path) -> tuple
             f"--exit-code={LEAKS_EXIT}",
             "--report-format=json",
             f"--report-path={report}",
-            # Without --remerge-diff a secret typed while resolving a merge is in no diff at all.
-            f"--log-opts=--remerge-diff {revisions}",
+            f"--log-opts={DIFF_OPTS} {revisions}",
             ".",
         ],
         cwd=workspace,

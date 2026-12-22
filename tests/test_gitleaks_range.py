@@ -63,7 +63,8 @@ class PullRequestRangeTests(unittest.TestCase):
         self.git("checkout", "-q", "FETCH_HEAD", cwd=self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             revisions = gitleaks_run.pull_request_range(event_base or base, head, self.work, token)
-        log = self.git("log", "-p", "-U0", "--remerge-diff", *revisions.split(), cwd=self.work)
+        opts = gitleaks_run.DIFF_OPTS.split()
+        log = self.git("log", "-p", "-U0", *opts, *revisions.split(), cwd=self.work)
         return [line[1:] for line in log.splitlines() if line.startswith("+") and not line.startswith("+++")]
 
     def test_secret_added_then_removed_inside_the_pr_is_scanned(self):
@@ -99,6 +100,14 @@ class PullRequestRangeTests(unittest.TestCase):
         self.commit("old.txt", "typed-in-the-resolution")
         self.assertIn("typed-in-the-resolution", self.added_lines())
 
+    def test_content_of_binary_and_no_diff_files_is_scanned(self):
+        self.commit(".gitattributes", "*.txt -diff")
+        self.commit("marked.txt", "behind-the-attribute")
+        self.commit("blob", "beside-a-nul\0")
+        added = self.added_lines()
+        self.assertIn("behind-the-attribute", added)
+        self.assertIn("beside-a-nul\0", added)
+
     def test_stale_base_in_the_event_is_completed_by_the_merge_commit(self):
         stale = self.git("rev-parse", "main")
         self.commit("new.txt", "from-the-pr")
@@ -125,8 +134,21 @@ class PullRequestRangeTests(unittest.TestCase):
             self.assertNotIn(token, " ".join(command))
             self.assertNotIn(basic, " ".join(command))
         fetch_envs = [env for command, env in calls if command[:2] == ["git", "fetch"] and env]
-        self.assertEqual(fetch_envs[0]["GIT_CONFIG_VALUE_0"], f"Authorization: Basic {basic}")
+        self.assertEqual(fetch_envs[0]["GIT_CONFIG_VALUE_1"], f"Authorization: Basic {basic}")
         self.assertNotIn(basic, (self.work / ".git" / "config").read_text())
+        fetch = next(command for command, _ in calls if "--unshallow" in command)
+        self.assertIn("--no-recurse-submodules", fetch)
+
+    def test_token_header_is_masked_and_only_for_the_github_server(self):
+        basic = base64.b64encode(b"x-access-token:t").decode()
+        for server, expected in (("", "https://github.com"), ("https://ghe.example", "https://ghe.example")):
+            output = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": server}), contextlib.redirect_stdout(output):
+                env = gitleaks_run.auth_env("t")
+            self.assertEqual(output.getvalue(), f"::add-mask::{basic}\n")
+            keys = [env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_KEY_1"]]
+            self.assertEqual(keys, [f"http.{expected}/.extraheader"] * 2)
+            self.assertEqual(env["GIT_CONFIG_VALUE_0"], "")
 
     def test_event_selects_the_revisions(self):
         payload = self.tmp / "event.json"

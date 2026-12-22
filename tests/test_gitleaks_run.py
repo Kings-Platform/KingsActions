@@ -61,6 +61,19 @@ class InstallTests(TempDirTest):
                     gitleaks_run.release_arch(system, machine)
 
 
+    def test_archive_member_that_escapes_the_directory_is_rejected(self):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            link = tarfile.TarInfo("gitleaks")
+            link.type, link.linkname = tarfile.SYMTYPE, "/bin/sh"
+            tar.addfile(link)
+        archive = buffer.getvalue()
+        pinned = {"x64": hashlib.sha256(archive).hexdigest()}
+        with mock.patch.object(gitleaks_run, "fetch", return_value=archive), mock.patch.dict(gitleaks_run.SHA256, pinned):
+            with self.assertRaises(tarfile.TarError):
+                gitleaks_run.install(self.tmp, "x64")
+
+
 class FetchTests(TempDirTest):
     def fetch(self, *outcomes):
         with mock.patch("urllib.request.urlopen", side_effect=outcomes) as urlopen, mock.patch("time.sleep"):
@@ -142,7 +155,8 @@ class ScanTests(TempDirTest):
         self.assertNotIn(CANARY, output)
         self.assertNotIn("could not scan", output)
         self.assertIn("--redact=100", self.seen["argv"])
-        self.assertIn("--log-opts=--remerge-diff --all", self.seen["argv"])
+        self.assertIn("--log-opts=--text --remerge-diff --all", self.seen["argv"])
+        self.assertIn(f"--exit-code={gitleaks_run.LEAKS_EXIT}", self.seen["argv"])
 
     def test_token_does_not_reach_gitleaks(self):
         self.run_main()
@@ -152,6 +166,16 @@ class ScanTests(TempDirTest):
         self.assertEqual(self.run_main(report=None, code=1), 2)
         self.assertIn("could not scan", self.out.getvalue())
         self.assertNotIn("secret(s) found", self.out.getvalue())
+
+    def test_error_exit_with_a_report_does_not_pass(self):
+        self.assertEqual(self.run_main(code=1), 2)
+
+    def test_failed_install_does_not_pass_and_its_message_is_escaped(self):
+        error = gitleaks_run.ScanError("first\nsecond")
+        with mock.patch.object(gitleaks_run, "install", side_effect=error), \
+                mock.patch.object(gitleaks_run, "release_arch", return_value="x64"):
+            self.assertEqual(gitleaks_run.main(), 2)
+        self.assertEqual(self.out.getvalue(), "::error title=gitleaks could not scan::first%0Asecond\n")
 
     def test_git_failure_that_exits_zero_does_not_pass(self):
         self.assertEqual(self.run_main(log="7:26PM ERR [git] fatal: bad revision\n"), 2)

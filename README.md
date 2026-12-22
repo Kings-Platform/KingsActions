@@ -267,7 +267,8 @@ Every PR that is ready for review runs one workflow, [`pr.yml`](.github/workflow
 the graph in [`pipeline.yml`](.github/workflows/pipeline.yml): `Verify` (the title carries a
 release type, actionlint over the workflows, a zizmor audit, a gitleaks secret scan), then `Tests`
 (`compileall` over the actions and the unit tests in `tests/`), then `Result`, reported as
-`pipeline / Result`, the one check to require. Nothing runs on a draft, so that check stays absent until the PR is marked ready.
+`pipeline / Result`, the one check to require. Nothing runs on a draft, so that check stays absent
+until the PR is marked ready.
 `main.yml` calls `pipeline.yml` as its `ci` box. [`title-recheck.yml`](.github/workflows/title-recheck.yml) re-runs `Verify`
 when a title edit changes the verdict. To run the tests locally (standard library only):
 
@@ -298,7 +299,7 @@ replace a real one. A fake value takes a `gitleaks:allow` comment on its line, o
 repo's own `.gitleaks.toml` applies. To scan your branch locally:
 
 ```bash
-gitleaks git --redact --log-opts="--remerge-diff origin/main..HEAD" .
+gitleaks git --redact --log-opts="--text --remerge-diff origin/main..HEAD" .
 ```
 
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
