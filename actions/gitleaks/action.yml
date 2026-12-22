@@ -1,0 +1,21 @@
+name: gitleaks
+description: >
+  Scans for committed secrets with a pinned, checksum-verified gitleaks (Linux x64 and arm64). On a
+  pull request, scans every commit of the PR and nothing of the base; on any other event, the history
+  present in the checkout. Secrets are redacted and become error annotations; the step fails on any
+  finding. The caller's .gitleaks.toml and .gitleaksignore apply. Expects a checkout.
+
+inputs:
+  github-token:
+    description: Token that fetches the history of the pull request (contents read)
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run gitleaks
+      run: python3 "${{ github.action_path }}"/gitleaks_run.py
+      shell: bash
+      env:
+        INPUTS_GITHUB_TOKEN: ${{ inputs.github-token }}

@@ -1,7 +1,7 @@
 # atlas: repository
 name: pipeline
 
-# One graph for the repo's own CI: Verify (title, actionlint, zizmor) -> Tests -> Result.
+# One graph for the repo's own CI: Verify (title, actionlint, zizmor, gitleaks) -> Tests -> Result.
 # pr.yml calls it on a PR that is ready for review and main.yml as its `ci` box on every push to main;
 # `pipeline / Result` is the one check to require.
 # This repo's own actions come from the checkout (`./actions/...`): the pipeline must be able to
@@ -45,6 +45,10 @@ jobs:
         uses: ./actions/zizmor
         with:
           min-severity: low
+
+      - name: Secret scan
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
+        uses: ./actions/gitleaks
 
   tests:
     name: Tests
