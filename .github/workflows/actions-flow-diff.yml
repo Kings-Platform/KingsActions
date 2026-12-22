@@ -16,8 +16,7 @@ jobs:
     # A PR workflow can also be called on a push, where there is nothing to compare: skipped, not red.
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    # The recheck and evidence helpers wait for the whole run: a stuck drawing must not hold them.
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -30,4 +29,7 @@ jobs:
 
       # Pinned to a commit until Actions Atlas has a release.
       - name: Comment the changed workflows
+        # The recheck and evidence helpers wait for the whole run, and skip a cancelled one: a stuck
+        # drawing ends here as a failure, before the limit of the job cancels the run.
+        timeout-minutes: 5
         uses: Kings-Products/actions-atlas/actions/flow-comment@754a003bb433e8e9434b862dc19aa00dbeefa08f
