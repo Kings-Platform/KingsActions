@@ -372,7 +372,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/plugin-pipeline.yml">plugin-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
+    <td>The whole PR (and push) pipeline of a Claude Code plugin repository as one graph: <code>Verify</code> (PR title, validate, lint, workflow audit, secret scan, eval scope) and <code>Python</code> (<code>python-quality</code>) in parallel, then <code>Eval (&lt;plugin&gt;)</code> on a matrix of plugins (spends Claude quota; never for a draft, a fork or a PR that changes nothing under <code>eval-paths</code>), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr-1">One workflow per PR</a> under Claude Code plugins.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/python-quality.yml">python-quality</a></td>
@@ -416,7 +416,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/scripts-pipeline.yml">scripts-pipeline</a></td>
-    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
+    <td>The whole PR (and push) pipeline of a script repository as one graph: <code>Verify</code> (PR title, shell lint, text guard, extra script, workflow audit, secret scan), then <code>Tests</code> on a matrix of runners (bats, Python, Node, extra script off Linux), then <code>Result</code>, the one job to require, then the optional <code>Self-update</code>. See <a href="#one-workflow-per-pr">One workflow per PR</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/self-update.yml">self-update</a></td>
@@ -2426,7 +2426,7 @@ Verify  ->  Tests (ubuntu-latest) \
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Shell lint`, `Text guard`, `Extra script`, `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off). Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Tests (<os>)` | Only after `Verify` passed | One job per runner of `os`. Steps: `Shell syntax` (non-Linux: the macOS `/bin/bash` 3.2 check that `Verify` cannot do), `Bats`, `Python`, `Node`, `Extra script` (non-Linux only, Linux ran it in `Verify`). Also all steps run despite a failure |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`: green only when `Verify` and every `Tests` leg succeeded. A failed, cancelled **or skipped** job is red, so `Tests` skipped because `Verify` failed cannot pass |
 | `Self-update` | After a green `Result`, on a PR | Merges a CI-only PR of the Kings Agent when the caller passes `actions-bot-private-key`, see [Auto-merge](#example-auto-merge-for-ci-only-pull-requests). Never a required check |
@@ -2679,7 +2679,7 @@ Python ─┘    Eval (plugins/b)  >->  Result  ->  Self-update
 
 | Job | Runs | What it does |
 |---|---|---|
-| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
+| `Verify` (Linux) | Always | Steps: `PR title` (PR events, input `pr-title`), `Setup Node`, `Install Claude Code`, `Validate plugins` (`claude plugin validate`, `strict`), `Lint plugins` (`plugin-lint`, with the `private-names` secret), `Workflow audit` (zizmor, input `audit`), `Secret scan` (PR events, [`gitleaks`](actions/gitleaks/action.yml), no input turns it off), `Eval scope`. Every step runs even when an earlier one failed, so one run lists every problem; the job fails if any step did |
 | `Python` | Always, in parallel with `Verify` | Calls [`python-quality`](.github/workflows/python-quality.yml): `Ruff` (inputs `python-lint`, `python-format`, with the repo's own Ruff config), then `Tests` (when the `python-tests` folder has `.py` files) |
 | `Eval (<plugin>)` | Only after `Verify` and `Python` passed, and only when `Eval scope` said so | One job per entry of `plugins`, each calling [`plugin-eval`](.github/workflows/plugin-eval.yml): cost ceiling, usage report and report artifact included |
 | `Result` | Always (`if: always()`) | [`jobs-result`](actions/jobs-result/action.yml) over `toJSON(needs)`, with `allow-skipped: eval`. `Eval` may be skipped; any other skipped, failed or cancelled job is red |
