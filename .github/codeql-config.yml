@@ -1,7 +1,6 @@
-# Read by the CodeQL default setup of every repository whose `github-codeql-config-file` property points here.
-name: Kings CodeQL
+# Read by the CodeQL default setup, through the `github-codeql-config-file` property of this repository.
+name: CodeQL
 
-# Only for a repository whose `tests/` holds nothing but tests: their fake servers and sample data raise
-# false alarms. Code that CI runs with a token must stay in the analysis.
+# Fake servers and sample data of the tests raise false alarms.
 paths-ignore:
   - "tests/**"
