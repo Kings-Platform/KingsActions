@@ -31,7 +31,8 @@ class PluginPipelineTests(unittest.TestCase):
     def test_verify_steps_in_order(self):
         names = [s["name"] for s in self.jobs["verify"]["steps"]]
         self.assertEqual(names, ["Checkout", "PR title", "Setup Node", "Install Claude Code", "Validate plugins",
-                                 "Lint plugins", "Workflow audit", "Eval scope"])
+                                 "Lint plugins", "Workflow audit",
+                                 "Secret scan", "Eval scope"])
 
     def test_every_step_after_checkout_survives_an_earlier_failure(self):
         steps = self.jobs["verify"]["steps"]
