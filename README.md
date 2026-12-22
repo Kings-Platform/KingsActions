@@ -265,9 +265,9 @@ Breaking changes for consumers that move from `@v1` to `@v2`:
 
 Every PR that is ready for review runs one workflow, [`pr.yml`](.github/workflows/pr.yml), which calls
 the graph in [`pipeline.yml`](.github/workflows/pipeline.yml): `Verify` (the title carries a
-release type, actionlint over the workflows, a zizmor audit), then `Tests` (`compileall` over the
-actions and the unit tests in `tests/`), then `Result`, reported as `pipeline / Result`, the one check
-to require. Nothing runs on a draft, so that check stays absent until the PR is marked ready.
+release type, actionlint over the workflows, a zizmor audit, a gitleaks secret scan), then `Tests`
+(`compileall` over the actions and the unit tests in `tests/`), then `Result`, reported as
+`pipeline / Result`, the one check to require. Nothing runs on a draft, so that check stays absent until the PR is marked ready.
 `main.yml` calls `pipeline.yml` as its `ci` box. [`title-recheck.yml`](.github/workflows/title-recheck.yml) re-runs `Verify`
 when a title edit changes the verdict. To run the tests locally (standard library only):
 
@@ -290,6 +290,16 @@ line above.
 CodeQL runs through GitHub's default setup, with no workflow file. What it leaves out is in
 [`.github/codeql-config.yml`](.github/codeql-config.yml): GitHub reads it because the repository's
 custom property `github-codeql-config-file` has the value `./.github/codeql-config.yml`.
+
+Every PR is also scanned for secrets by [`actions/gitleaks`](actions/gitleaks/action.yml), commit by
+commit: a secret removed later in the same PR was already public, so it still fails. Revoke and
+replace a real one. A fake value takes a `gitleaks:allow` comment on its line, or its fingerprint
+(shown in the annotation) in `.gitleaksignore` when an earlier commit already has the line. A
+repo's own `.gitleaks.toml` applies. To scan your branch locally:
+
+```bash
+gitleaks git --redact --log-opts="--remerge-diff origin/main..HEAD" .
+```
 
 Workflows and actions can also be tested locally with [`act`](https://github.com/nektos/act), which runs
 the jobs in a Docker container simulating the runner:
@@ -695,6 +705,10 @@ consumer, never directly in a production repo.
   <tr>
     <td><a href="actions/zizmor/action.yml">zizmor</a></td>
     <td>Installs a pinned zizmor and audits workflows and actions offline, with annotations; the config is the input, the caller's <code>zizmor.yml</code> or the bundled default.</td>
+  </tr>
+  <tr>
+    <td><a href="actions/gitleaks/action.yml">gitleaks</a></td>
+    <td>Installs a pinned, checksum-verified gitleaks (Linux) and scans every commit of a pull request, or the checkout's history on other events, with redacted error annotations; the caller's <code>.gitleaks.toml</code> and <code>.gitleaksignore</code> apply.</td>
   </tr>
   <tr>
     <td><a href="actions/docs-ci-config/action.yml">docs-ci-config</a></td>
