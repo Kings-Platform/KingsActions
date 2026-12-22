@@ -405,7 +405,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href=".github/workflows/self-update.yml">self-update</a></td>
-    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
+    <td>Last job of a PR pipeline: merges a PR of the Kings Agent that only touches <code>.github/</code> (or only its <code>workflows/</code>, with <code>workflows-only</code>) and asks for no release, once the required check passed in the same run. Built into <code>plugin-pipeline</code> and <code>scripts-pipeline</code>. Never a required check. See <a href="#example-auto-merge-for-ci-only-pull-requests">Auto-merge for CI-only pull requests</a>.</td>
   </tr>
   <tr>
     <td><a href=".github/workflows/site-build.yml">site-build</a></td>
@@ -506,7 +506,7 @@ consumer, never directly in a production repo.
   </tr>
   <tr>
     <td><a href="actions/ci-self-update/action.yml">ci-self-update</a></td>
-    <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, starts with one of <code>allowed-paths</code>, the author of the PR and of every commit in it is in <code>allowed-authors</code>, its head is still the commit the pipeline tested (<code>head-sha</code>, the event's head by default), it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
+    <td>Merges a PR directly when it is CI-only: it targets the default branch (sync PRs into other branches are left alone), it changes at least one file, every changed path, renames included, is one of <code>allowed-paths</code> or inside one, the author of the PR and of every commit in it is in <code>allowed-authors</code>, its head is still the commit the pipeline tested (<code>head-sha</code>, the event's head by default), it is not a draft and the title asks for no release. Anything else is left alone, silently. Takes <code>pr-number</code>. It is the last job of a PR pipeline, so it does not read the required check: it runs only after the job that gates the merge succeeded. Needs a token that writes pull requests and merges past the ruleset (a GitHub App token). See <a href="#example-auto-merge-for-ci-only-pull-requests">the example</a>.</td>
   </tr>
   <tr>
     <td><a href="actions/gitflow-sync-open/action.yml">gitflow-sync-open</a></td>
@@ -907,12 +907,14 @@ and a missing job with a notice, and fails only on an API error.
 label. The GitHub App merges it directly with `--admin` (`gh` applies the ruleset bypass only with it, and GitHub's own auto-merge never does). Run it as the
 last job of the PR pipeline, after the job that is the required check: the run itself proves the check is green, so
 there is no `workflow_run` workflow (it only fires for workflows already on the default branch, and zizmor rejects
-it). A PR that does not qualify is left alone, silently.
+it). A PR that does not qualify is left alone, silently. A temporary failure of GitHub (a 5xx, a rate limit, a timeout, a
+base branch that another merge just moved) is tried again up to three times.
 
 `plugin-pipeline` and `scripts-pipeline` already end with this job: pass them the secret
 `actions-bot-private-key` to turn it on. A pipeline of the repository's own calls the
 [`self-update`](.github/workflows/self-update.yml) workflow, which uses the Kings Actions Bot and accepts only
-PRs of the Kings Agent:
+PRs of the Kings Agent. With `workflows-only: true` it accepts only
+`.github/workflows/`, for a repository that keeps code elsewhere in `.github/`:
 
 ```yaml
 # last job of the PR pipeline
