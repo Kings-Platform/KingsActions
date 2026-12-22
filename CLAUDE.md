@@ -32,10 +32,11 @@
 - A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
   `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O passo
   `PR title` do `Verify` barra título sem tipo, e no push o `release` falha se o commit veio de um PR sem tipo no assunto e sem label `no-version` (`require-type-on-push: 'false'` desliga; push direto só avisa). O merge é **squash** (o assunto do commit é o título).
-- O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` (padrão em "Delivery graph standard" do README):
+- O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` → `site` (padrão em "Delivery graph standard" do README):
   - `ci`: o `pipeline.yml` no commit do merge (o passo `PR title` só roda em PR); `release` tem `needs: ci`.
   - `release`: lê o tipo do assunto do commit (`pr-title-check` com `required: 'false'`); com `none` (ou `no-version`) termina verde com `released: false`. Senão calcula a versão a partir da última release publicada e cria `vX.Y.Z` + a GitHub Release no commit do merge.
   - `deploy` (só se `released`): move a major (`git/major-tag-move`), no environment `release`.
+  - `site` (só se `released`, depois do `deploy`): gera o site de referência com o Actions Atlas a partir da tag e publica no Pages. As regras próprias deste repo ficam em `actions-atlas.yml`.
   - O workflow inteiro usa o grupo de `concurrency` `release` (`cancel-in-progress: false`), pra dois merges seguidos não calcularem a mesma versão.
 - O que escreve no repo (tag, release, push) usa o token do **Kings Actions Bot** (GitHub App, `actions/create-github-app-token` aqui, `git/bot-token` nos reusable workflows; chave em `KINGS_ACTIONS_BOT_PRIVATE_KEY`, client id na variável `KINGS_ACTIONS_BOT_CLIENT_ID`): o `GITHUB_TOKEN` não passa os rulesets de branch nem dispara os checks do commit.
 - A versão **não** está no `pyproject.toml` (`dynamic`): a fonte da verdade é a última tag de release.

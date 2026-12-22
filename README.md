@@ -1627,7 +1627,7 @@ implicit `success()`; none does here, and one that should run anyway needs `!can
 > repository follows.
 
 Every workflow that delivers on a push to `main` shows the same boxes, in this order:
-`ci` → `release` → `deploy`.
+`ci` → `release` → `deploy`. A repository with a static site has one more deploy box, `deploy / site`.
 
 | Box | What it does | Permissions |
 |---|---|---|
@@ -1641,7 +1641,7 @@ cancels a release in flight; where the group sits differs:
 
 | Workflow | Group | Level |
 |---|---|---|
-| `main` (this repo) | `release` | Workflow: covers `ci`, `release` and `deploy`; `deploy` sets none |
+| `main` (this repo) | `release` | Workflow: covers `ci`, `release`, `deploy` and `deploy / site`; the last two set none |
 | `plugin-release` | `plugin-release-<repo>` on `release`; `plugin-deploy-<repo>-<suffix>` on each `deploy` matrix entry | Job |
 | `python-module-release` | `python-module-release-<repo>` on `release` (it has no `deploy` job) | Job |
 | `python-module-dev-release` | none: a manual run, and the run number keeps each pre-release unique | n/a |
