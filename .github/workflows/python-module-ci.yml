@@ -94,6 +94,8 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           RUFF_VERSION: ${{ inputs.ruff-version }}
+          # A version pinned here: the project's uv.lock must not limit it.
+          PIP_CONSTRAINT: ''
 
       - uses: Kings-Platform/KingsActions/actions/python-unit-test@v2
         with:

@@ -29,7 +29,9 @@ def append(path: str | None, text: str) -> None:
 
 
 def pip_install(requirement: str) -> None:
-    if subprocess.run([sys.executable, "-m", "pip", "install", "-q", requirement]).returncode != 0:
+    # Every requirement here is a version pinned by this action: the project's uv.lock must not limit it.
+    env = {k: v for k, v in os.environ.items() if k != "PIP_CONSTRAINT"}
+    if subprocess.run([sys.executable, "-m", "pip", "install", "-q", requirement], env=env).returncode != 0:
         fail(f"pip install {requirement} failed")
 
 

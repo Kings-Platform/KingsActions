@@ -26,6 +26,9 @@ runs:
     - name: Install graphifyy
       run: pip install graphifyy==0.9.105
       shell: bash
+      env:
+        # A version pinned here: the project's uv.lock must not limit it.
+        PIP_CONSTRAINT: ''
 
     - id: run
       name: Run graphify update

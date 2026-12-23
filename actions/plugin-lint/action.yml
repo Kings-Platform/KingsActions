@@ -37,6 +37,9 @@ runs:
         "$RUNNER_TEMP/plugin-lint/bin/pip" install --quiet --only-binary :all: --require-hashes
         -r "$GITHUB_ACTION_PATH/requirements.txt"
       shell: bash
+      env:
+        # A version pinned here: the project's uv.lock must not limit it.
+        PIP_CONSTRAINT: ''
 
     - name: Lint plugins
       run: '"$RUNNER_TEMP/plugin-lint/bin/python" "$GITHUB_ACTION_PATH/plugin_lint.py"'

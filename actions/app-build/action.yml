@@ -84,6 +84,10 @@ runs:
         key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
         restore-keys: ${{ inputs.clear-cache != 'true' && format('nuitka-{0}-', runner.os) || '' }}
 
+    # The build script installs the project: its virtual environment's pip reads the same PIP_CONSTRAINT.
+    - name: Limit pip to uv.lock
+      uses: Kings-Platform/KingsActions/actions/python-lock@v2
+
     - id: build
       name: build
       uses: Kings-Platform/KingsActions/actions/build@v2

@@ -55,6 +55,9 @@ runs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    - name: Limit pip to uv.lock
+      uses: Kings-Platform/KingsActions/actions/python-lock@v2
+
     - name: Install the project
       run: python -m pip install -e "$INSTALL"
       shell: bash
@@ -87,6 +90,8 @@ runs:
       shell: bash
       env:
         RUFF_VERSION: ${{ inputs.ruff-version }}
+        # A version pinned here: the project's uv.lock must not limit it.
+        PIP_CONSTRAINT: ''
 
     - name: Lint with ruff
       if: inputs.ruff == 'true'

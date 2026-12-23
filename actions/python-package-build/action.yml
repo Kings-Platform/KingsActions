@@ -54,6 +54,8 @@ runs:
       shell: bash
       env:
         BUILD_VERSION: ${{ inputs.build-version }}
+        # A version pinned here: the project's uv.lock must not limit it.
+        PIP_CONSTRAINT: ''
 
     - id: build
       name: Build package
