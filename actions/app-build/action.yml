@@ -5,6 +5,7 @@ description: >
   be done by the caller. Shared by every workflow that builds the executable (release and
   dev release) so the build is always the same. The caller needs `actions: write` only when
   clear-cache is 'true'.
+  With a uv.lock in the repo, the pip of the build script only installs its versions (`uv pip` does not follow it).
 
 inputs:
   mode:

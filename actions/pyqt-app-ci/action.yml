@@ -5,6 +5,7 @@ description: >
   notice while their folder does not exist. Expects the checkout to be done by the caller, with the
   full history when the version is read from git tags. Shared by the `pyqt-app-ci` workflow and
   `app-distribution`, so both run the very same checks.
+  With a uv.lock in the repo, the project is installed in its versions.
 
 inputs:
   python-version:
