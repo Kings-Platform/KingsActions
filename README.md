@@ -1,7 +1,7 @@
 # KingsActions
 
 [![Release](https://img.shields.io/badge/release-v2-orange)](https://github.com/Kings-Platform/KingsActions/releases)
-[![Documentation](https://img.shields.io/badge/documentation-Actions_Atlas-8250df)](https://kings-platform.github.io/KingsActions/)
+[![Documentation](https://img.shields.io/badge/GitHub_Pages-documentation-8250df?logo=githubpages&logoColor=white)](https://kings-platform.github.io/KingsActions/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-brightgreen)](./LICENSE)
 
 GitHub Actions and reusable workflows for any project: CI, releases, versioning and docs, written once
