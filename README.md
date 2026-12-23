@@ -2185,17 +2185,24 @@ steps:
 | `working-directory` | `.` | Folder that holds `uv.lock`; parent folders are not searched |
 | `uv-version` | `0.14.0` | uv, installed in a virtual environment of its own |
 
-An out of date lock fails the step: run `uv lock` and commit `uv.lock`. What is **not** limited, or
-can break:
+An out of date lock fails the step: run `uv lock` and commit `uv.lock`.
 
-- A package that is not in the lock installs without limit.
-- A package the lock takes from version control (git) installs without limit, and is named in a notice.
-- Local paths and workspace members are left out of the constraints; their dependencies are in.
-- Build dependencies (`build-system.requires`) of an isolated build: pip 26.2 and newer do not apply
-  `PIP_CONSTRAINT` to them (25.3 to 26.1 apply it with a deprecation warning).
-- A tool installed later in the same job at a version other than the locked one (for example a pinned
-  Ruff) fails with a resolution conflict.
+- Set `requires-python` in `pyproject.toml`. Without it uv takes the running Python's, so a good lock
+  looks out of date on another version (the step warns, or fails saying so).
+- Only versions are locked: pip checks neither the lock's hashes nor its index.
+- Not limited: packages that are not in the lock, and packages the lock takes from git (named in a notice).
+- Local paths and workspace members are left out; their dependencies are in.
+- Build dependencies (`build-system.requires`): pip's own isolated builds stop getting `PIP_CONSTRAINT`
+  from 26.2. `python -m build` (1.6.1 with pip 26.3.1) still passes it to its build environment.
 - All extras and dependency groups are exported, so a project with `tool.uv.conflicts` fails.
+- A pinned tool at a version other than the locked one (for example Ruff) conflicts. Install it with
+  the variable empty:
+
+```yaml
+  - run: python -m pip install 'ruff==0.17.7'
+    env:
+      PIP_CONSTRAINT: ''
+```
 
 ### Dev dependency guard
 

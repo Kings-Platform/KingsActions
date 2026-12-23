@@ -10,6 +10,9 @@ from pathlib import Path
 VCS_LINE = re.compile(r"^(\S+) @ (?:git|hg|svn|bzr)\+")
 # Part of the message of the pinned uv for an out of date lock; its exit code is shared with others.
 STALE = "needs to be updated, but `--locked` was provided"
+# uv's warning when the project sets none: it then takes the one of the running Python, and a lock made
+# with another version is reported as out of date.
+NO_REQUIRES_PYTHON = "No `requires-python` value found"
 EXPORT = (
     "export", "--locked", "--all-extras", "--all-groups",
     # Local paths, workspace members and the project itself are not valid constraints.
@@ -51,13 +54,20 @@ def install_uv(folder: Path, version: str) -> Path:
 
 
 def export(uv: Path, project: Path) -> str:
-    # UV_FROZEN would skip the check that --locked asks for.
-    env = {k: v for k, v in os.environ.items() if k != "UV_FROZEN"}
+    # UV_FROZEN would skip the check that --locked asks for, UV_NO_DEV would leave the dev group out.
+    env = {k: v for k, v in os.environ.items() if k not in ("UV_FROZEN", "UV_NO_DEV")}
     command = [str(uv), *EXPORT, "--python", sys.executable, "--no-python-downloads", "--color", "never"]
     result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, encoding="utf-8")
     print(result.stderr, end="")
+    unpinned = NO_REQUIRES_PYTHON in result.stderr
     if result.returncode == 0:
+        if unpinned:
+            print("::warning title=python-lock::pyproject.toml has no requires-python: another Python version "
+                  "can make uv.lock look out of date. Set it and run `uv lock`")
         return result.stdout
+    if unpinned:
+        fail("uv could not export uv.lock and pyproject.toml has no requires-python: set it, run `uv lock` "
+             "and commit uv.lock")
     if STALE in result.stderr:
         fail("uv.lock is out of date: run `uv lock` and commit uv.lock")
     fail(f"uv could not export uv.lock (exit {result.returncode}), and did not report it as out of date: "
