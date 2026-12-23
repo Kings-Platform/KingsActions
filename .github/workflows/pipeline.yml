@@ -80,7 +80,7 @@ jobs:
         with:
           python-version: '3.13'
 
-      # Only the action.yml parse test needs it; the scripts themselves are stdlib-only.
+      # For the action.yml parse test and the few scripts that read YAML; the others are stdlib-only.
       - name: Install PyYAML
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python -m pip install pyyaml

@@ -46,6 +46,34 @@ class PluginLintTests(unittest.TestCase):
     def test_a_clean_plugin_passes(self):
         self.assertEqual(self.run_lint(), (0, []))
 
+    def test_a_frontmatter_that_is_not_valid_yaml_fails(self):
+        for value in ("Stops when blocked: ask first", "`x` runs", '"Open" and more', "'It's open'"):
+            for rel, tools in (("skills/review/SKILL.md", ""), ("agents/helper.md", "tools: Read\n")):
+                with self.subTest(value=value, file=rel):
+                    path = self.plugin / rel
+                    before = path.read_text(encoding="utf-8")
+                    name = "review" if "review" in rel else "helper"
+                    write(self.plugin, rel, f"---\nname: {name}\ndescription: {value}\n{tools}---\n\nBody: `x`.\n")
+                    code, errors = self.run_lint()
+                    path.write_text(before, encoding="utf-8")
+                    self.assertEqual((code, len(errors)), (1, 1), errors)
+                    self.assertIn("frontmatter is not valid YAML", errors[0])
+                    self.assertIn("line=3::", errors[0])
+
+    def test_the_line_counts_blank_lines_and_indented_markers(self):
+        write(self.plugin, "skills/review/SKILL.md", "---\n\n\nname: review\ndescription: Stops: now\n ---\n\nBody: `x`: y\n")
+        code, errors = self.run_lint()
+        self.assertEqual((code, len(errors)), (1, 1), errors)
+        self.assertIn("line=5::", errors[0])
+
+    def test_a_value_yaml_can_read_passes(self):
+        for value in ("'Stops: it''s blocked #1'", '"Stops: \\"now\\" #1"', ">-\n  Stops: now #1", "See https://x.y/z#a",
+                      "At 10:30, C# too", "First line\n  second line", "|\n  a: b", "2026-02-30"):
+            with self.subTest(value=value):
+                write(self.plugin, "skills/review/SKILL.md",
+                      f"---\nname: review\ndescription: {value}\nmetadata:\n  owner: me\nallowed-tools: [Read, Grep]\n---\n")
+                self.assertEqual(self.run_lint(), (0, []))
+
     def test_no_plugin_fails(self):
         self.tmp.cleanup()
         self.root.mkdir()

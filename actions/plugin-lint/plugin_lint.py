@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+import yaml
+
 from plugins import find_plugins
 
 MODEL_ALIASES = {"haiku", "sonnet", "opus", "inherit", "fable"}
@@ -50,11 +52,27 @@ def parse_frontmatter(text: str) -> dict[str, tuple[str, int]] | None:
     return None
 
 
+def check_yaml(report: Report, md: Path, text: str) -> None:
+    """Claude Code tolerates a frontmatter that is not valid YAML; other tools reject the file."""
+    lines = text.splitlines()[1:]
+    end = next(i for i, line in enumerate(lines) if line.strip() == "---")
+    try:
+        # compose, not load: only the syntax matters, not the type of each value.
+        yaml.compose("\n".join(lines[:end]), Loader=yaml.SafeLoader)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        reason = getattr(error, "problem", None) or "syntax error"
+        report.error(md, mark.line + 2 if mark else 1,
+                     f"frontmatter is not valid YAML: {reason}. A text with ': ' or that starts with a symbol needs quotes")
+
+
 def check_skill(report: Report, skill_md: Path) -> None:
-    meta = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
+    text = skill_md.read_text(encoding="utf-8")
+    meta = parse_frontmatter(text)
     if meta is None:
         report.error(skill_md, 1, "SKILL.md has no YAML frontmatter")
         return
+    check_yaml(report, skill_md, text)
     folder = skill_md.parent.name
     name, line = meta.get("name", ("", 1))
     if name != folder:
@@ -64,10 +82,12 @@ def check_skill(report: Report, skill_md: Path) -> None:
 
 
 def check_agent(report: Report, agent_md: Path) -> None:
-    meta = parse_frontmatter(agent_md.read_text(encoding="utf-8"))
+    text = agent_md.read_text(encoding="utf-8")
+    meta = parse_frontmatter(text)
     if meta is None:
         report.error(agent_md, 1, "agent has no YAML frontmatter")
         return
+    check_yaml(report, agent_md, text)
     name, line = meta.get("name", ("", 1))
     if name != agent_md.stem:
         report.error(agent_md, line, f"agent name '{name}' must match its file name '{agent_md.stem}'")

@@ -1,7 +1,7 @@
 name: plugin-lint
 description: >
   Checks the Claude Code plugins of a repo (the marketplace's local plugins, and the root when it is
-  a plugin): skill and agent frontmatter, relative Markdown links, ${CLAUDE_PLUGIN_ROOT} paths and,
+  a plugin): skill and agent frontmatter (valid YAML included), relative Markdown links, ${CLAUDE_PLUGIN_ROOT} paths and,
   optionally, private names that must not be published. Reports `::error` annotations and fails on any.
 
 inputs:
@@ -19,8 +19,17 @@ inputs:
 runs:
   using: composite
   steps:
+    # Its own environment: the runner's Python may refuse a global pip install.
+    - name: Create the environment
+      run: python3 -m venv "$RUNNER_TEMP/plugin-lint"
+      shell: bash
+
+    - name: Install PyYAML
+      run: '"$RUNNER_TEMP/plugin-lint/bin/pip" install --quiet pyyaml==6.0.5'
+      shell: bash
+
     - name: Lint plugins
-      run: python3 "${{ github.action_path }}"/plugin_lint.py
+      run: '"$RUNNER_TEMP/plugin-lint/bin/python" "$GITHUB_ACTION_PATH/plugin_lint.py"'
       shell: bash
       env:
         PLUGIN_PATH: ${{ inputs.path }}
