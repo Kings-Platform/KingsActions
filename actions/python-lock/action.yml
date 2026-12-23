@@ -1,0 +1,31 @@
+name: python-lock
+description: >
+  Limits every later `pip install` of the job to the versions in the project's uv.lock: exports the
+  lock as a constraints file and sets PIP_CONSTRAINT. uv only reads the lock; pip keeps installing.
+  Fails when the lock is out of date. Without a uv.lock it does nothing. Needs Python already set up.
+
+inputs:
+  working-directory:
+    description: Folder that holds uv.lock (next to pyproject.toml)
+    required: false
+    default: '.'
+  uv-version:
+    description: uv version, installed in its own virtual environment
+    required: false
+    default: '0.14.0'
+
+outputs:
+  locked:
+    description: "'true' when PIP_CONSTRAINT was set, 'false' when there is no uv.lock"
+    value: ${{ steps.lock.outputs.locked }}
+
+runs:
+  using: composite
+  steps:
+    - id: lock
+      name: Constrain pip to uv.lock
+      run: python "${{ github.action_path }}"/python_lock.py
+      shell: bash
+      env:
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        UV_VERSION: ${{ inputs.uv-version }}
