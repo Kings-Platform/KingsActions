@@ -54,13 +54,15 @@ def parse_frontmatter(text: str) -> dict[str, tuple[str, int]] | None:
 
 def check_yaml(report: Report, md: Path, text: str) -> None:
     """Claude Code tolerates a frontmatter that is not valid YAML; other tools reject the file."""
-    header = re.split(r"^---\s*$", text, maxsplit=2, flags=re.M)[1]
+    lines = text.splitlines()[1:]
+    end = next(i for i, line in enumerate(lines) if line.strip() == "---")
     try:
-        yaml.safe_load(header)
+        # compose, not load: only the syntax matters, not the type of each value.
+        yaml.compose("\n".join(lines[:end]), Loader=yaml.SafeLoader)
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         reason = getattr(error, "problem", None) or "syntax error"
-        report.error(md, mark.line + 1 if mark else 1,
+        report.error(md, mark.line + 2 if mark else 1,
                      f"frontmatter is not valid YAML: {reason}. A text with ': ' or that starts with a symbol needs quotes")
 
 

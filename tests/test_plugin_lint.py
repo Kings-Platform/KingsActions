@@ -60,9 +60,15 @@ class PluginLintTests(unittest.TestCase):
                     self.assertIn("frontmatter is not valid YAML", errors[0])
                     self.assertIn("line=3::", errors[0])
 
+    def test_the_line_counts_blank_lines_and_indented_markers(self):
+        write(self.plugin, "skills/review/SKILL.md", "---\n\n\nname: review\ndescription: Stops: now\n ---\n\nBody: `x`: y\n")
+        code, errors = self.run_lint()
+        self.assertEqual((code, len(errors)), (1, 1), errors)
+        self.assertIn("line=5::", errors[0])
+
     def test_a_value_yaml_can_read_passes(self):
         for value in ("'Stops: it''s blocked #1'", '"Stops: \\"now\\" #1"', ">-\n  Stops: now #1", "See https://x.y/z#a",
-                      "At 10:30, C# too", "First line\n  second line", "|\n  a: b"):
+                      "At 10:30, C# too", "First line\n  second line", "|\n  a: b", "2026-02-30"):
             with self.subTest(value=value):
                 write(self.plugin, "skills/review/SKILL.md",
                       f"---\nname: review\ndescription: {value}\nmetadata:\n  owner: me\nallowed-tools: [Read, Grep]\n---\n")
