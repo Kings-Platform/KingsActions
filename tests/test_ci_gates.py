@@ -489,14 +489,14 @@ class InstallerCheckArtifactTests(unittest.TestCase):
 class PullRequestResultTests(unittest.TestCase):
     """How a consumer's pull request pipeline treats the installer job on and off release branches."""
 
-    readme = (WORKFLOWS.parent.parent / "README.md").read_text(encoding="utf-8")
-    condition = re.search(r"^\s+if: (\$\{\{ startsWith\(github\.head_ref.*?\}\})\s*$", readme, re.M).group(1)
+    flows = (WORKFLOWS / "README.md").read_text(encoding="utf-8")
+    condition = re.search(r"^\s+if: (\$\{\{ startsWith\(github\.head_ref.*?\}\})\s*$", flows, re.M).group(1)
     jobs_result = load_action("jobs-result/jobs_result.py")
 
     def on(self, head, base):
         return evaluate(self.condition, {}, {}, False, {"head_ref": head, "base_ref": base})
 
-    def test_the_condition_in_the_readme_selects_release_branches_into_main(self):
+    def test_the_condition_in_the_four_flows_selects_release_branches_into_main(self):
         self.assertTrue(self.on("release/1.2.0", "main"))
         self.assertFalse(self.on("feat/x", "main"))
         self.assertFalse(self.on("release/1.2.0", "develop"))

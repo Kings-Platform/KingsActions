@@ -5,7 +5,7 @@ name: site-publish
 # fails first and says what an owner must set.
 #
 # A caller that wants its own job name and environment URL in the run graph uses the action directly
-# (see "Static sites" in the README); this workflow is for callers that accept the nested name.
+# (see "Action: site-publish" in the wiki); this workflow is for callers that accept the nested name.
 #
 # The caller's job needs: contents: read, pull-requests: read, pages: write, id-token: write.
 

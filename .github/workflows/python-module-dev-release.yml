@@ -10,7 +10,7 @@ name: python-module-dev-release
 #                files to the pre-release and uploads the `python-dist` artifact.
 #
 # There is no deploy job here: PyPI trusted publishing does not work from a reusable workflow, so
-# the caller adds it (see the README) and downloads `python-dist`.
+# the caller adds it (see "Python modules" in the wiki) and downloads `python-dist`.
 
 on:
   workflow_call:
@@ -176,7 +176,8 @@ jobs:
           persist-credentials: false
 
       # The dev tag sits one commit after the last release, so a module that ignores pre-release tags
-      # (see the README) would derive 1.2.4.dev1+g<sha> here; the pretend version pins the exact build.
+      # (see "Dev releases" in the wiki) would derive 1.2.4.dev1+g<sha> here; the pretend version pins
+      # the exact build.
       - id: dist
         name: python-package-build
         uses: Kings-Platform/KingsActions/actions/python-package-build@v2
