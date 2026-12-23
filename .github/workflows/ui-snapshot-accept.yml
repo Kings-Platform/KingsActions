@@ -2,7 +2,7 @@ name: ui-snapshot-accept
 
 # Accepts the UI snapshot changes a PR comment lists: regenerates those baselines, proves them with a
 # second run and commits them. Runs only for someone with write access, on a branch of the same repo
-# that is not main, develop or epic/**. The caller triggers it (see README, "UI snapshot tests").
+# that is not main, develop or epic/**. The caller triggers it (see "UI snapshot tests" in the wiki).
 
 on:
   workflow_call:

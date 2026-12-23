@@ -2,7 +2,7 @@
 
 Every repository of the platform has at most four moments when GitHub Actions runs, and **one workflow
 per moment**. This page is the standard; the inputs of each reusable workflow are in the
-[main README](../../README.md#workflows).
+[catalog](https://kings-platform.github.io/KingsActions/) and in the [wiki](https://github.com/Kings-Platform/KingsActions/wiki).
 
 - [1. Pre-merge](#1-pre-merge)
 - [2. Merge into develop or an epic](#2-merge-into-develop-or-an-epic)
@@ -34,7 +34,15 @@ flowchart LR
 A PR starts **one** workflow, never several. `Result` is the only required check of the repository.
 Jobs that cost money or need a person (eval, evidence) don't run on drafts. A job that only some PRs
 need, such as an app's installer build and test (`installer-check`), carries an `if` on the branch and
-is listed in `allow-skipped` of `Result`, which then counts it as passing only when it was skipped. A job that waits for an outside
+is listed in `allow-skipped` of `Result`, which then counts it as passing only when it was skipped:
+
+```yaml
+  installer:
+    needs: verify
+    if: ${{ startsWith(github.head_ref, 'release/') && github.base_ref == 'main' }}
+```
+
+The whole example is in [installer-check](https://github.com/Kings-Platform/KingsActions/wiki/Workflow-installer-check#usage). A job that waits for an outside
 approval (evidence) is a job of this workflow like the others; what changes outside is re-run job by job, see
 [What stays outside](#what-stays-outside).
 
@@ -72,7 +80,7 @@ flowchart LR
 
 There is no way to skip CI on an official version, and an app's CI runs only when the version changed, so
 an unchanged `main` spends none. The boxes, their permissions and the concurrency
-rules are in [Delivery graph standard](../../README.md#delivery-graph-standard).
+rules are in [Delivery graph standard](https://github.com/Kings-Platform/KingsActions/wiki/Delivery-graph).
 
 ## 4. Dev version
 

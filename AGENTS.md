@@ -1,6 +1,6 @@
 # KingsActions — instruções pra IA
 
-- **O que é e como consumir:** [README.md](README.md).
+- **O que é e como começar:** [README.md](README.md), que é só o resumo. O detalhe (inputs, exemplos, versionamento, padrões) mora na [wiki](https://github.com/Kings-Platform/KingsActions/wiki); action nova não entra no README.
 - **Os 4 fluxos (padrão de todos os repos):** [.github/workflows/README.md](.github/workflows/README.md). Workflow novo ou
   alterado segue essa página; mudou o padrão, muda a página no mesmo PR.
 - **Decisões:** `docs/`, local e fora do git — o repo é público.
@@ -32,7 +32,7 @@
 - A release é automática e **pelo título do PR**, depois do merge, só com tags (nada é commitado):
   `[KTK-1][TIPO] Título` (card opcional), com `TIPO` = `MAJOR`, `MINOR`, `PATCH` ou `NONE` (sem release; a palavra é o input `none-keyword`), sem diferenciar maiúsculas. O label `no-version` (input `no-version-label`) também libera o PR sem versão; o tipo no título vence o label. O passo
   `PR title` do `Verify` barra título sem tipo, e no push o `release` falha se o commit veio de um PR sem tipo no assunto e sem label `no-version` (`require-type-on-push: 'false'` desliga; push direto só avisa). O merge é **squash** (o assunto do commit é o título).
-- O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` → `site` (padrão em "Delivery graph standard" do README):
+- O `main.yml` segue o grafo de entrega `ci` → `release` → `deploy` → `site` (padrão em [Delivery graph](https://github.com/Kings-Platform/KingsActions/wiki/Delivery-graph), na wiki):
   - `ci`: o `pipeline.yml` no commit do merge (o passo `PR title` só roda em PR); `release` tem `needs: ci`.
   - `release`: lê o tipo do assunto do commit (`pr-title-check` com `required: 'false'`); com `none` (ou `no-version`) termina verde com `released: false`. Senão calcula a versão a partir da última release publicada e cria `vX.Y.Z` + a GitHub Release no commit do merge.
   - `deploy` (`deploy / tag` no grafo, só se `released`): move a major (`git/major-tag-move`), no environment `release`.

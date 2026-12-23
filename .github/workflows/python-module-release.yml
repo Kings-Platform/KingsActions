@@ -7,7 +7,7 @@ name: python-module-release
 #            package from that tag, attaches its files and uploads the `python-dist` artifact.
 #
 # There is no deploy job here: PyPI trusted publishing does not work from a reusable workflow, so
-# the caller adds it (see the README) and downloads `python-dist`.
+# the caller adds it (see "Python modules" in the wiki) and downloads `python-dist`.
 
 on:
   workflow_call:
