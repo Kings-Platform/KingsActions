@@ -12,7 +12,7 @@
 
 ## Set up
 
-Python 3.13 and git. The scripts use only the standard library; the tests also need PyYAML.
+Python 3.13 and git. Most scripts use only the standard library; the tests also need PyYAML.
 
 ```bash
 git clone https://github.com/<your-user>/KingsActions
