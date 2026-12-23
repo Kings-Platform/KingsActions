@@ -43,6 +43,26 @@ def write_version(version: tuple[int, int, int]) -> None:
     Path("pyproject.toml").write_text(new_text, encoding="utf-8")
 
 
+def write_lock_version(version: tuple[int, int, int]) -> None:
+    """uv.lock records the project's own version too: left behind, `uv export --locked` fails."""
+    lock = Path("uv.lock")
+    if not lock.is_file():
+        return
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+    name = re.sub(r"[-_.]+", "-", project.get("name", "")).lower()
+    # Edited as text and as bytes: everything else, line endings included, stays as uv wrote it.
+    block = re.compile(
+        rf'(^\[\[package\]\]\r?\nname = "{re.escape(name)}"\r?\nversion = ")[^"]*'
+        r'(?="\r?\nsource = \{ (?:editable|virtual) = "\." \})',
+        re.MULTILINE,
+    )
+    text, found = block.subn(rf'\g<1>{".".join(map(str, version))}', lock.read_bytes().decode("utf-8"), count=1)
+    if not found:
+        print(f"::warning title=branch-release::uv.lock has no entry for the project '{name}': run `uv lock`")
+        return
+    lock.write_bytes(text.encode("utf-8"))
+
+
 def remote_branch_exists(branch: str) -> bool:
     return git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0
 
@@ -65,6 +85,7 @@ def main() -> None:
         print(f"Creating branch: {branch}")
         git("checkout", "-b", branch)
         write_version(new_version)
+        write_lock_version(new_version)
         created = True
 
     github_output = os.environ.get("GITHUB_OUTPUT")

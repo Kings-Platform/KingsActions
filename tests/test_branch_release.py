@@ -36,7 +36,8 @@ class MainTests(unittest.TestCase):
                 with mock.patch.dict(os.environ, env), \
                         mock.patch.object(branch_release.sys, "argv", ["branch_release.py", "minor"]), \
                         mock.patch.object(branch_release, "git") as git, \
-                        mock.patch.object(branch_release, "remote_branch_exists", return_value=remote_exists):
+                        mock.patch.object(branch_release, "remote_branch_exists", return_value=remote_exists), \
+                        mock.patch.object(branch_release, "write_lock_version") as self.write_lock:
                     branch_release.main()
                 written = (Path(tmp) / "pyproject.toml").read_text(encoding="utf-8")
                 lines = output.read_text(encoding="utf-8").splitlines()
@@ -48,6 +49,7 @@ class MainTests(unittest.TestCase):
         git, written, out = self.run_main(remote_exists=False)
         git.assert_called_once_with("checkout", "-b", "release/1.3.0")
         self.assertIn('version = "1.3.0"', written)
+        self.write_lock.assert_called_once_with((1, 3, 0))
         self.assertEqual(out, {"version": "1.3.0", "branch": "release/1.3.0", "created": "true"})
 
     def test_existing_remote_branch_is_reused_without_bumping(self):
@@ -59,6 +61,59 @@ class MainTests(unittest.TestCase):
         )
         self.assertIn('version = "1.2.3"', written)
         self.assertEqual(out["created"], "false")
+
+
+LOCK = """version = 1
+requires-python = ">=3.13"
+
+[[package]]
+name = "dependency"
+version = "1.2.3"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "my-app"
+version = "1.2.3"
+source = { @SOURCE@ }
+dependencies = [
+    { name = "dependency" },
+]
+"""
+
+
+class LockVersionTests(unittest.TestCase):
+    def write(self, lock: str | None, name: str = "My_App") -> tuple[str | None, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path("pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1.3.0"\n', encoding="utf-8")
+                if lock is not None:
+                    Path("uv.lock").write_bytes(lock.encode("utf-8"))
+                with mock.patch("builtins.print") as printed:
+                    branch_release.write_lock_version((1, 3, 0))
+                written = Path("uv.lock").read_bytes().decode("utf-8") if Path("uv.lock").exists() else None
+            finally:
+                os.chdir(cwd)
+        return written, "".join(str(call.args[0]) for call in printed.call_args_list)
+
+    def test_only_the_project_version_changes(self):
+        for source in ('editable = "."', 'virtual = "."'):
+            for newline in ("\n", "\r\n"):
+                with self.subTest(source=source, newline=newline):
+                    lock = LOCK.replace("@SOURCE@", source).replace("\n", newline)
+                    own = f'name = "my-app"{newline}version = "1.2.3"'
+                    expected = lock.replace(own, own.replace("1.2.3", "1.3.0"))
+                    self.assertEqual(self.write(lock), (expected, ""))
+
+    def test_a_package_of_the_same_name_from_elsewhere_is_left_alone(self):
+        lock = LOCK.replace("@SOURCE@", 'editable = "libs/my-app"')
+        written, out = self.write(lock)
+        self.assertEqual(written, lock)
+        self.assertIn("::warning title=branch-release::", out)
+
+    def test_no_lock_is_not_created(self):
+        self.assertEqual(self.write(None), (None, ""))
 
 
 class GitHelperTests(unittest.TestCase):

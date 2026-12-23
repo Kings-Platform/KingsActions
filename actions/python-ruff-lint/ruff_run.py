@@ -17,7 +17,9 @@ def install(version: str) -> Path:
     """Installs the pinned version in a throwaway venv (system pip may be externally managed)."""
     venv = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "ruff-venv"
     subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
-    subprocess.run([str(venv / "bin" / "pip"), "install", "--quiet", f"ruff=={version}"], check=True)
+    # A version pinned here: the project's uv.lock must not limit it.
+    env = {k: v for k, v in os.environ.items() if k != "PIP_CONSTRAINT"}
+    subprocess.run([str(venv / "bin" / "pip"), "install", "--quiet", f"ruff=={version}"], check=True, env=env)
     return venv / "bin" / "ruff"
 
 

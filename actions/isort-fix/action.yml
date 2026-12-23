@@ -23,6 +23,9 @@ runs:
     - name: Install isort
       run: pip install isort==9.0.2
       shell: bash
+      env:
+        # A version pinned here: the project's uv.lock must not limit it.
+        PIP_CONSTRAINT: ''
 
     - id: run
       name: Run isort

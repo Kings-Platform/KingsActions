@@ -5,6 +5,7 @@ description: >
   be done by the caller. Shared by every workflow that builds the executable (release and
   dev release) so the build is always the same. The caller needs `actions: write` only when
   clear-cache is 'true'.
+  With a uv.lock in the repo, the pip of the build script only installs its versions (`uv pip` does not follow it).
 
 inputs:
   mode:
@@ -71,7 +72,7 @@ runs:
       if: inputs.clear-cache == 'true'
       uses: Kings-Platform/KingsActions/actions/git/actions-cache-clear@v2
       with:
-        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
+        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml', '**/uv.lock') }}
       env:
         GH_TOKEN: ${{ github.token }}
 
@@ -81,8 +82,18 @@ runs:
     - uses: actions/cache@v6
       with:
         path: .nuitka-cache
-        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml') }}
+        key: nuitka-${{ runner.os }}-${{ hashFiles('**/pyproject.toml', '**/uv.lock') }}
         restore-keys: ${{ inputs.clear-cache != 'true' && format('nuitka-{0}-', runner.os) || '' }}
+
+    # Read before python-lock: the last step gives the job back the limit it had.
+    - id: pip
+      name: Read the pip limit of the job
+      run: echo "constraint=$PIP_CONSTRAINT" >> "$GITHUB_OUTPUT"
+      shell: bash
+
+    # The build script installs the project: its virtual environment's pip reads the same PIP_CONSTRAINT.
+    - name: Limit pip to uv.lock
+      uses: Kings-Platform/KingsActions/actions/python-lock@v2
 
     - id: build
       name: build
@@ -101,3 +112,12 @@ runs:
         include-data-dir: ${{ inputs.include-data-dir }}
         include-package-data: ${{ inputs.include-package-data }}
         extra-args: ${{ inputs.extra-args }}
+
+    # The limit is for the project's install: later steps of the caller may install tools of their own.
+    # The audit's risk is a value from outside; this one is the job's own, read before.
+    - name: Restore the pip limit of the job
+      if: always()
+      run: echo "PIP_CONSTRAINT=$PREVIOUS" >> "$GITHUB_ENV"  # zizmor: ignore[github-env]
+      shell: bash
+      env:
+        PREVIOUS: ${{ steps.pip.outputs.constraint }}

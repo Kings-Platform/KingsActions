@@ -97,6 +97,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Limit pip to uv.lock
+        uses: Kings-Platform/KingsActions/actions/python-lock@v2
+
       - name: Setup
         if: inputs.setup-command != ''
         run: eval "$SETUP_COMMAND"
