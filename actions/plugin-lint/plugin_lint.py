@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+import yaml
+
 from plugins import find_plugins
 
 MODEL_ALIASES = {"haiku", "sonnet", "opus", "inherit", "fable"}
@@ -50,46 +52,16 @@ def parse_frontmatter(text: str) -> dict[str, tuple[str, int]] | None:
     return None
 
 
-def scalar_problem(value: str) -> str | None:
-    """Why a YAML parser would reject or cut this one-line value, or None. Only what a description can hit."""
-    if value[0] in "\"'":
-        body = value[1:]
-        closed = re.fullmatch(r"(?:[^\"\\]|\\.)*\"", body) if value[0] == '"' else re.fullmatch(r"(?:[^']|'')*'", body)
-        return None if closed else "the quotes do not close at the end of the value"
-    if value[0] in "[{":
-        return None
-    if value[0] in "@`%&*!":
-        return f"it starts with '{value[0]}', reserved in YAML"
-    if re.search(r":(\s|$)", value):
-        return "it has a colon followed by a space"
-    if re.search(r"\s#", value):
-        return "everything after ' #' is read as a comment"
-    return None
-
-
 def check_yaml(report: Report, md: Path, text: str) -> None:
-    """The frontmatter must be valid YAML: Claude Code tolerates a broken one, other tools do not."""
-    lines = text.splitlines()
-    key, start, value = None, 0, ""
-
-    def close() -> None:
-        if value and (problem := scalar_problem(value)):
-            report.error(md, start, f"'{key}' is not valid YAML: {problem}. Put the whole value in quotes")
-
-    for number, line in enumerate(lines[1:], start=2):
-        match = re.match(r"([A-Za-z0-9_-]+):(?:\s+(.*))?$", line)
-        if line.strip() == "---" or match:
-            close()
-            value = ""
-        if line.strip() == "---":
-            return
-        if match:
-            key, start, value = match[1], number, (match[2] or "").strip()
-            # A block scalar takes any text, and a list or map on the next lines is not a scalar.
-            if re.fullmatch(r"[|>][+-]?\d?[+-]?", value):
-                value = ""
-        elif value:
-            value = f"{value} {line.strip()}".strip()
+    """Claude Code tolerates a frontmatter that is not valid YAML; other tools reject the file."""
+    header = re.split(r"^---\s*$", text, maxsplit=2, flags=re.M)[1]
+    try:
+        yaml.safe_load(header)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        reason = getattr(error, "problem", None) or "syntax error"
+        report.error(md, mark.line + 1 if mark else 1,
+                     f"frontmatter is not valid YAML: {reason}. A text with ': ' or that starts with a symbol needs quotes")
 
 
 def check_skill(report: Report, skill_md: Path) -> None:

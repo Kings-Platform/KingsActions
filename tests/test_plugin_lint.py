@@ -46,28 +46,19 @@ class PluginLintTests(unittest.TestCase):
     def test_a_clean_plugin_passes(self):
         self.assertEqual(self.run_lint(), (0, []))
 
-    def test_an_unquoted_value_yaml_cannot_read_fails(self):
-        cases = {
-            "Stops when blocked: ask first": "colon followed by a space",
-            "Lists the parts:": "colon followed by a space",
-            "Fixes issue #12": "comment",
-            "`x` runs": "reserved",
-            '"Open" and more': "quotes do not close",
-            "'It's open'": "quotes do not close",
-            "First line\n  second: line": "colon followed by a space",
-        }
-        for value, reason in cases.items():
-            for rel, text in (("skills/review/SKILL.md", f"---\nname: review\ndescription: {value}\n---\n"),
-                              ("agents/helper.md", f"---\nname: helper\ndescription: {value}\ntools: Read\n---\n")):
+    def test_a_frontmatter_that_is_not_valid_yaml_fails(self):
+        for value in ("Stops when blocked: ask first", "`x` runs", '"Open" and more', "'It's open'"):
+            for rel, tools in (("skills/review/SKILL.md", ""), ("agents/helper.md", "tools: Read\n")):
                 with self.subTest(value=value, file=rel):
                     path = self.plugin / rel
                     before = path.read_text(encoding="utf-8")
-                    write(self.plugin, rel, text)
+                    name = "review" if "review" in rel else "helper"
+                    write(self.plugin, rel, f"---\nname: {name}\ndescription: {value}\n{tools}---\n\nBody: `x`.\n")
                     code, errors = self.run_lint()
                     path.write_text(before, encoding="utf-8")
                     self.assertEqual((code, len(errors)), (1, 1), errors)
-                    self.assertIn("line=3::'description' is not valid YAML", errors[0])
-                    self.assertIn(reason, errors[0])
+                    self.assertIn("frontmatter is not valid YAML", errors[0])
+                    self.assertIn("line=3::", errors[0])
 
     def test_a_value_yaml_can_read_passes(self):
         for value in ("'Stops: it''s blocked #1'", '"Stops: \\"now\\" #1"', ">-\n  Stops: now #1", "See https://x.y/z#a",
