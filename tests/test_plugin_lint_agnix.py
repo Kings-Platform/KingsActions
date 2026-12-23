@@ -1,8 +1,12 @@
 import io
 import json
+import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
+import venv
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -55,6 +59,26 @@ class AgnixCheckTests(unittest.TestCase):
     def test_a_crash_fails(self):
         self.marketplace("./plugins/core")
         self.assertEqual(self.run_with("exit 101"), (101, []))
+
+    def test_it_runs_from_the_root_of_the_repo(self):
+        self.marketplace("./plugins/core")
+        self.assertEqual(self.run_with("pwd -P")[1], [str(self.root.resolve())])
+
+    def test_a_plugin_whose_folder_is_missing_is_left_out(self):
+        self.marketplace("./plugins/core", "./plugins/gone")
+        (self.root / "plugins/gone").rmdir()
+        self.assertEqual(self.run_with('echo "$@"')[1], ["--target claude-code --format github plugins/core"])
+
+    def test_the_script_uses_the_agnix_next_to_its_python(self):
+        self.marketplace("./plugins/core")
+        venv.create(self.root / "venv")
+        tool = self.root / "venv/bin/agnix"
+        tool.write_text("#!/bin/sh\necho '::error file=a::e'\nexit 1\n")
+        tool.chmod(0o755)
+        python = self.root / "venv/bin/python"
+        result = subprocess.run([python, ACTIONS / "plugin-lint/agnix_check.py"], text=True, capture_output=True,
+                                env={**os.environ, "PLUGIN_PATH": str(self.root)})
+        self.assertEqual((result.returncode, result.stdout), (1, "::error file=a::e\n"), result.stderr)
 
     def test_nothing_runs_without_a_local_plugin(self):
         self.marketplace({"source": "github", "repo": "o/r"})

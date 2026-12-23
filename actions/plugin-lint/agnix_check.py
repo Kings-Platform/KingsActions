@@ -8,7 +8,7 @@ from plugins import find_plugins
 
 
 def command(root: Path, agnix: str) -> list[str]:
-    """Only the plugins' folders: the rest of the repo follows rules of its own."""
+    """Only the plugins' folders. A plugin at the root of the repo means the whole repo."""
     folders = [str(rel) for _, rel in find_plugins(root) if (root / rel).is_dir()]
     return [agnix, "--target", "claude-code", "--format", "github", *folders] if folders else []
 
