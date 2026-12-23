@@ -2,7 +2,8 @@ name: plugin-lint
 description: >
   Checks the Claude Code plugins of a repo (the marketplace's local plugins, and the root when it is
   a plugin): skill and agent frontmatter (valid YAML included), relative Markdown links, ${CLAUDE_PLUGIN_ROOT} paths and,
-  optionally, private names that must not be published. Reports `::error` annotations and fails on any.
+  optionally, private names that must not be published. Then runs agnix on the same plugins (unknown
+  tools and fields, among others). Reports annotations and fails on any error; agnix warnings only show.
 
 inputs:
   path:
@@ -24,8 +25,11 @@ runs:
       run: python3 -m venv "$RUNNER_TEMP/plugin-lint"
       shell: bash
 
-    - name: Install PyYAML
-      run: '"$RUNNER_TEMP/plugin-lint/bin/pip" install --quiet pyyaml==6.0.5'
+    # The hashes pin the exact files: agnix is a compiled program.
+    - name: Install PyYAML and agnix
+      run: >
+        "$RUNNER_TEMP/plugin-lint/bin/pip" install --quiet --only-binary :all: --require-hashes
+        -r "$GITHUB_ACTION_PATH/requirements.txt"
       shell: bash
 
     - name: Lint plugins
@@ -34,3 +38,10 @@ runs:
       env:
         PLUGIN_PATH: ${{ inputs.path }}
         PRIVATE_NAMES: ${{ inputs.private-names }}
+
+    - name: Run agnix
+      if: ${{ !cancelled() }}
+      run: '"$RUNNER_TEMP/plugin-lint/bin/python" "$GITHUB_ACTION_PATH/agnix_check.py"'
+      shell: bash
+      env:
+        PLUGIN_PATH: ${{ inputs.path }}
