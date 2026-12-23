@@ -1,6 +1,7 @@
 # KingsActions
 
 [![Release](https://img.shields.io/badge/release-v2-orange)](https://github.com/Kings-Platform/KingsActions/releases)
+[![Documentation](https://img.shields.io/badge/documentation-Actions_Atlas-8250df)](https://kings-platform.github.io/KingsActions/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-brightgreen)](./LICENSE)
 
 GitHub Actions and reusable workflows for any project: CI, releases, versioning and docs, written once
@@ -18,8 +19,9 @@ and used by tag.
 
 ## Requirements
 
-None. The [Kings Actions Bot](https://github.com/Kings-Platform/KingsActions/wiki/Kings-Actions-Bot) is
-optional: it is only needed when a workflow has to write to a protected branch.
+| Requirement | When |
+|---|---|
+| [Kings Actions Bot](https://github.com/Kings-Platform/KingsActions/wiki/Kings-Actions-Bot) | Optional: only for a workflow that writes to a protected branch |
 
 ## Quick usage
 
@@ -39,15 +41,13 @@ jobs:
 
 ## What is here
 
-| For | Start at |
-|---|---|
-| Python modules | [Python modules](https://github.com/Kings-Platform/KingsActions/wiki/Python-modules) |
-| Desktop apps (PyQt) | [PyQt actions](https://github.com/Kings-Platform/KingsActions/wiki/Actions-pyqt) |
-| Script repositories | [Script repositories](https://github.com/Kings-Platform/KingsActions/wiki/Script-repositories) |
-| Claude Code plugins | [Claude Code plugins](https://github.com/Kings-Platform/KingsActions/wiki/Claude-Code-plugins) |
-| Docs repositories | [Docs repositories](https://github.com/Kings-Platform/KingsActions/wiki/Docs-repositories) |
-| Versioning, standards and maintenance | [Wiki](https://github.com/Kings-Platform/KingsActions/wiki) |
-| Every action and workflow, with its inputs | [Catalog](https://kings-platform.github.io/KingsActions/) (using [Actions Atlas](https://github.com/Kings-Products/actions-atlas)) |
+Actions for one step, such as a secret scan or a coverage gate, and reusable workflows for a whole pipeline:
+pull request checks, releases, versioning and docs. They cover Python modules, desktop apps, scripts,
+Claude Code plugins and docs repositories.
+
+> [!IMPORTANT]
+> The [catalog](https://kings-platform.github.io/KingsActions/) has the complete documentation: every action
+> and workflow, with inputs and examples (using [Actions Atlas](https://github.com/Kings-Products/actions-atlas)).
 
 ## Author
 
