@@ -1,9 +1,15 @@
 name: plugin-lint
-description: >
+description: |
   Checks the Claude Code plugins of a repo (the marketplace's local plugins, and the root when it is
   a plugin): skill and agent frontmatter (valid YAML included), relative Markdown links, ${CLAUDE_PLUGIN_ROOT} paths and,
   optionally, private names that must not be published. Then runs agnix on the same plugins (unknown
   tools and fields, among others). Reports annotations and fails on any error; agnix warnings only show.
+
+  A Claude Code tool newer than the pinned agnix is reported as unknown. Until the version goes up, turn
+  the rule off with `disabled_rules = ["CC-AG-009"]` under `[rules]`, in an `.agnix.toml` at the root of the repo.
+
+  When the root of the repo is a plugin, agnix checks the whole repo, test files included. Leave them out in the
+  same file: `exclude = ["node_modules/**", "tests/fixtures/**"]`, which replaces agnix's default list.
 
 inputs:
   path:
