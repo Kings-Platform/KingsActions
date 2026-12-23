@@ -50,11 +50,55 @@ def parse_frontmatter(text: str) -> dict[str, tuple[str, int]] | None:
     return None
 
 
+def scalar_problem(value: str) -> str | None:
+    """Why a YAML parser would reject or cut this one-line value, or None. Only what a description can hit."""
+    if value[0] in "\"'":
+        body = value[1:]
+        closed = re.fullmatch(r"(?:[^\"\\]|\\.)*\"", body) if value[0] == '"' else re.fullmatch(r"(?:[^']|'')*'", body)
+        return None if closed else "the quotes do not close at the end of the value"
+    if value[0] in "[{":
+        return None
+    if value[0] in "@`%&*!":
+        return f"it starts with '{value[0]}', reserved in YAML"
+    if re.search(r":(\s|$)", value):
+        return "it has a colon followed by a space"
+    if re.search(r"\s#", value):
+        return "everything after ' #' is read as a comment"
+    return None
+
+
+def check_yaml(report: Report, md: Path, text: str) -> None:
+    """The frontmatter must be valid YAML: Claude Code tolerates a broken one, other tools do not."""
+    lines = text.splitlines()
+    key, start, value = None, 0, ""
+
+    def close() -> None:
+        if value and (problem := scalar_problem(value)):
+            report.error(md, start, f"'{key}' is not valid YAML: {problem}. Put the whole value in quotes")
+
+    for number, line in enumerate(lines[1:], start=2):
+        match = re.match(r"([A-Za-z0-9_-]+):(?:\s+(.*))?$", line)
+        if line.strip() == "---" or match:
+            close()
+            value = ""
+        if line.strip() == "---":
+            return
+        if match:
+            key, start, value = match[1], number, (match[2] or "").strip()
+            # A block scalar takes any text, and a list or map on the next lines is not a scalar.
+            if re.fullmatch(r"[|>][+-]?\d?[+-]?", value):
+                value = ""
+        elif value:
+            value = f"{value} {line.strip()}".strip()
+
+
 def check_skill(report: Report, skill_md: Path) -> None:
-    meta = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
+    text = skill_md.read_text(encoding="utf-8")
+    meta = parse_frontmatter(text)
     if meta is None:
         report.error(skill_md, 1, "SKILL.md has no YAML frontmatter")
         return
+    check_yaml(report, skill_md, text)
     folder = skill_md.parent.name
     name, line = meta.get("name", ("", 1))
     if name != folder:
@@ -64,10 +108,12 @@ def check_skill(report: Report, skill_md: Path) -> None:
 
 
 def check_agent(report: Report, agent_md: Path) -> None:
-    meta = parse_frontmatter(agent_md.read_text(encoding="utf-8"))
+    text = agent_md.read_text(encoding="utf-8")
+    meta = parse_frontmatter(text)
     if meta is None:
         report.error(agent_md, 1, "agent has no YAML frontmatter")
         return
+    check_yaml(report, agent_md, text)
     name, line = meta.get("name", ("", 1))
     if name != agent_md.stem:
         report.error(agent_md, line, f"agent name '{name}' must match its file name '{agent_md.stem}'")
