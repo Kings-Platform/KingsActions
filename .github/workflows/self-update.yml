@@ -3,7 +3,8 @@ name: self-update
 # Last job of a PR pipeline: a pull request of the Kings Agent that only touches `.github/` (only
 # `.github/workflows/` with `workflows-only`) and asks for no release merges itself. Call it after the job that is the
 # required check, in the same run. The merge is made by the Kings Actions Bot. Any other pull request is
-# left alone, silently.
+# left alone, silently. So is one with a red Actions run or job, required or not, or one still unfinished
+# after 5 minutes, with a warning.
 
 on:
   workflow_call:

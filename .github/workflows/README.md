@@ -144,6 +144,7 @@ comments the drawing of the workflows the PR changes. It informs the review and 
 
 One job runs after `Result`: [`self-update`](self-update.yml), which merges a PR of the Kings Agent that only
 touches `.github/` (or only `.github/workflows/`, with `workflows-only`) and asks for no release. It is optional and never a required check.
+It merges only when the other Actions runs of the commit and the other jobs of its run passed, required or not: a red one, or one still unfinished after 5 minutes, leaves the PR open with a warning.
 
 ## Who follows it
 

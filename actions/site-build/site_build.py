@@ -3,7 +3,13 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+# A version published minutes ago can be missing from the copy of the index that PyPI's CDN still serves (for up to
+# 600 s, longer than the waits below add up to). `from versions: none` is a package the index doesn't have at all.
+STALE_INDEX = re.compile(r"Could not find a version that satisfies the requirement .*\(from versions: (?!none\))")
+INDEX_WAITS = (30, 60, 90, 120)
 
 
 def fail(message: str) -> None:
@@ -46,6 +52,27 @@ def empty_pages(folder: Path) -> list[str]:
     )
 
 
+def pip_install(arguments: list[str], root: Path, env: dict[str, str]) -> bool:
+    """Runs `pip install`, printing its output as it comes; tries again while the index lists the package but not the version."""
+    argv = [sys.executable, "-m", "pip", "install", *arguments]
+    # Unbuffered: through a pipe, pip would hold its output and mix up stdout and stderr.
+    env = {**env, "PYTHONUNBUFFERED": "1"}
+    for wait in (*INDEX_WAITS, None):
+        stale = False
+        with subprocess.Popen(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace") as pip:
+            for line in pip.stdout:
+                print(line, end="", flush=True)
+                stale = stale or bool(STALE_INDEX.search(line))
+        if pip.returncode == 0:
+            return True
+        if not stale or wait is None:
+            break
+        print(f"::notice title=site-build::The package index doesn't have the version yet; trying again in {wait} s", flush=True)
+        time.sleep(wait)
+    return False
+
+
 def main() -> None:
     root = Path(os.environ.get("WORKING_DIRECTORY") or ".")
     install = os.environ.get("INSTALL", "").strip()
@@ -65,10 +92,10 @@ def main() -> None:
             env.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
     if install:
-        print(f"::group::pip install {install}")
-        result = subprocess.run([sys.executable, "-m", "pip", "install", *shlex.split(install)], cwd=root, env=env)
-        print("::endgroup::")
-        if result.returncode != 0:
+        print(f"::group::pip install {install}", flush=True)
+        installed = pip_install(shlex.split(install), root, env)
+        print("::endgroup::", flush=True)
+        if not installed:
             fail(f"pip install failed: {install}")
 
     print(f"::group::{command}")
@@ -93,4 +120,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # The console of a Windows runner uses a code page that can't encode everything pip prints.
+    sys.stdout.reconfigure(errors="replace")
     main()

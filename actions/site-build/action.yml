@@ -6,7 +6,9 @@ description: >
   generator that exits non-zero on a broken link or a warning fails the job. The built folder is
   uploaded as a normal short-lived artifact for a person to look at, and/or as the GitHub Pages
   artifact that `actions/deploy-pages` deploys. Needs the project checked out (full history when the
-  version comes from git tags). Never publishes.
+  version comes from git tags). Never publishes. When `pip install` finds the package but not the
+  version (one published minutes ago can be missing from the index PyPI still serves), it tries again after
+  30, 60, 90 and 120 s; a package the index doesn't list at all fails at once.
 
 inputs:
   command:

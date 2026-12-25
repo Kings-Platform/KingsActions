@@ -11,6 +11,11 @@ from loader import load
 
 build = load("site-build/site_build.py")
 
+STALE = (
+    "ERROR: Could not find a version that satisfies the requirement x==2 (from versions: 1)",
+    "ERROR: Could not find a version that satisfies the requirement x==2 (from y==1) (from versions: 0.9, 1)",
+)
+
 
 class ParseEnvTests(unittest.TestCase):
     def test_key_value_lines_with_comments_and_blanks(self):
@@ -145,24 +150,73 @@ class SiteBuildTests(unittest.TestCase):
                 (self.root / "out" / "index.html").write_text("x")
             return mock.Mock(returncode=0)
 
-        with mock.patch.object(build.subprocess, "run", fake_run):
+        def fake_popen(argv, **kwargs):
+            calls.append(argv)
+            pip = mock.MagicMock(returncode=0, stdout=[])
+            pip.__enter__.return_value = pip
+            return pip
+
+        with mock.patch.object(build.subprocess, "Popen", fake_popen), mock.patch.object(build.subprocess, "run", fake_run):
             code, _, _ = self.run_main(INSTALL='-e ".[docs]"')
         self.assertEqual(code, 0)
         self.assertEqual(calls[0][1:], ["-m", "pip", "install", "-e", ".[docs]"])
         self.assertEqual(len(calls), 2)
 
-    def test_a_failed_install_stops_before_the_command(self):
-        calls = []
+    def fake_pip(self, *attempts):
+        """A `pip` module in the project, which `python -m pip` finds first: one (stdout, stderr, exit code) per call."""
+        (self.root / "pip.py").write_text(
+            "import pathlib, sys\n"
+            "log = pathlib.Path('calls')\n"
+            "n = len(log.read_text()) if log.exists() else 0\n"
+            "log.write_text('x' * (n + 1))\n"
+            f"out, err, code = {list(attempts)!r}[n]\n"
+            "print(out)\n"
+            "print(err, file=sys.stderr)\n"
+            "print('last line', file=sys.stderr)\n"
+            "sys.exit(code)\n"
+        )
 
-        def fake_run(argv, **kwargs):
-            calls.append(argv)
-            return mock.Mock(returncode=1)
+    def run_install(self):
+        with mock.patch.object(build.time, "sleep") as sleep:
+            code, out, _ = self.run_main(INSTALL="x==2")
+        calls = len((self.root / "calls").read_text())
+        return code, out, calls, [call.args[0] for call in sleep.call_args_list]
 
-        with mock.patch.object(build.subprocess, "run", fake_run):
-            code, out, _ = self.run_main(INSTALL=".")
-        self.assertEqual(code, 1)
-        self.assertEqual(len(calls), 1)
-        self.assertIn("pip install failed", out)
+    def test_a_version_the_index_does_not_have_yet_is_tried_again(self):
+        for number, message in enumerate(STALE):
+            with self.subTest(message=message):
+                self.fake_pip(("first", message, 1), ("installed", "", 0))
+                code, out, calls, waits = self.run_install()
+                self.assertEqual((code, calls, waits), (0, 2, [30]))
+                self.assertIn("::notice", out)
+                (self.root / "calls").unlink()
+                (self.root / "out" / "index.html").unlink()
+                (self.root / "out").rmdir()
+
+    def test_it_gives_up_after_the_last_wait(self):
+        self.fake_pip(*[("", STALE[0], 1)] * 6)
+        code, out, calls, waits = self.run_install()
+        self.assertEqual((code, calls, waits), (1, 5, [30, 60, 90, 120]))
+        self.assertIn("::error title=site-build::pip install failed: x==2", out)
+        self.assertFalse((self.root / "out").exists())
+
+    def test_any_other_pip_failure_is_not_tried_again(self):
+        for message in ("ERROR: ResolutionImpossible", "ERROR: No matching distribution found for x==2",
+                        "ERROR: Could not find a version that satisfies the requirement x==2 (from versions: none)"):
+            with self.subTest(message=message):
+                self.fake_pip(("", message, 1))
+                code, out, calls, waits = self.run_install()
+                self.assertEqual((code, calls, waits), (1, 1, []))
+                self.assertNotIn("::notice", out)
+                self.assertIn("pip install failed", out)
+                self.assertFalse((self.root / "out").exists())
+                (self.root / "calls").unlink()
+
+    def test_the_output_of_pip_is_printed_inside_its_group(self):
+        self.fake_pip(("to stdout", "to stderr", 0))
+        _, out, _, _ = self.run_install()
+        group = out.split("::group::pip install x==2\n")[1].split("::endgroup::")[0]
+        self.assertEqual(group, "to stdout\nto stderr\nlast line\n")
 
     def test_a_missing_working_directory_is_an_error(self):
         code, out, _ = self.run_main(WORKING_DIRECTORY=str(self.root / "gone"))

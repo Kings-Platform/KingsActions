@@ -15,6 +15,8 @@ TRANSIENT = re.compile(
     re.IGNORECASE,
 )
 RETRY_WAITS = (5, 15, 30)
+PASSED = ("success", "skipped", "neutral")
+CHECK_POLL, CHECK_LIMIT = 10, 300
 
 
 def annotation(text: str) -> str:
@@ -56,6 +58,52 @@ def commit_authors(repository: str, number: str) -> list[str]:
     return out.split()
 
 
+def listed(path: str, key: str, fields: str) -> list[dict]:
+    """Every item of a paginated list of the Actions API, with these fields."""
+    out = gh("api", "--paginate", f"{path}{'&' if '?' in path else '?'}per_page=100", "--jq", f".{key}[] | {{{fields}}}")
+    return [json.loads(line) for line in out.splitlines()]
+
+
+def other_runs(repository: str, sha: str, this_run: str) -> list[dict]:
+    """The runs of the commit that count: the latest one not skipped of each workflow and event, without this run's own."""
+    fields = "id, name, path, event, workflow_id, status, conclusion"
+    runs = listed(f"repos/{repository}/actions/runs?head_sha={sha}", "workflow_runs", fields)
+    this = next((run for run in runs if str(run["id"]) == this_run), None)
+    if this is None:
+        raise SystemExit(f"::error title=ci-self-update::this run ({this_run}) is not among the runs of `{sha}`, nothing merged")
+    latest = {(run["workflow_id"], run["event"]): run for run in sorted(runs, key=lambda run: run["id"]) if run["conclusion"] != "skipped"}
+    latest.pop((this["workflow_id"], this["event"]), None)
+    return list(latest.values())
+
+
+def red(item: dict) -> bool:
+    return item["status"] == "completed" and item["conclusion"] not in PASSED
+
+
+def checks_passed(repository: str, number: str, sha: str, this_run: str, this_job: str, not_waited: list[str]) -> bool:
+    """Whether the other runs of the commit and the other jobs of this run passed; waits for the ones still running."""
+    if not this_run or not this_job:
+        # Without them this job would be among the unfinished ones, and wait for itself.
+        raise SystemExit("::error title=ci-self-update::GITHUB_RUN_ID and check-run-id are required, nothing merged")
+    for attempt in range(CHECK_LIMIT // CHECK_POLL + 1):
+        if attempt:
+            time.sleep(CHECK_POLL)
+        runs = other_runs(repository, sha, this_run)
+        jobs = listed(f"repos/{repository}/actions/runs/{this_run}/jobs", "jobs", "id, name, status, conclusion")
+        jobs = [job for job in jobs if str(job["id"]) != this_job]
+        failed = [item["name"] for item in runs + jobs if red(item)]
+        # A path is `.github/workflows/<file>`, sometimes followed by `@<ref>`.
+        waited = [run for run in runs if run["path"].split("@")[0].rsplit("/", 1)[-1] not in not_waited]
+        pending = [item["name"] for item in waited + jobs if item["status"] != "completed"]
+        if failed or not pending:
+            break
+    if failed:
+        print(f"::warning title=ci-self-update::PR #{number} has red runs or jobs, left alone: {annotation(', '.join(failed))}")
+    elif pending:
+        print(f"::warning title=ci-self-update::PR #{number} still has runs or jobs unfinished after {CHECK_LIMIT} s, left alone: {annotation(', '.join(pending))}")
+    return not failed and not pending
+
+
 def inside(path: str, prefixes: list[str]) -> bool:
     """Whether the path is one of the prefixes or below it: `.github` never lets `.github-x/a` in."""
     return any(path == prefix or path.startswith(prefix.rstrip("/") + "/") for prefix in prefixes)
@@ -82,7 +130,8 @@ def reasons(pull: dict, paths: list[str], allowed: list[str], prefixes: list[str
     return found
 
 
-def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], tested: str = "") -> None:
+def process(repository: str, number: str, method: str, allowed: list[str], prefixes: list[str], tested: str = "",
+            this_run: str = "", this_job: str = "", not_waited: list[str] | None = None) -> None:
     pull = json.loads(gh("api", f"repos/{repository}/pulls/{number}"))
     # Read before anything else: a PR whose base cannot be told apart from the default branch is never merged.
     base = (pull.get("base") or {}).get("ref")
@@ -106,6 +155,8 @@ def process(repository: str, number: str, method: str, allowed: list[str], prefi
     if why:
         print(f"::notice title=ci-self-update::PR #{number} is not a CI-only change, left alone: {'; '.join(why)}")
         return
+    if not checks_passed(repository, number, sha, this_run, this_job, not_waited or []):
+        return
     # gh only applies the App's ruleset bypass with --admin (without it the merge is refused as "base branch policy prohibits");
     # pinning the tested commit refuses a push that landed after the checks above.
     gh("pr", "merge", number, f"--{method}", "--admin", "--match-head-commit", sha, "-R", repository)
@@ -121,7 +172,9 @@ def main() -> None:
     if not number:
         raise SystemExit("::error title=ci-self-update::pr-number is required")
     allowed, prefixes = split(os.environ["ALLOWED_AUTHORS"]), split(os.environ["ALLOWED_PATHS"])
-    process(repository, number, method, allowed, prefixes, os.environ.get("HEAD_SHA", "").strip())
+    tested = os.environ.get("HEAD_SHA", "").strip()
+    this_run, this_job = os.environ.get("GITHUB_RUN_ID", "").strip(), os.environ.get("CHECK_RUN_ID", "").strip()
+    process(repository, number, method, allowed, prefixes, tested, this_run, this_job, split(os.environ.get("NOT_WAITED", "")))
 
 
 if __name__ == "__main__":

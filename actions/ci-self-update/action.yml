@@ -3,10 +3,17 @@ description: >
   Merges a pull request directly when it is a CI-only change: it targets the repository's default branch, the author is one of `allowed-authors`
   and so is the author of every commit in it, its head is still the commit the pipeline tested (`head-sha`),
   there is at least one changed file and every one (a rename counts both paths) is under one of `allowed-paths`, the title does not
-  ask for a release and it is not a draft. Anything else is left alone, silently. Meant to be the last
-  job of the PR pipeline, after the job that gates the merge (the required check) has succeeded in the
-  same run, so it does not read that check. A temporary failure of GitHub is tried again up to three times.
-  Needs a token that can write pull requests and merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge).
+  ask for a release and it is not a draft. Anything else is left alone, silently. A CI-only PR merges only
+  when the GitHub Actions runs of the tested commit and the other jobs of this run passed, required or not.
+  Of the other runs, the latest one not skipped of each workflow and event counts, and it must end in success
+  or neutral (a cancelled one is red); this run replaces the earlier ones of its own workflow and event.
+  Jobs of this run may also be skipped. Anything red, or still unfinished after 5 minutes, leaves the PR alone
+  with a warning. It reads GitHub Actions runs only: no checks of other apps, no commit statuses. A job of this
+  run that has not started because of its own `needs` may not be visible, so put it in the `needs` of this one.
+  Meant to be the last job of the PR pipeline, after the job
+  that gates the merge. A temporary failure of GitHub is tried again up to three times.
+  Needs a token that can write pull requests and merge past the ruleset (a GitHub App token: the default token cannot start the checks of the merge);
+  in a private repository it also needs `actions: read`.
 
 inputs:
   pr-number:
@@ -23,6 +30,14 @@ inputs:
     description: Commit the pipeline tested; the merge is refused when the PR head moved past it
     required: false
     default: ${{ github.event.pull_request.head.sha }}
+  check-run-id:
+    description: Check run of this job, left out of the jobs that must pass
+    required: false
+    default: ${{ job.check_run_id }}
+  not-waited:
+    description: Comma-separated workflow files whose unfinished runs are not waited for, because they wait for this run to end; their red runs still block
+    required: false
+    default: title-recheck.yml,recheck.yml
   merge-method:
     description: "Merge method: squash, merge or rebase"
     required: false
@@ -32,7 +47,7 @@ inputs:
     required: false
     default: ${{ github.repository }}
   github-token:
-    description: Token that reads the pull request, and merges it
+    description: Token that reads the pull request and its runs, and merges it
     required: true
 
 runs:
@@ -47,5 +62,7 @@ runs:
         ALLOWED_AUTHORS: ${{ inputs.allowed-authors }}
         MERGE_METHOD: ${{ inputs.merge-method }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        CHECK_RUN_ID: ${{ inputs.check-run-id }}
+        NOT_WAITED: ${{ inputs.not-waited }}
         REPOSITORY: ${{ inputs.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
