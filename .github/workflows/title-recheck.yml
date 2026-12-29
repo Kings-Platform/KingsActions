@@ -1,24 +1,25 @@
 name: title-recheck
 
-# Re-runs the PR title check of pr.yml when a title edit flips its verdict, without a
+# Re-runs the PR title check of pr.yml when an edit of the title or the branch flips its verdict, without a
 # new commit. Never a required check: Result is the gate. The local action is used, like in pr.yml.
 on:
   pull_request:
     types: [edited]
 
 concurrency:
-  # A newer edit replaces the one still waiting: the newest reads the live title anyway.
+  # A newer edit of the title or the branch replaces the one still waiting: the newest reads the live PR anyway.
+  # An edit of the description must not: it rechecks no title, so the pending recheck would be lost.
   group: title-recheck-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null }}
 
 permissions: {}
 
 jobs:
   recheck:
     name: Recheck title
-    # A body edit also fires `edited`; only a title edit can change the verdict.
+    # A body edit also fires `edited`; only the title and the branch can change the verdict.
     # A draft has no run of pr.yml to re-run.
-    if: ${{ github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.title != null) }}
+    if: ${{ github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null) }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -36,3 +37,4 @@ jobs:
         uses: ./actions/pr-title-recheck
         with:
           workflow: pr.yml
+          version-branches: main

@@ -60,7 +60,7 @@ class ScriptsPipelineTests(unittest.TestCase):
         old = set(load("scripts-ci")[True]["workflow_call"]["inputs"])
         new = set(load("scripts-pipeline")[True]["workflow_call"]["inputs"])
         self.assertEqual(old - new, set())
-        self.assertEqual(new - old, {"pr-title", "pr-title-pattern", "pr-title-none-keyword", "pr-title-no-version-label",
+        self.assertEqual(new - old, {"pr-title", "pr-title-pattern", "pr-title-none-keyword", "pr-title-no-version-label", "pr-title-version-branches",
                                      "audit", "audit-min-severity", "audit-config"})
         self.assertIn("private-names", load("scripts-pipeline")[True]["workflow_call"]["secrets"])
 

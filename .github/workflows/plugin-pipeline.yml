@@ -39,6 +39,10 @@ on:
       pr-title-no-version-label:
         type: string
         default: 'no-version'
+      pr-title-version-branches:
+        description: "Same as the pr-title-check version-branches input, e.g. main: only a PR into these branches needs a release type; empty = every PR. Set the same list in the pr-title-recheck caller"
+        type: string
+        default: ''
       audit:
         description: "Audit the workflows with zizmor"
         type: boolean
@@ -145,6 +149,7 @@ jobs:
           pattern: ${{ inputs.pr-title-pattern }}
           none-keyword: ${{ inputs.pr-title-none-keyword }}
           no-version-label: ${{ inputs.pr-title-no-version-label }}
+          version-branches: ${{ inputs.pr-title-version-branches }}
 
       - name: Setup Node
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}

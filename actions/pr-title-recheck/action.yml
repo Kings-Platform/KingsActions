@@ -1,10 +1,10 @@
 name: pr-title-recheck
 description: >
-  Makes a PR title edit reach the PR checks without a new commit. Reads the current title (and
-  labels), finds the latest pull_request run of the pipeline workflow for the head commit and, when
-  the title's validity differs from what that run's `PR title` step concluded, re-runs its `Verify`
+  Makes an edit of the PR title, or of the branch it points to, reach the PR checks without a new
+  commit. Reads the current title, branch and labels, finds the latest pull_request run of the pipeline workflow for the head commit and, when
+  their validity differs from what that run's `PR title` step concluded, re-runs its `Verify`
   job and the jobs that depend on it. Does nothing when the validity is unchanged, when the edit
-  was not the title, or for a fork PR. A run still in progress is waited for, up to wait-seconds.
+  was neither, or for a fork PR. A run still in progress is waited for, up to wait-seconds.
   Run it on `pull_request: [edited]`; it is a helper, never a required check. Needs
   `actions: write` and `pull-requests: read`.
 
@@ -24,6 +24,10 @@ inputs:
     description: Same as the pr-title-check input; must match the one the pipeline uses
     required: false
     default: no-version
+  version-branches:
+    description: Same as the pr-title-check input; must match the one the pipeline uses
+    required: false
+    default: ''
   wait-seconds:
     description: How long to wait for a run that is still in progress
     required: false
@@ -44,6 +48,7 @@ runs:
         PATTERN: ${{ inputs.pattern }}
         NONE_KEYWORD: ${{ inputs.none-keyword }}
         NO_VERSION_LABEL: ${{ inputs.no-version-label }}
+        VERSION_BRANCHES: ${{ inputs.version-branches }}
         WAIT_SECONDS: ${{ inputs.wait-seconds }}
         REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
