@@ -6,6 +6,7 @@ description: >
   also passes, as "no release"; the title wins when it has a type. Needs `pull-requests: read` when
   a label can decide. By default a title without a valid type fails the step; with required set to 'false'
   it only reports an empty type, which is how the release flow decides there is nothing to publish.
+  With version-branches, only pull requests into those branches need a type.
   The exception is a push event (a merge to a branch): there a commit that came from a pull request, with
   no type in its subject and no label on the PR, still fails the step, so a merge cannot skip its release
   unnoticed. A direct push (no pull request) only warns. `require-type-on-push: 'false'` turns this off.
@@ -40,6 +41,16 @@ inputs:
       predates a title edit. Needs `pull-requests: read`. `title` stays the fallback when there is no pr-number
     required: false
     default: 'false'
+  version-branches:
+    description: >
+      Branches whose merges make a version, separated by commas, spaces or lines (`main, release/*`; `*` stops
+      at a slash, `**` does not). A pull request into any other branch passes with no release type in its title.
+      Empty = every pull request needs one. The branch the PR points to is the current one with live-title, else
+      that of the event. A push is not affected. Moving a PR to another branch starts no run by itself: pair it
+      with pr-title-recheck and the same list. The recheck skips forks, so a fork PR moved to a version branch
+      keeps its verdict until its next commit
+    required: false
+    default: ''
   sha:
     description: Commit whose pull request labels are read (post-merge, when there is no PR number)
     required: false
@@ -60,7 +71,7 @@ inputs:
 
 outputs:
   type:
-    description: major, minor, patch or none, whatever the keyword (empty when the title has no valid type)
+    description: major, minor, patch or none, whatever the keyword (empty when the title has no valid type, or the PR makes no version)
     value: ${{ steps.run.outputs.type }}
 
 runs:
@@ -77,6 +88,8 @@ runs:
         NO_VERSION_LABEL: ${{ inputs.no-version-label }}
         PR_NUMBER: ${{ inputs.pr-number }}
         LIVE_TITLE: ${{ inputs.live-title }}
+        VERSION_BRANCHES: ${{ inputs.version-branches }}
+        BASE_REF: ${{ github.base_ref }}
         SHA: ${{ inputs.sha }}
         REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}

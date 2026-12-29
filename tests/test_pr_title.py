@@ -95,28 +95,78 @@ class FetchLabelsTests(unittest.TestCase):
 
 
 class LiveTitleTests(unittest.TestCase):
-    def test_fetch_title_reads_the_pull_request(self):
-        result = mock.Mock(returncode=0, stdout=json.dumps({"title": "[MINOR] Now fixed"}), stderr="")
+    def test_fetch_live_reads_title_and_branch_of_the_pull_request(self):
+        pull = {"title": "[MINOR] Now fixed", "base": {"ref": "epic/x"}}
+        result = mock.Mock(returncode=0, stdout=json.dumps(pull), stderr="")
         with mock.patch.object(pr_title.subprocess, "run", return_value=result) as run:
-            self.assertEqual(pr_title.fetch_title("o/r", "7"), "[MINOR] Now fixed")
+            self.assertEqual(pr_title.fetch_live("o/r", "7"), ("[MINOR] Now fixed", "epic/x"))
         self.assertEqual(run.call_args[0][0], ["gh", "api", "repos/o/r/pulls/7"])
 
     def test_live_title_replaces_the_stale_event_title(self):
-        with mock.patch.object(pr_title, "fetch_title", return_value="[PATCH] Fixed") as fetch:
+        with mock.patch.object(pr_title, "fetch_live", return_value=("[PATCH] Fixed", "main")) as fetch:
             out = run_main("Stale title", LIVE_TITLE="true", PR_NUMBER="7", REPOSITORY="o/r")
         self.assertEqual(out, {"type": "patch"})
         fetch.assert_called_once_with("o/r", "7")
 
     def test_live_title_can_turn_a_valid_event_title_invalid(self):
-        with mock.patch.object(pr_title, "fetch_title", return_value="Broken now"), \
+        with mock.patch.object(pr_title, "fetch_live", return_value=("Broken now", "main")), \
                 mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             run_main("[MINOR] Was fine", LIVE_TITLE="true", PR_NUMBER="7")
 
     def test_off_by_default_and_without_pr_number(self):
-        with mock.patch.object(pr_title, "fetch_title") as fetch:
+        with mock.patch.object(pr_title, "fetch_live") as fetch:
             run_main("[MINOR] x", PR_NUMBER="7")
             run_main("[MINOR] x", LIVE_TITLE="true")
         self.assertFalse(fetch.called)
+
+
+class VersionBranchesTests(unittest.TestCase):
+    def test_which_branches_make_a_version(self):
+        cases = (
+            ("main", "main", True), ("develop", "main", False), ("epic/x", "main", False),
+            ("release/1.0", "main, release/*", True), ("release/1.0", "main\nrelease/*\n", True),
+            ("release/a/b", "release/*", False), ("release/a/b", "release/**", True),
+            ("main-old", "main", False), ("old/main", "main", False), ("v1x0", "v1.0", False),
+            ("epic/x", "", True), ("epic/x", " \n", True), ("epic/x", ",", True), ("", "main", True),
+        )
+        for branch, branches, expected in cases:
+            with self.subTest(branch=branch, branches=branches):
+                self.assertEqual(pr_title.makes_version(branch, branches), expected)
+
+    def test_other_branch_needs_no_type_and_ignores_the_one_given(self):
+        for title in ("Just a title", "[KTK-1][MINOR] Title"):
+            with self.subTest(title):
+                self.assertEqual(run_main(title, VERSION_BRANCHES="main", BASE_REF="epic/x"), {"type": ""})
+        self.assertFalse(run_main.fetch.called)
+
+    def test_a_list_that_can_never_match_is_refused(self):
+        for branches in ('["main"]', "'main'", "refs/heads/main", "ma?n", "{main,dev}", "v[0-9]+", "main, !dev"):
+            with self.subTest(branches), self.assertRaises(ValueError):
+                pr_title.makes_version("main", branches)
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("[MINOR] x", VERSION_BRANCHES='["main"]', BASE_REF="main")
+
+    def test_other_branch_reports_no_type_when_it_is_not_required(self):
+        self.assertEqual(run_main("[MINOR] x", required="false", VERSION_BRANCHES="main", BASE_REF="epic/x"), {"type": ""})
+
+    def test_version_branch_still_needs_a_type(self):
+        self.assertEqual(run_main("[PATCH] x", VERSION_BRANCHES="main", BASE_REF="main"), {"type": "patch"})
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("Just a title", VERSION_BRANCHES="main", BASE_REF="main")
+
+    def test_every_branch_needs_a_type_when_none_is_listed(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("Just a title", BASE_REF="epic/x")
+
+    def test_live_branch_replaces_the_stale_event_branch(self):
+        with mock.patch.object(pr_title, "fetch_live", return_value=("Just a title", "main")), \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("Just a title", VERSION_BRANCHES="main", BASE_REF="epic/x", LIVE_TITLE="true", PR_NUMBER="7")
+
+    def test_push_is_not_affected(self):
+        pull = {"number": 3, "labels": []}
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            run_main("Merge", required="false", pull=pull, VERSION_BRANCHES="main", EVENT_NAME="push", SHA="abc")
 
 
 class LabelTests(unittest.TestCase):

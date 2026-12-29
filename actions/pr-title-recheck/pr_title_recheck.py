@@ -17,6 +17,7 @@ VERIFY_JOB = "Verify"
 TITLE_STEP = "PR title"
 
 POLL_SECONDS = 15
+TIMED_OUT = "timed out"
 
 
 class ApiError(Exception):
@@ -37,12 +38,14 @@ def workflow_file(value: str) -> str:
     return posixpath.basename(value.split("@")[0])
 
 
-def latest_run(repository: str, workflow: str, sha: str) -> dict | None:
-    """Newest pull_request run of the workflow for the head commit; cancelled runs are superseded ones."""
+def latest_run(repository: str, workflow: str, sha: str, number: str = "") -> dict | None:
+    """Newest pull_request run of the workflow for the head commit; cancelled runs are superseded ones.
+    Two PRs can share the commit, with different verdicts: the runs of PR `number` win when there are any."""
     query = urllib.parse.urlencode({"head_sha": sha, "event": "pull_request", "per_page": 30})
     runs = gh_api("GET", f"repos/{repository}/actions/workflows/{urllib.parse.quote(workflow)}/runs?{query}")["workflow_runs"]
     live = [run for run in runs if run.get("conclusion") != "cancelled"]
-    return max(live, key=lambda run: run["created_at"], default=None)
+    own = [run for run in live if any(str(pull["number"]) == number for pull in run.get("pull_requests") or [])]
+    return max(own or live, key=lambda run: run["created_at"], default=None)
 
 
 def wait_for_run(repository: str, run: dict, wait_seconds: int, sleep=time.sleep) -> dict | None:
@@ -69,7 +72,7 @@ def title_conclusion(job: dict) -> str | None:
 
 
 def title_is_valid(title: str, labels: list[str], pattern: str, none_keyword: str, label: str) -> bool:
-    """Same verdict as pr-title-check: a release type in the title, or the no-version label."""
+    """Same verdict as pr-title-check for a PR that makes a version: a release type in the title, or the no-version label."""
     return pr_title.release_type(title, pattern, none_keyword) is not None or bool(label and label in labels)
 
 
@@ -78,17 +81,18 @@ def run_recheck(config: dict, event: dict, sleep=time.sleep) -> str:
     pull = event["pull_request"]
     repository, number, sha = config["repository"], str(pull["number"]), pull["head"]["sha"]
 
-    if event.get("action") == "edited" and "title" not in (event.get("changes") or {}):
-        return "skipped: the edit did not change the title"
+    if event.get("action") == "edited" and not {"title", "base"} & set(event.get("changes") or {}):
+        return "skipped: the edit changed neither the title nor the branch"
     if (pull["head"].get("repo") or {}).get("full_name") != repository:
         return "skipped: fork pull request (its token cannot re-run workflows)"
 
-    run = latest_run(repository, config["workflow"], sha)
+    run = latest_run(repository, config["workflow"], sha, number)
     if run is None:
         return f"skipped: no run of {config['workflow']} for {sha[:7]}"
     run = wait_for_run(repository, run, config["wait_seconds"], sleep)
     if run is None:
-        return f"skipped: the run did not finish in {config['wait_seconds']}s; it reads the live title itself"
+        return (f"{TIMED_OUT}: the run did not finish in {config['wait_seconds']}s. If its {TITLE_STEP} step ran before the "
+                f"edit, the verdict is the old one: re-run {VERIFY_JOB} when it ends")
 
     job = verify_job(repository, run["id"])
     concluded = title_conclusion(job) if job else None
@@ -96,9 +100,10 @@ def run_recheck(config: dict, event: dict, sleep=time.sleep) -> str:
         return f"skipped: the {TITLE_STEP} step of the run has no verdict ({concluded or 'no such step'})"
 
     # Read after the wait: the title can change again while the run is going.
-    title = pr_title.fetch_title(repository, number)
+    title, base = pr_title.fetch_live(repository, number)
     labels = pr_title.fetch_labels(repository, number, sha) if config["label"] else []
-    valid = title_is_valid(title, labels, config["pattern"], config["none_keyword"], config["label"])
+    valid = not pr_title.makes_version(base, config["version_branches"]) or title_is_valid(
+        title, labels, config["pattern"], config["none_keyword"], config["label"])
     if valid == (concluded == "success"):
         return f"nothing to do: the title is still {'valid' if valid else 'invalid'} for run {run['id']}"
 
@@ -114,6 +119,7 @@ def main() -> None:
         "pattern": env.get("PATTERN", ""),
         "none_keyword": env.get("NONE_KEYWORD") or "NONE",
         "label": env.get("NO_VERSION_LABEL", ""),
+        "version_branches": env.get("VERSION_BRANCHES", ""),
         "wait_seconds": int(env.get("WAIT_SECONDS") or 0),
     }
     with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
@@ -123,7 +129,11 @@ def main() -> None:
     except ApiError as error:
         print(f"::error title=pr-title-recheck::{error.message}", file=sys.stderr)
         sys.exit(1)
-    print(f"::notice title=pr-title-recheck::{outcome}")
+    except ValueError as error:
+        print(f"::error title=pr-title-recheck::{error}", file=sys.stderr)
+        sys.exit(1)
+    level = "warning" if outcome.startswith(TIMED_OUT) else "notice"
+    print(f"::{level} title=pr-title-recheck::{outcome}")
 
 
 if __name__ == "__main__":

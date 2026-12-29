@@ -1,4 +1,5 @@
 import json
+import tempfile
 import unittest
 from unittest import mock
 
@@ -9,7 +10,7 @@ from loader import ACTIONS, load
 recheck = load("pr-title-recheck/pr_title_recheck.py")
 
 WORKFLOWS = ACTIONS.parent / ".github" / "workflows"
-CONFIG = {"repository": "o/r", "workflow": "pr.yml", "pattern": "", "none_keyword": "NONE", "label": "no-version", "wait_seconds": 60}
+CONFIG = {"repository": "o/r", "workflow": "pr.yml", "pattern": "", "none_keyword": "NONE", "label": "no-version", "version_branches": "", "wait_seconds": 60}
 SHA = "a" * 40
 
 
@@ -47,9 +48,9 @@ class Api:
         return [path for method, path in self.calls if method == "POST"]
 
 
-def go(api, title="[MINOR] Fixed", labels=(), evt=None, config=None, sleep=lambda s: None):
+def go(api, title="[MINOR] Fixed", labels=(), evt=None, config=None, sleep=lambda s: None, base="main"):
     with mock.patch.object(recheck, "gh_api", api), \
-            mock.patch.object(recheck.pr_title, "fetch_title", return_value=title), \
+            mock.patch.object(recheck.pr_title, "fetch_live", return_value=(title, base)), \
             mock.patch.object(recheck.pr_title, "fetch_labels", return_value=list(labels)):
         return recheck.run_recheck({**CONFIG, **(config or {})}, evt or event(), sleep)
 
@@ -146,8 +147,59 @@ class RecheckTests(unittest.TestCase):
 
     def test_body_edit_is_skipped_before_any_call(self):
         api = Api()
-        self.assertIn("did not change the title", go(api, evt=event(changes={"body": {"from": "x"}})))
+        self.assertIn("changed neither the title nor the branch", go(api, evt=event(changes={"body": {"from": "x"}})))
         self.assertEqual(api.calls, [])
+
+    def test_moving_an_untyped_pr_to_a_version_branch_reruns_verify(self):
+        api = Api([run()], [job("success")])
+        moved = event(changes={"base": {"ref": {"from": "epic/x"}}})
+
+        self.assertIn("re-ran", go(api, title="plain", evt=moved, config={"version_branches": "main"}))
+
+    def test_moving_an_untyped_pr_out_of_a_version_branch_reruns_verify(self):
+        api = Api([run(conclusion="failure")], [job("failure")])
+        moved = event(changes={"base": {"ref": {"from": "main"}}})
+
+        self.assertIn("re-ran", go(api, title="plain", evt=moved, config={"version_branches": "main"}, base="epic/x"))
+
+    def test_title_edit_outside_the_version_branches_does_nothing(self):
+        api = Api([run()], [job("success")])
+
+        self.assertIn("nothing to do", go(api, title="plain", config={"version_branches": "main"}, base="epic/x"))
+        self.assertEqual(api.reran(), [])
+
+    def test_the_run_of_this_pr_wins_over_a_newer_one_of_the_same_commit(self):
+        own = {**run(1), "pull_requests": [{"number": 7}]}
+        other = {**run(2, conclusion="failure", created="2026-01-01T00:00:09Z"), "pull_requests": [{"number": 8}]}
+        with mock.patch.object(recheck, "gh_api", Api([own, other])):
+            self.assertEqual(recheck.latest_run("o/r", "pr.yml", SHA, "7")["id"], 1)
+            self.assertEqual(recheck.latest_run("o/r", "pr.yml", SHA, "9")["id"], 2)
+        api = Api([own, other], [job("failure")])
+        go(api)
+        self.assertIn("repos/o/r/actions/runs/1/jobs", str(api.calls))
+
+    def main_output(self, outcome=None, error=None, env=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump(event(), f)
+            f.flush()
+            values = {"REPOSITORY": "o/r", "WORKFLOW": "pr.yml", "GITHUB_EVENT_PATH": f.name, **(env or {})}
+            with mock.patch.dict(recheck.os.environ, values), mock.patch("builtins.print") as printed, \
+                    mock.patch.object(recheck, "run_recheck", return_value=outcome, side_effect=error) as called:
+                try:
+                    recheck.main()
+                except SystemExit:
+                    pass
+        return printed.call_args[0][0], called.call_args[0][0]
+
+    def test_a_timeout_is_a_warning(self):
+        self.assertTrue(self.main_output(f"{recheck.TIMED_OUT}: x")[0].startswith("::warning"))
+        self.assertTrue(self.main_output("nothing to do")[0].startswith("::notice"))
+
+    def test_a_wrong_branch_list_is_an_error(self):
+        self.assertTrue(self.main_output(error=ValueError("bad list"))[0].startswith("::error"))
+
+    def test_main_reads_the_version_branches(self):
+        self.assertEqual(self.main_output("ok", env={"VERSION_BRANCHES": "main"})[1]["version_branches"], "main")
 
     def test_other_actions_are_not_filtered_by_changes(self):
         api = Api(runs=[run(conclusion="failure")], jobs=[job("failure")])

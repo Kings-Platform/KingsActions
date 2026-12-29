@@ -1,7 +1,7 @@
 name: pr-title-recheck
 
-# Helper for the PR workflow: after an edit it re-runs the pipeline's Verify job when the title's
-# validity changed and, when data-source-id is set, re-runs only the evidence job when the evidence
+# Helper for the PR workflow: after an edit of the title or of the branch, it re-runs the pipeline's Verify
+# job when the title's validity changed and, when data-source-id is set, re-runs only the evidence job when the evidence
 # verdict changed. Never make it a required check: the pipeline's Result is the gate.
 
 on:
@@ -26,6 +26,11 @@ on:
         required: false
         type: string
         default: no-version
+      version-branches:
+        description: "Same as the pipeline's pr-title-version-branches"
+        required: false
+        type: string
+        default: ''
       wait-seconds:
         description: "How long to wait for a run that is still in progress"
         required: false
@@ -87,17 +92,18 @@ on:
         required: false
 
 concurrency:
-  # A newer edit replaces the one still waiting: the newest reads the live PR anyway.
+  # A newer edit of the title or the branch replaces the one still waiting: the newest reads the live PR anyway.
+  # An edit of the description must not: it rechecks no title, so the pending recheck would be lost.
   group: pr-title-recheck-${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null }}
 
 permissions: {}
 
 jobs:
   recheck:
     name: Recheck title
-    # A body edit also fires `edited`; only a title edit can change the verdict. Labels may be wired too.
-    if: ${{ github.event.action != 'edited' || github.event.changes.title != null }}
+    # A body edit also fires `edited`; only the title and the branch can change the verdict. Labels may be wired too.
+    if: ${{ github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -110,6 +116,7 @@ jobs:
           pattern: ${{ inputs.pattern }}
           none-keyword: ${{ inputs.none-keyword }}
           no-version-label: ${{ inputs.no-version-label }}
+          version-branches: ${{ inputs.version-branches }}
           wait-seconds: ${{ inputs.wait-seconds }}
 
   recheck-evidence:

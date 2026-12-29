@@ -4,6 +4,7 @@ from pathlib import Path
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+ACTIONS = WORKFLOWS.parent.parent / "actions"
 RELEASE_TYPES = '["major", "minor", "patch"]'
 
 
@@ -121,6 +122,56 @@ class PreMergeGraphTests(unittest.TestCase):
         steps = load("title-recheck")["jobs"]["recheck"]["steps"]
         recheck = next(step for step in steps if step.get("uses") == "./actions/pr-title-recheck")
         self.assertEqual(recheck["with"]["workflow"], "pr.yml")
+
+    def test_pipeline_and_recheck_agree_on_the_version_branches(self):
+        given = {
+            step["uses"].split("/")[-1]: step["with"].get("version-branches")
+            for name in ("pipeline", "title-recheck")
+            for job in load(name)["jobs"].values()
+            for step in job["steps"]
+            if "pr-title" in step.get("uses", "")
+        }
+
+        self.assertEqual(given, {"pr-title-check": "main", "pr-title-recheck": "main"})
+
+    def test_pipelines_pass_the_version_branches_on(self):
+        for name in ("scripts-pipeline", "plugin-pipeline"):
+            with self.subTest(name):
+                step = next(s for s in load(name)["jobs"]["verify"]["steps"] if "pr-title-check" in s.get("uses", ""))
+                self.assertEqual(step["with"]["version-branches"], "${{ inputs.pr-title-version-branches }}")
+
+    def test_no_list_means_every_pr_for_who_does_not_set_it(self):
+        inputs = {"scripts-pipeline": "pr-title-version-branches", "plugin-pipeline": "pr-title-version-branches",
+                  "pr-title": "version-branches", "pr-title-recheck": "version-branches"}
+        for name, field in inputs.items():
+            with self.subTest(name):
+                self.assertEqual(triggers(load(name))["workflow_call"]["inputs"][field]["default"], "")
+
+    def test_title_workflows_pass_the_version_branches_on(self):
+        for name in ("pr-title", "pr-title-recheck"):
+            with self.subTest(name):
+                steps = [step for job in load(name)["jobs"].values() for step in job["steps"]]
+                step = next(s for s in steps if s.get("uses", "").split("@")[0].endswith(("/pr-title-check", "/pr-title-recheck")))
+                self.assertEqual(step["with"]["version-branches"], "${{ inputs.version-branches }}")
+        step = load("pr-title")["jobs"]["pr-title"]["steps"][0]
+        self.assertEqual(step["with"]["live-title"], "${{ inputs.version-branches != '' }}")
+
+    def test_actions_hand_the_branches_to_their_scripts(self):
+        for name, expected in (("pr-title-check", {"VERSION_BRANCHES": "${{ inputs.version-branches }}", "BASE_REF": "${{ github.base_ref }}"}),
+                               ("pr-title-recheck", {"VERSION_BRANCHES": "${{ inputs.version-branches }}"})):
+            with self.subTest(name):
+                action = yaml.safe_load((ACTIONS / name / "action.yml").read_text(encoding="utf-8"))
+                env = action["runs"]["steps"][0]["env"]
+                self.assertEqual({key: env.get(key) for key in expected}, expected)
+                self.assertEqual(action["inputs"]["version-branches"]["default"], "")
+
+    def test_a_branch_change_starts_the_recheck_and_a_description_edit_does_not_cancel_it(self):
+        changed = "github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null"
+        for name in ("title-recheck", "pr-title-recheck"):
+            with self.subTest(name):
+                workflow = load(name)
+                self.assertIn(changed, workflow["jobs"]["recheck"]["if"])
+                self.assertEqual(workflow["concurrency"]["cancel-in-progress"], "${{ " + changed + " }}")
 
 
 if __name__ == "__main__":

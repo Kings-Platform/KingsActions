@@ -29,6 +29,23 @@ def release_type(title: str, pattern: str = "", none_keyword: str = "NONE") -> s
     return found if found in BUMPS else None
 
 
+def makes_version(branch: str, version_branches: str) -> bool:
+    """Whether a merge into `branch` makes a version. An empty list, or no branch (a push), is a yes."""
+    patterns = [pattern for pattern in re.split(r"[\s,]+", version_branches) if pattern]
+    # A pattern that can never match would let every PR through without a word.
+    wrong = [pattern for pattern in patterns if pattern.startswith("refs/") or re.search(r"""[\[\]{}\\?+!'"]""", pattern)]
+    if wrong:
+        raise ValueError(f"version-branches takes branch names, with * or ** as the only wildcards, not {' '.join(wrong)}")
+    if not patterns or not branch:
+        return True
+    # `*` stops at a slash, `**` does not.
+    wildcards = {"**": ".*", "*": "[^/]*"}
+    return any(
+        re.fullmatch("".join(wildcards.get(part) or re.escape(part) for part in re.split(r"(\*\*|\*)", pattern)), branch)
+        for pattern in patterns
+    )
+
+
 def gh_json(path: str):
     result = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if result.returncode != 0:
@@ -44,10 +61,11 @@ def fetch_pull(repository: str, sha: str) -> dict | None:
     return next((pull for pull in pulls if pull.get("merge_commit_sha") == sha), pulls[0] if pulls else None)
 
 
-def fetch_title(repository: str, pr_number: str) -> str:
-    """Current title of the PR. The event payload of a re-run is the one it started with, so an
-    edited title only shows up through the API."""
-    return gh_json(f"repos/{repository}/pulls/{pr_number}")["title"]
+def fetch_live(repository: str, pr_number: str) -> tuple[str, str]:
+    """Current title of the PR and the branch it points to. The event payload of a re-run is the one it
+    started with, so an edit of either only shows up through the API."""
+    pull = gh_json(f"repos/{repository}/pulls/{pr_number}")
+    return pull["title"], pull["base"]["ref"]
 
 
 def fetch_labels(repository: str, pr_number: str, sha: str, pull: dict | None = None) -> list[str]:
@@ -67,9 +85,9 @@ def fetch_labels(repository: str, pr_number: str, sha: str, pull: dict | None = 
 
 def main() -> None:
     env = os.environ
-    title = env.get("TITLE", "")
+    title, base = env.get("TITLE", ""), env.get("BASE_REF", "")
     if env.get("LIVE_TITLE", "false").lower() == "true" and env.get("PR_NUMBER"):
-        title = fetch_title(env.get("REPOSITORY", ""), env["PR_NUMBER"])
+        title, base = fetch_live(env.get("REPOSITORY", ""), env["PR_NUMBER"])
     required = env.get("REQUIRED", "true").lower() != "false"
     label = env.get("NO_VERSION_LABEL", "")
     repository, pr_number, sha = env.get("REPOSITORY", ""), env.get("PR_NUMBER", ""), env.get("SHA", "")
@@ -77,13 +95,17 @@ def main() -> None:
     guard = env.get("REQUIRE_TYPE_ON_PUSH", "true").lower() != "false" and env.get("EVENT_NAME") == "push" and bool(sha) and not pr_number
     try:
         found = release_type(title, env.get("PATTERN", ""), env.get("NONE_KEYWORD") or "NONE")
+        needed = makes_version(base, env.get("VERSION_BRANCHES", ""))
     except (re.error, ValueError) as error:
         print(f"::error title=pr-title-check::invalid pattern: {error}", file=sys.stderr)
         sys.exit(1)
 
     # The title wins; the PR is only asked about when the title has no type.
     pull = fetch_pull(repository, sha) if found is None and guard and not required else None
-    if found is None and label and label in fetch_labels(repository, pr_number, sha, pull):
+    if not needed:
+        print(f"::notice title=pr-title-check::a merge into '{base}' makes no version; the title needs no release type.")
+        found = None
+    elif found is None and label and label in fetch_labels(repository, pr_number, sha, pull):
         found = "none"
         print(f"::notice title=pr-title-check::label '{label}': no release.")
     elif found is None:

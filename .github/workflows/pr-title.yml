@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: no-version
+      version-branches:
+        description: "Branches whose merges make a version, e.g. `main, release/*`: a PR into any other branch needs no type. Empty = every PR. The caller must run on `edited` too, which is the event of a PR moved to another branch"
+        required: false
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -34,4 +39,7 @@ jobs:
           pattern: ${{ inputs.pattern }}
           none-keyword: ${{ inputs.none-keyword }}
           no-version-label: ${{ inputs.no-version-label }}
+          version-branches: ${{ inputs.version-branches }}
+          # A re-run keeps the old event, so the branch of the PR is read live when it decides.
+          live-title: ${{ inputs.version-branches != '' }}
           pr-number: ${{ github.event.pull_request.number }}
