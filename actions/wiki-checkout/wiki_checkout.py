@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -21,7 +22,7 @@ def auth_env(token: str) -> dict[str, str]:
 
 
 def git(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], env=env, capture_output=True, text=True)
+    return subprocess.run(["git", *args], env=env, check=False, capture_output=True, text=True)
 
 
 def fail(message: str) -> None:
@@ -36,6 +37,26 @@ def write_line(variable: str, line: str) -> None:
             handle.write(line + "\n")
 
 
+def timestamp(date: str) -> int:
+    # Checked here because git reads a text it doesn't understand as "now".
+    try:
+        # Before 3.11, fromisoformat doesn't read a trailing Z.
+        moment = datetime.fromisoformat(re.sub(r"[Zz]$", "+00:00", date))
+    except ValueError:
+        fail(f"date '{date}' is not ISO 8601, e.g. 2026-03-01T12:00:00Z")
+    return int((moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp())  # noqa: UP017 (datetime.UTC needs 3.11)
+
+
+def check_out_at(folder: str, date: str, moment: int, env: dict[str, str]) -> None:
+    found = git(["-C", folder, "rev-list", "-1", "--first-parent", f"--before=@{moment} +0000", "HEAD"], env)
+    commit = found.stdout.strip()
+    if found.returncode != 0 or not commit:
+        fail(f"The wiki has no commit at or before {date} {found.stderr.strip()}".rstrip())
+    switched = git(["-C", folder, "checkout", "--quiet", "--detach", commit], env)
+    if switched.returncode != 0:
+        fail(f"Checking out the wiki of {date} failed: {switched.stderr.strip()}")
+
+
 def main() -> None:
     repository = os.environ["REPOSITORY"]
     pr_number = os.environ.get("PR_NUMBER", "").strip()
@@ -48,9 +69,11 @@ def main() -> None:
     server = os.environ.get("GITHUB_SERVER_URL") or "https://github.com"
     url = f"{server}/{repository}.wiki.git"
     env = auth_env(os.environ.get("WIKI_TOKEN", ""))
+    date = os.environ.get("DATE", "").strip()
+    moment = timestamp(date) if date else None
 
     branch = ""
-    if pr_number:
+    if pr_number and not date:
         candidate = f"{prefix}{pr_number}"
         listing = git(["ls-remote", "--heads", url, f"refs/heads/{candidate}"], env)
         if listing.returncode != 0:
@@ -58,15 +81,20 @@ def main() -> None:
         if listing.stdout.strip():
             branch = candidate
 
-    command = ["clone", "--depth", "1"]
+    command = ["clone", "--single-branch"] if date else ["clone", "--depth", "1"]
     if branch:
         command += ["--branch", branch]
     clone = git([*command, url, destination], env)
     if clone.returncode != 0:
         fail(f"Cloning the wiki failed (is it enabled and does it have a page?): {clone.stderr.strip()}")
 
+    if date:
+        check_out_at(destination, date, moment, env)
+
     path = str(Path(destination).resolve())
     source = f"branch '{branch}'" if branch else "the published branch"
+    if date:
+        source += f" as of {date}"
     print(f"Wiki of {repository}: using {source} at {path}")
     write_line("GITHUB_ENV", f"{env_name}={path}")
     write_line("GITHUB_OUTPUT", f"path={path}")

@@ -4,23 +4,31 @@ description: >
   the caller's job carries its own name, environment and URL in the run graph. Checks out the tag, checks
   that Pages is on (read-only, it never enables Pages), builds with `site-build` after the wiki sync and
   deploys with `actions/deploy-pages`. The calling job needs `contents: read`, `pull-requests: read`,
-  `pages: write` and `id-token: write`, and the `github-pages` environment.
+  `pages: write` and `id-token: write`, and the `github-pages` environment. With `versions`, each release
+  keeps its build as the release asset `site.zip` and the site holds a folder per version (see
+  `site-versions`); attaching it needs `contents: write` in the calling job instead of `contents: read`.
 
 inputs:
   tag:
-    description: The release tag to build (the release job's `tag` output). Wins over `ref`
+    description: >
+      The release tag to build (the release job's `tag` output). Wins over `ref`. With `versions`, the
+      release that receives the built site; with `ref` too, `ref` is what gets built
     required: false
     default: ''
   ref:
-    description: Branch, tag or SHA to build without a release, e.g. to fix a text. Used when `tag` is empty; one of the two is required
+    description: >
+      Branch, tag or SHA to build without a release, e.g. to fix a text. Used when `tag` is empty; one of
+      the two is required. With `versions` it needs `tag`, and both may be empty to publish again without building
     required: false
     default: ''
   command:
-    description: Shell command that builds the site, run from working-directory
-    required: true
+    description: Shell command that builds the site, run from working-directory. Required when something is built
+    required: false
+    default: ''
   site-dir:
-    description: Folder the command writes the site to, relative to working-directory
-    required: true
+    description: Folder the command writes the site to, relative to working-directory. Required when something is built
+    required: false
+    default: ''
   python-version:
     description: Python version for actions/setup-python
     required: false
@@ -57,6 +65,26 @@ inputs:
     description: Seconds to wait for the wiki sync before failing
     required: false
     default: '600'
+  wiki-date:
+    description: >
+      ISO 8601 date and time: build with the wiki as it was at that moment, without waiting for its
+      sync, e.g. to build an old release again. Needs wiki: 'true' to matter
+    required: false
+    default: ''
+  versions:
+    description: >
+      How many versions the site keeps, the newest ones. Empty = off, the site is only what was built.
+      The build command receives `SITE_VERSION` (X.Y) and `SITE_URL` (where that version is served)
+    required: false
+    default: ''
+  pinned-versions:
+    description: Versions (X.Y, separated by spaces or commas) kept besides the newest ones. Used with `versions`
+    required: false
+    default: ''
+  token:
+    description: "Token for the releases and the Pages URL when `versions` is set; needs `pages: read`, and `contents: write` to attach. Never printed"
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   page-url:
@@ -68,21 +96,38 @@ runs:
   steps:
     # An empty ref would silently publish whatever the run has checked out.
     - name: Require a tag or a ref
+      if: inputs.versions == ''
       run: test -n "$TAG$REF"
       shell: bash
       env:
         TAG: ${{ inputs.tag }}
         REF: ${{ inputs.ref }}
 
+    - name: Require a tag for the ref
+      if: inputs.versions != '' && inputs.ref != '' && inputs.tag == ''
+      run: echo '::error title=site-publish::With `versions`, `ref` needs a `tag`, the release that receives the site' && exit 1
+      shell: bash
+
     - uses: actions/checkout@v7
+      if: inputs.tag != '' || inputs.ref != ''
       with:
-        ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || inputs.ref }}
+        ref: ${{ (inputs.versions != '' && inputs.ref) || (inputs.tag != '' && format('refs/tags/{0}', inputs.tag)) || inputs.ref }}
         fetch-depth: 0
         persist-credentials: false
 
     - uses: Kings-Platform/KingsActions/actions/pages-check@v2
 
+    - name: Name the version
+      if: inputs.versions != '' && inputs.tag != ''
+      uses: Kings-Platform/KingsActions/actions/site-versions@v2
+      with:
+        mode: prepare
+        tag: ${{ inputs.tag }}
+        versions: ${{ inputs.versions }}
+        token: ${{ inputs.token }}
+
     - id: build
+      if: inputs.tag != '' || inputs.ref != ''
       uses: Kings-Platform/KingsActions/actions/site-build@v2
       with:
         command: ${{ inputs.command }}
@@ -96,13 +141,48 @@ runs:
         wiki-env: ${{ inputs.wiki-env }}
         wiki-wait: ${{ inputs.wiki == 'true' && inputs.wiki-wait }}
         wiki-wait-timeout: ${{ inputs.wiki-wait-timeout }}
+        wiki-date: ${{ inputs.wiki-date }}
         upload: 'false'
-        pages-artifact: 'true'
+        pages-artifact: ${{ inputs.versions == '' }}
+
+    - name: Keep the site in the release
+      if: inputs.versions != '' && inputs.tag != ''
+      uses: Kings-Platform/KingsActions/actions/site-versions@v2
+      with:
+        mode: attach
+        tag: ${{ inputs.tag }}
+        site-path: ${{ steps.build.outputs.path }}
+        token: ${{ inputs.token }}
+
+    - id: assemble
+      name: Assemble the versions
+      if: inputs.versions != ''
+      uses: Kings-Platform/KingsActions/actions/site-versions@v2
+      with:
+        mode: assemble
+        tag: ${{ inputs.tag }}
+        versions: ${{ inputs.versions }}
+        pinned-versions: ${{ inputs.pinned-versions }}
+        token: ${{ inputs.token }}
+
+    # One name per attempt: deploy-pages refuses a run that holds two artifacts with the same name.
+    - id: pages
+      name: Name the Pages artifact
+      if: inputs.versions != ''
+      run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      shell: bash
+
+    - name: Upload the versioned site
+      if: inputs.versions != ''
+      uses: actions/upload-pages-artifact@v5
+      with:
+        name: ${{ steps.pages.outputs.name }}
+        path: ${{ steps.assemble.outputs.path }}
 
     - id: deployment
       uses: actions/deploy-pages@v5
       with:
-        artifact_name: ${{ steps.build.outputs.pages-artifact-name }}
+        artifact_name: ${{ steps.pages.outputs.name || steps.build.outputs.pages-artifact-name }}
 
     - name: Announce the published URL
       run: echo "::notice title=deploy / site::Published at $PAGE_URL"

@@ -57,6 +57,10 @@ on:
         description: "Seconds to wait for the wiki sync before failing"
         type: string
         default: '600'
+      wiki-date:
+        description: "ISO 8601 date and time: build with the wiki as it was then, without waiting for its sync. Needs wiki: true"
+        type: string
+        default: ''
       upload:
         description: "Upload the site as a normal artifact"
         type: boolean
@@ -112,6 +116,7 @@ jobs:
           wiki-env: ${{ inputs.wiki-env }}
           wiki-wait: ${{ inputs.wiki-wait }}
           wiki-wait-timeout: ${{ inputs.wiki-wait-timeout }}
+          wiki-date: ${{ inputs.wiki-date }}
           upload: ${{ inputs.upload }}
           artifact-name: ${{ inputs.artifact-name }}
           retention-days: ${{ inputs.retention-days }}
