@@ -1,0 +1,51 @@
+name: runner-retry
+description: >
+  Re-runs the failed jobs of a finished run when GitHub had no hosted runner for a job: the job never
+  starts and GitHub ends it as cancelled after about 15 minutes. It acts only when a job carries the
+  "not acquired by Runner" annotation and no other job really failed, so a run cancelled by a person or
+  by concurrency is never repeated. After waiting wait-minutes it does nothing if the run was already
+  re-run, a newer run of the workflow replaced it, or its pull request is closed, merged, a draft or on
+  a newer commit. A run from a fork is never touched, and only pull_request and push runs are re-run: for
+  other events GitHub does not tell a fork's run apart. In a matrix with fail-fast, a starved job that
+  cancels its siblings is not retried. It always ends green: a warning on the last retry
+  and on an API failure. Use it from a workflow_run caller, outside the run it repeats. The wait keeps a
+  runner busy, so it costs those minutes where runners are billed. Never a required check. Needs
+  `actions: write`, `checks: read` and `pull-requests: read`.
+
+inputs:
+  run-id:
+    description: Id of the finished run. Defaults to the one of the triggering workflow_run
+    required: false
+    default: ${{ github.event.workflow_run.id }}
+  max-retries:
+    description: How many times a run is re-run at most, counted by its attempt number
+    required: false
+    default: '3'
+  wait-minutes:
+    description: Minutes to wait before re-running, at most 60
+    required: false
+    default: '10'
+  consequence-jobs:
+    description: >
+      Comma separated names of jobs that fail only because another did not run, such as the final gate.
+      Inside a called workflow a job is matched on the last part of `<caller job> / <job>`
+    required: false
+    default: Result
+  github-token:
+    description: Token that reads the run, its jobs, annotations and pull requests, and re-runs the failed jobs
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Re-run the jobs that got no runner
+      run: python3 "${{ github.action_path }}"/runner_retry.py
+      shell: bash
+      env:
+        RUN_ID: ${{ inputs.run-id }}
+        MAX_RETRIES: ${{ inputs.max-retries }}
+        WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        CONSEQUENCE_JOBS: ${{ inputs.consequence-jobs }}
+        REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
