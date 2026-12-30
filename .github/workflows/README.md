@@ -137,6 +137,7 @@ flowchart LR
 | `title-recheck` | Runs only when a PR is edited, and re-runs only the job whose verdict changed: `Verify` for a title, `Evidence` for the description |
 | `pre-merge` (evidence sweep) | A webhook dispatches it when an evidence is approved in Notion; it re-runs only the `Evidence` job of the PR's run, never the tests |
 | `wiki-sync` | Runs after the merge, to publish the wiki branch of the PR |
+| [`runner-retry`](runner-retry.yml) | Runs after a pipeline run ends (`workflow_run`), to re-run a job that got no hosted runner: a run can't repeat itself |
 | Manual ones (eval by hand, release PR) | Started by a person |
 
 One job stays inside the PR's workflow but outside `Result`: [`actions-flow-diff`](actions-flow-diff.yml), which

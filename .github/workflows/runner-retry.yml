@@ -1,0 +1,54 @@
+name: runner-retry
+
+# Re-runs the failed jobs of a run whose job got no hosted runner. Call it from a workflow on
+# `workflow_run: types: [completed]` of the pipeline; GitHub reads that trigger from the default branch only.
+# zizmor flags the trigger as `dangerous-triggers`: ignore it there with the reason, since nothing of the run
+# is checked out or executed. Only pull_request and push runs are re-run, never one from a fork. It ends green
+# when there is nothing to do, and is never a required check. The action of the same name has the full rules.
+
+on:
+  workflow_call:
+    inputs:
+      max-retries:
+        description: "How many times a run is re-run at most, counted by its attempt number"
+        required: false
+        type: number
+        default: 3
+      wait-minutes:
+        description: "Minutes to wait before re-running, at most 60; the runner is busy during the wait"
+        required: false
+        type: number
+        default: 10
+      consequence-jobs:
+        description: "Comma separated jobs that fail only because another did not run; matched on the last part of `<caller job> / <job>`"
+        required: false
+        type: string
+        default: Result
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry
+    # Decided here so no runner starts for a fork, another event, a green or skipped run, or one out of retries.
+    if: >-
+      ${{ github.event.workflow_run.head_repository.full_name == github.repository
+      && contains(fromJSON('["pull_request","push"]'), github.event.workflow_run.event)
+      && github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.conclusion != 'skipped'
+      && github.event.workflow_run.run_attempt <= inputs.max-retries }}
+    runs-on: ubuntu-latest
+    # Above the longest wait the action accepts.
+    timeout-minutes: 75
+    permissions:
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Re-run the jobs that got no runner
+        uses: Kings-Platform/KingsActions/actions/runner-retry@v2
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          max-retries: ${{ inputs.max-retries }}
+          wait-minutes: ${{ inputs.wait-minutes }}
+          consequence-jobs: ${{ inputs.consequence-jobs }}
