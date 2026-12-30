@@ -1,6 +1,7 @@
 # KingsActions
 
 [![Release](https://img.shields.io/badge/release-v2-orange)](https://github.com/Kings-Platform/KingsActions/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Kings-Platform/KingsActions/main.yml?branch=main&event=push&label=CI)](https://github.com/Kings-Platform/KingsActions/actions/workflows/main.yml?query=branch%3Amain)
 [![Documentation](https://img.shields.io/badge/GitHub_Pages-documentation-8250df?logo=githubpages&logoColor=white)](https://kings-platform.github.io/KingsActions/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-brightgreen)](./LICENSE)
 
