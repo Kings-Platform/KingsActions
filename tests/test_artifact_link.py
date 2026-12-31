@@ -297,6 +297,9 @@ class NoticeTests(unittest.TestCase):
         notice = artifact_link.render_notice("a: b, c::d", "50%\n::error::x", URL)
         self.assertEqual(notice, f"::notice title=a%3A b%2C c%3A%3Ad::50%25 ::error::x: {URL}")
 
+    def test_an_encoded_url_reaches_the_reader_as_it_is(self):
+        self.assertTrue(artifact_link.render_notice("t", "x", "https://h/a%0Ab").endswith(": https://h/a%250Ab"))
+
 
 class EmptyUrlTests(unittest.TestCase):
     def test_an_empty_url_prints_a_notice_and_writes_nothing(self):
