@@ -283,6 +283,21 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((run.code, run.summary_text, run.gh.calls), (1, "", []))
 
 
+class NoticeTests(unittest.TestCase):
+    def test_the_link_is_an_annotation_of_the_run(self):
+        run = Run(self).main()
+        self.assertIn(f"::notice title=Evidências::Evidências da regressão - 6.1.0 - #42: {URL}\n", run.stdout)
+
+    def test_it_is_written_without_a_pull_request_and_when_the_comment_is_refused(self):
+        for options in ({"PR_NUMBER": ""}, {"fail_writes": True}):
+            with self.subTest(options=options):
+                self.assertIn(f": {URL}\n", Run(self, **options).main().stdout)
+
+    def test_title_and_text_cannot_end_the_command_or_start_another(self):
+        notice = artifact_link.render_notice("a: b, c::d", "50%\n::error::x", URL)
+        self.assertEqual(notice, f"::notice title=a%3A b%2C c%3A%3Ad::50%25 ::error::x: {URL}")
+
+
 class EmptyUrlTests(unittest.TestCase):
     def test_an_empty_url_prints_a_notice_and_writes_nothing(self):
         for value in ("", "  "):
