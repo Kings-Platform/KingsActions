@@ -1,13 +1,14 @@
 name: artifact-link
 description: >
   Publishes the link of an uploaded artifact that is a single browsable file (`actions/upload-artifact`
-  with `archive: false`, whose `artifact-url` opens in the browser). Writes it to the run summary first,
-  then to ONE sticky pull request comment per `key` that lists every round, newest first, one row per
+  with `archive: false`, whose `artifact-url` opens in the browser). Writes it to the run summary and to
+  an annotation of the run first, then to ONE sticky pull request comment per `key` that lists every round, newest first, one row per
   link with the pull request head commit and the result. Running again with the same URL replaces its
   row. Only a comment written by a bot that carries the marker is edited. An empty `url` (the upload
-  found no file) only prints a notice. With no `pr-number` only the summary is written. Needs
+  found no file) only prints a notice. With no `pr-number` only the summary and the annotation are written. Needs
   `pull-requests: write` for the comment. Run Python first with actions/setup-python (the step calls
-  `python`).
+  `python`). To show the link in the box of the job too, give the job an `environment` whose `url` is the
+  same `artifact-url`.
 
 inputs:
   url:
@@ -31,7 +32,7 @@ inputs:
     required: false
     default: ''
   pr-number:
-    description: Pull request number. Empty = only the summary
+    description: Pull request number. Empty = only the summary and the annotation
     required: false
     default: ${{ github.event.pull_request.number }}
   github-token:

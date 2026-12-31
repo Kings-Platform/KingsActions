@@ -1,5 +1,5 @@
-"""Publishes the link of a browsable artifact to the run summary and to one sticky PR comment that
-lists every round, newest first."""
+"""Publishes the link of a browsable artifact to the run summary, to an annotation of the run and to one
+sticky PR comment that lists every round, newest first."""
 import json
 import os
 import re
@@ -74,6 +74,14 @@ def render_summary(title: str, note: str, row: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_notice(title: str, text: str, url: str) -> str:
+    """The link as an annotation of the run, where GitHub makes a bare URL clickable."""
+    def data(value: str) -> str:
+        return " ".join(value.split()).replace("%", "%25")
+    name = data(title).replace(":", "%3A").replace(",", "%2C")
+    return f"::notice title={name}::{data(text)}: {data(url)}"
+
+
 def head_sha(event_path: str, fallback: str) -> str:
     """The pull request head: on pull_request events GITHUB_SHA is a merge commit nobody can check out from the PR."""
     if event_path and Path(event_path).is_file():
@@ -146,6 +154,7 @@ def main() -> int:
         return 1
     # Before the comment: if GitHub refuses it, the link is still in the run.
     write_summary(render_summary(title, note, row))
+    print(render_notice(title, os.environ["LINK_TEXT"], row["url"]))
     if not number:
         return 0
     try:
