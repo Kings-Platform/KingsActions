@@ -53,6 +53,12 @@ inputs:
     description: Seconds to wait for the wiki sync before failing
     required: false
     default: '600'
+  wiki-date:
+    description: >
+      ISO 8601 date and time: clone the wiki as it was at that moment, e.g. to build an old release
+      again. The build then doesn't wait for the wiki sync. Needs wiki: 'true' to matter
+    required: false
+    default: ''
   sha:
     description: Commit used to find the merged PR for `wiki-wait`
     required: false
@@ -102,7 +108,7 @@ runs:
       shell: bash
 
     - name: Wait for the wiki sync
-      if: inputs.wiki-wait == 'true'
+      if: inputs.wiki-wait == 'true' && inputs.wiki-date == ''
       uses: Kings-Platform/KingsActions/actions/wiki-wait@v2
       with:
         sha: ${{ inputs.sha }}
@@ -114,6 +120,7 @@ runs:
       uses: Kings-Platform/KingsActions/actions/wiki-checkout@v2
       with:
         env-name: ${{ inputs.wiki-env }}
+        date: ${{ inputs.wiki-date }}
         token: ${{ inputs.token }}
 
     - id: build

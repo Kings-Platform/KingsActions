@@ -7,6 +7,10 @@ name: site-publish
 # A caller that wants its own job name and environment URL in the run graph uses the action directly
 # (see "Action: site-publish" in the wiki); this workflow is for callers that accept the nested name.
 #
+# Publishing by version (`versions`, `wiki-date`) uses the action directly: attaching the build to the
+# release needs `contents: write`, and a called job can't have more than its caller grants, so raising
+# it here would break the callers that grant `contents: read`.
+#
 # The caller's job needs: contents: read, pull-requests: read, pages: write, id-token: write.
 
 on:

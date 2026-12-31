@@ -1,0 +1,95 @@
+name: site-versions
+description: >
+  Keeps one GitHub Pages site with a folder per version, although Pages holds one site per repository:
+  each release stores its own build as the release asset `site.zip`, and the publish puts the newest
+  versions back together. A version is `X.Y`, taken from the highest patch that has a `site.zip` among
+  the published releases tagged `X.Y.Z` or `vX.Y.Z`. `mode: prepare` (before the build) exports
+  `SITE_VERSION` and `SITE_URL`; `mode: attach` zips the built site into the release; `mode: assemble`
+  builds the versioned site, with `versions.json` (the format of mike, read by the version selector of
+  Material and Zensical; each version is titled with the full number of its release), redirects for the
+  old unversioned links and a root `404.html`. Needs `gh` and
+  Python 3 on the runner, and no checkout. Attaching needs `contents: write` in the calling job, and
+  doesn't work with immutable releases, which refuse assets after publishing. `site-publish` with
+  `versions` runs the three modes.
+
+inputs:
+  mode:
+    description: "'prepare', 'attach' or 'assemble'"
+    required: true
+  tag:
+    description: >
+      Release tag, X.Y.Z or vX.Y.Z, for prepare and attach. Optional for assemble: the release that must be
+      listed with its site.zip, with a warning when its site is left out
+    required: false
+    default: ''
+  site-path:
+    description: Folder of the built site, for attach
+    required: false
+    default: ''
+  versions:
+    description: How many versions assemble keeps, the newest ones, 1 or more
+    required: false
+    default: ''
+  pinned-versions:
+    description: Versions (X.Y, separated by spaces or commas) that assemble keeps besides the newest ones
+    required: false
+    default: ''
+  destination:
+    description: Folder where assemble builds the site. Must not exist or be empty. Empty = site-versions in runner.temp
+    required: false
+    default: ''
+  repository:
+    description: Repository of the releases and the Pages site, as owner/name
+    required: false
+    default: ${{ github.repository }}
+  token:
+    description: "Token that reads the releases (`contents: read`) and the Pages settings (`pages: read`), and writes the release for attach (`contents: write`). Never printed"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  path:
+    description: Folder of the assembled site
+    value: ${{ steps.unix.outputs.path || steps.windows.outputs.path }}
+  latest:
+    description: The highest published version, X.Y
+    value: ${{ steps.unix.outputs.latest || steps.windows.outputs.latest }}
+  versions:
+    description: The published versions, newest first, separated by spaces
+    value: ${{ steps.unix.outputs.versions || steps.windows.outputs.versions }}
+
+runs:
+  using: composite
+  steps:
+    # GitHub-hosted Windows runners have `python` but no `python3`.
+    - id: unix
+      name: Handle the site versions
+      if: runner.os != 'Windows'
+      run: python3 "${{ github.action_path }}"/site_versions.py
+      shell: bash
+      env:
+        PYTHONUTF8: 1
+        GH_TOKEN: ${{ inputs.token }}
+        MODE: ${{ inputs.mode }}
+        REPOSITORY: ${{ inputs.repository }}
+        TAG: ${{ inputs.tag }}
+        SITE_PATH: ${{ inputs.site-path }}
+        VERSIONS: ${{ inputs.versions }}
+        PINNED_VERSIONS: ${{ inputs.pinned-versions }}
+        DESTINATION: ${{ inputs.destination }}
+
+    - id: windows
+      name: Handle the site versions (Windows)
+      if: runner.os == 'Windows'
+      run: python "${{ github.action_path }}"/site_versions.py
+      shell: bash
+      env:
+        PYTHONUTF8: 1
+        GH_TOKEN: ${{ inputs.token }}
+        MODE: ${{ inputs.mode }}
+        REPOSITORY: ${{ inputs.repository }}
+        TAG: ${{ inputs.tag }}
+        SITE_PATH: ${{ inputs.site-path }}
+        VERSIONS: ${{ inputs.versions }}
+        PINNED_VERSIONS: ${{ inputs.pinned-versions }}
+        DESTINATION: ${{ inputs.destination }}
